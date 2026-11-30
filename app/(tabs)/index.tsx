@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link } from "expo-router";
+import { Link, useFocusEffect } from "expo-router";
+import { useCallback } from "react";
 import { colors, spacing } from "@/theme/tokens";
 import { getLocalCollection } from "@/lib/local-collection";
 
@@ -17,7 +18,7 @@ export default function HomeScreen() {
   const [cardCount, setCardCount] = useState("0");
   const [collectionValue, setCollectionValue] = useState("$0");
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true;
     getLocalCollection().then((cards) => {
       if (!active) return;
@@ -26,7 +27,7 @@ export default function HomeScreen() {
       setCollectionValue("$" + total.toLocaleString("en-US", { maximumFractionDigits: 0 }));
     });
     return () => { active = false; };
-  }, []);
+  }, []));
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
