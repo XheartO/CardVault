@@ -17,7 +17,7 @@
 - Marketplace placeholder
 - Profile placeholder
 
-These are UI foundations only. The screens do not yet claim live scanner, collection, listing, payment, or authentication functionality.
+These are UI foundations only. The screens do not yet claim live scanner, collection, listing, payment, or authentication functionality. Expo Router's required SDK 58 peer packages are included, and a GitHub Actions workflow now checks Expo dependency compatibility and TypeScript on pushes and pull requests.
 
 ## Local development
 
