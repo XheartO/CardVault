@@ -121,7 +121,7 @@ export default function ScanScreen() {
 
       {photo ? (
         <View style={styles.actions}>
-          <Pressable style={styles.secondaryButton} onPress={() => setPhoto(null)}>
+          <Pressable style={styles.secondaryButton} onPress={() => { setPhoto(null); setCameraReady(false); }}>
             <Text style={styles.secondaryButtonText}>RETAKE</Text>
           </Pressable>
           {side === "front" ? (
