@@ -38,3 +38,5 @@ jobs:
         run: npx expo install --check
       - name: TypeScript check
         run: npm run typecheck
+      - name: Build browser preview
+        run: npx expo export --platform web
