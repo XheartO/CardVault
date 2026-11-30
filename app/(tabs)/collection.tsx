@@ -23,7 +23,7 @@ export default function CollectionScreen() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
-  const [name, setName] = useState("");
+  const [name, setCardName] = useState("");
   const [category, setCategory] = useState("Sports");
   const [setName, setSetName] = useState("");
   const [cardNumber, setCardNumber] = useState("");
