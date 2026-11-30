@@ -78,7 +78,7 @@ export default function CollectionScreen() {
     ];
     await saveLocalCollection(next);
     setCards(next);
-    setName("");
+    setSetName("");
     setSetName("");
     setCardNumber("");
     setGrade("Raw");
@@ -118,7 +118,7 @@ export default function CollectionScreen() {
         <View style={styles.form}>
           <Text style={styles.formTitle}>ADD TO YOUR VAULT</Text>
           <Text style={styles.fieldLabel}>CARD NAME *</Text>
-          <TextInput value={name} onChangeText={setName} placeholder="e.g. Michael Jordan #57" placeholderTextColor={colors.muted} style={styles.input} />
+          <TextInput value={name} onChangeText={setSetName} placeholder="e.g. Michael Jordan #57" placeholderTextColor={colors.muted} style={styles.input} />
           <Text style={styles.fieldLabel}>CATEGORY</Text>
           <View style={styles.chips}>
             {categories.map((item) => (
