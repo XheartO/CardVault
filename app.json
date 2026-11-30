@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "CardVault",
+    "slug": "cardvault",
+    "scheme": "cardvault",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.cardvault.app"
+    },
+    "android": {
+      "package": "com.cardvault.app",
+      "edgeToEdgeEnabled": true
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
