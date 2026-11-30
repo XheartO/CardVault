@@ -1,6 +1,8 @@
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Link } from "expo-router";
 import { colors, spacing } from "@/theme/tokens";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { getLocalCollection } from "@/lib/local-collection";
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
@@ -12,6 +14,20 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 export default function HomeScreen() {
+  const [cardCount, setCardCount] = useState("0");
+  const [collectionValue, setCollectionValue] = useState("$0");
+
+  useEffect(() => {
+    let active = true;
+    getLocalCollection().then((cards) => {
+      if (!active) return;
+      setCardCount(String(cards.length));
+      const total = cards.reduce((sum, card) => sum + (card.estimatedValue ?? 0), 0);
+      setCollectionValue("$" + total.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+    });
+    return () => { active = false; };
+  }, []);
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.header}>
@@ -32,23 +48,25 @@ export default function HomeScreen() {
 
       <Text style={styles.sectionTitle}>YOUR VAULT</Text>
       <View style={styles.metrics}>
-        <Metric label="Cards collected" value="—" />
-        <Metric label="Collection value" value="—" />
+        <Metric label="Cards collected" value={cardCount} />
+        <Metric label="Est. collection value" value={collectionValue} />
       </View>
 
       <Text style={styles.sectionTitle}>QUICK ACCESS</Text>
-      <View style={styles.quickCard}>
-        <Text style={styles.quickTitle}>01  CARD SCANNER</Text>
-        <Text style={styles.quickBody}>Identify sports cards and TCG collectibles with image recognition.</Text>
-      </View>
-      <View style={styles.quickCard}>
-        <Text style={styles.quickTitle}>02  THE MARKETPLACE</Text>
-        <Text style={styles.quickBody}>Discover cards, compare verified sales and trade with confidence.</Text>
-      </View>
+      <Link href="/(tabs)/scan" asChild>
+        <Pressable style={styles.quickCard}>
+          <Text style={styles.quickTitle}>01  CARD SCANNER  ›</Text>
+          <Text style={styles.quickBody}>Open the camera and capture both sides of a card.</Text>
+        </Pressable>
+      </Link>
+      <Link href="/(tabs)/collection" asChild>
+        <Pressable style={styles.quickCard}>
+          <Text style={styles.quickTitle}>02  YOUR COLLECTION  ›</Text>
+          <Text style={styles.quickBody}>Add cards, record details, and organize your vault.</Text>
+        </Pressable>
+      </Link>
 
-      <Text style={styles.connection}>
-        {isSupabaseConfigured ? "Backend configuration detected" : "Development preview · backend credentials not configured"}
-      </Text>
+      <Text style={styles.connection}>Early preview · Collection is saved locally on this device</Text>
     </ScrollView>
   );
 }
