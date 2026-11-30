@@ -1,0 +1,41 @@
+name: CardVault app checks
+
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "src/**"
+      - "package.json"
+      - "app.json"
+      - "tsconfig.json"
+      - ".github/workflows/app-checks.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "app/**"
+      - "src/**"
+      - "package.json"
+      - "app.json"
+      - "tsconfig.json"
+      - ".github/workflows/app-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13"
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check Expo dependency compatibility
+        run: npx expo install --check
+      - name: TypeScript check
+        run: npm run typecheck
