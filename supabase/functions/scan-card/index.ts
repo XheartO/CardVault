@@ -84,8 +84,22 @@ Deno.serve(async (req: Request) => {
     }, 503);
   }
 
+  if (!inferenceUrl.startsWith("https://")) {
+    return json({ error: "Recognition service URL must use HTTPS" }, 500);
+  }
+
   try {
-    await admin.from("scan_sessions").update({ status: "processing", processing_error: null }).eq("id", sessionId);
+    const { data: claimedSession, error: claimError } = await admin
+      .from("scan_sessions")
+      .update({ status: "processing", processing_error: null })
+      .eq("id", sessionId)
+      .eq("user_id", userId)
+      .in("status", ["pending", "failed"])
+      .select("id")
+      .maybeSingle();
+
+    if (claimError) throw new Error("Could not claim scan session");
+    if (!claimedSession) return json({ error: "Scan session is already being processed" }, 409);
 
     const { data: imageBlob, error: downloadError } = await admin.storage
       .from("card-scans")
@@ -93,7 +107,22 @@ Deno.serve(async (req: Request) => {
     if (downloadError || !imageBlob) throw new Error("Could not retrieve uploaded scan image");
 
     if (imageBlob.size > 10 * 1024 * 1024) throw new Error("Image exceeds the 10 MB scan limit");
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const contentType = (imageBlob.type || "").toLowerCase().split(";")[0].trim();
+    if (!allowedTypes.has(contentType)) throw new Error("Unsupported image type. Use JPEG, PNG, or WebP.");
+
     const bytes = new Uint8Array(await imageBlob.arrayBuffer());
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+    const isWebp = bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" &&
+      String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+    if (!(contentType === "image/jpeg" && isJpeg) &&
+        !(contentType === "image/png" && isPng) &&
+        !(contentType === "image/webp" && isWebp)) {
+      throw new Error("Image content does not match its declared file type");
+    }
+
     let binary = "";
     for (let i = 0; i < bytes.length; i += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -105,9 +134,10 @@ Deno.serve(async (req: Request) => {
       headers: { "Authorization": `Bearer ${inferenceSecret}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         image_base64: imageBase64,
-        content_type: imageBlob.type || "image/jpeg",
+        content_type: contentType,
         model: "open_clip:ViT-B-16-SigLIP/webli",
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(55000),
     });
     if (!inferResponse.ok) {
