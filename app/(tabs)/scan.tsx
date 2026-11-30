@@ -17,6 +17,9 @@ export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [side, setSide] = useState<CardSide>("front");
   const [photo, setPhoto] = useState<CameraCapturedPicture | null>(null);
+  const [frontPhoto, setFrontPhoto] = useState<CameraCapturedPicture | null>(null);
+  const [backPhoto, setBackPhoto] = useState<CameraCapturedPicture | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
 
@@ -36,6 +39,7 @@ export default function ScanScreen() {
   }
 
   function continueToOtherSide() {
+    if (photo) setFrontPhoto(photo);
     setPhoto(null);
     setCameraReady(false);
     setSide("back");
@@ -72,6 +76,19 @@ export default function ScanScreen() {
       <Text style={styles.title}>Card Scanner</Text>
       <Text style={styles.subtitle}>Place one card inside the frame. Avoid glare and keep all four edges visible.</Text>
 
+      {reviewing ? (
+        <View style={styles.reviewCard}>
+          <Text style={styles.permissionTitle}>Both sides captured</Text>
+          <View style={styles.reviewRow}>
+            {frontPhoto && <Image source={{ uri: frontPhoto.uri }} style={styles.reviewImage} resizeMode="contain" />}
+            {backPhoto && <Image source={{ uri: backPhoto.uri }} style={styles.reviewImage} resizeMode="contain" />}
+          </View>
+          <Text style={styles.helper}>Your front and back photos are ready. Secure upload and card matching are the next integration step.</Text>
+          <Pressable style={styles.secondaryButton} onPress={() => { setReviewing(false); setSide("front"); setPhoto(null); setFrontPhoto(null); setBackPhoto(null); }}>
+            <Text style={styles.secondaryButtonText}>START ANOTHER SCAN</Text>
+          </Pressable>
+        </View>
+      ) : <>
       <View style={styles.cameraShell}>
         {photo ? (
           <Image source={{ uri: photo.uri }} style={styles.preview} resizeMode="contain" />
@@ -112,8 +129,8 @@ export default function ScanScreen() {
               <Text style={styles.primaryButtonText}>CAPTURE BACK</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.primaryButton} onPress={() => setPhoto(null)}>
-              <Text style={styles.primaryButtonText}>REVIEW BOTH SIDES</Text>
+            <Pressable style={styles.primaryButton} onPress={() => { if (photo) setBackPhoto(photo); setReviewing(true); }}>
+              <Text style={styles.primaryButtonText}>FINISH CAPTURE</Text>
             </Pressable>
           )}
         </View>
@@ -127,6 +144,7 @@ export default function ScanScreen() {
         </Pressable>
       )}
 
+      </>}
       <Text style={styles.disclaimer}>
         Capture is live. Card matching and upload will activate when your secure scan service is connected. Identification is not authentication or grading.
       </Text>
@@ -159,6 +177,9 @@ const styles = StyleSheet.create({
   secondaryButton: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 16, alignItems: "center", justifyContent: "center" },
   secondaryButtonText: { color: colors.champagne, fontWeight: "800", fontSize: 11, letterSpacing: 1 },
   disclaimer: { color: colors.muted, fontSize: 10, lineHeight: 16, textAlign: "center", marginTop: 18 },
+  reviewCard: { marginTop: 18, padding: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 16, gap: 14 },
+  reviewRow: { flexDirection: "row", gap: 10 },
+  reviewImage: { flex: 1, height: 210, backgroundColor: "#000", borderRadius: 10 },
   permissionCard: { marginTop: 28, padding: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 16, gap: 16 },
   permissionTitle: { color: colors.champagne, fontSize: 17, fontWeight: "800" },
   helper: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: "center" },
