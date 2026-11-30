@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   camera: { flex: 1 },
   preview: { width: "100%", height: "100%" },
   guideFrame: { position: "absolute", left: "12%", right: "12%", top: "13%", bottom: "13%", borderWidth: 2, borderColor: colors.gold, borderRadius: 12, backgroundColor: "transparent" },
-  cameraLoading: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: "#00000088" },
+  cameraLoading: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: "#00000088" },
   sideRow: { flexDirection: "row", gap: 10, justifyContent: "center", marginTop: 18 },
   sidePill: { borderWidth: 1, borderColor: colors.border, borderRadius: 30, paddingHorizontal: 18, paddingVertical: 9 },
   sidePillActive: { borderColor: colors.gold, backgroundColor: "#C8A96B18" },
