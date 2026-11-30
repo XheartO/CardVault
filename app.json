@@ -19,7 +19,8 @@
       ]
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "baseUrl": "/CardVault"
     },
     "ios": {
       "supportsTablet": true,
