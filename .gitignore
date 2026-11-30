@@ -1,0 +1,38 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependencies and build output
+node_modules/
+.expo/
+dist/
+build/
+coverage/
+.next/
+out/
+
+# Local/editor/system files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/
+
+# Model weights and datasets
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.h5
+datasets/
+artifacts/
