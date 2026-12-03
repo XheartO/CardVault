@@ -1,0 +1,333 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  getSets, countCardsInSet, getCardIdsForSet, getFirstImageForCardIds,
+  getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
+  getCardsByIds, getRookieCards, getCardIdsByGrade, fmtPrice, cardNumberSort,
+} from './supabase'
+
+// Explore — browse the catalog, CollX Explore layout, CardVault theme.
+// Nothing here is "Shop": CardVault has no marketplace, so every row is a
+// way to browse real catalog data. No grades, brands, cards or prices are
+// ever invented — every tile and count comes from live Supabase rows.
+
+// Plain-text grade tiles — the PSA logo is never reproduced.
+const GRADES = ['10', '9', '8', '7']
+const GRADE_COMPANY = 'PSA'
+
+/** Brand shown for a set, derived live from its own name/manufacturer:
+ * Topps Chrome and Prizm are set names under the Topps/Panini manufacturers;
+ * the Wizards of the Coast set is the Pokémon Base Set. */
+function brandOf(set) {
+  const name = set.name || ''
+  if (/chrome/i.test(name)) return 'Topps Chrome'
+  if (/prizm/i.test(name)) return 'Prizm'
+  if (set.manufacturer === 'Wizards of the Coast') return 'Pokémon'
+  return set.manufacturer
+}
+
+function CardThumb({ cardId, className }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    return () => { live = false }
+  }, [cardId])
+  return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+}
+
+function setTitle(set) {
+  return [set.season, set.manufacturer, set.name].filter(Boolean).join(' ')
+}
+
+/** Grid of cards with live latest prices; tapping a tile opens its detail. */
+function CardGrid({ cards, prices, onDetail }) {
+  if (!cards.length) return <p className="muted">No cards loaded yet.</p>
+  return (
+    <div className="spot-grid">
+      {cards.map((c) => (
+        <button key={c.id} className="spot-tile" onClick={() => onDetail(c)}>
+          <span className="spot-img-wrap">
+            <CardThumb cardId={c.id} className="spot-img" />
+          </span>
+          <span className="spot-set">{c.set_name || ''}</span>
+          <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+          {prices[c.id]?.sale_price && (
+            <span className="spot-price">Latest sale {fmtPrice(prices[c.id].sale_price)}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Cards with a recorded sale at one PSA grade. Observations are paged and
+ * deduped to distinct cards; "Load more" fetches the next chunk. The count
+ * shown is the number of distinct cards actually loaded so far. */
+function GradeResults({ grade, onDetail }) {
+  const [cards, setCards] = useState([])
+  const [prices, setPrices] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [exhausted, setExhausted] = useState(false)
+  const [err, setErr] = useState('')
+  const seenRef = useRef(new Set())
+  const offsetRef = useRef(0)
+  const startedRef = useRef(false)
+
+  async function loadMore() {
+    if (exhausted) return
+    setLoadingMore(true)
+    try {
+      const ids = await getCardIdsByGrade(GRADE_COMPANY, grade, 1000, offsetRef.current)
+      offsetRef.current += 1000
+      if (ids.length < 1000) setExhausted(true)
+      const fresh = [...new Set(ids)].filter((id) => !seenRef.current.has(id))
+      if (!fresh.length) return
+      fresh.forEach((id) => seenRef.current.add(id))
+      const rows = []
+      for (let i = 0; i < fresh.length; i += 200) rows.push(...await getCardsByIds(fresh.slice(i, i + 200)))
+      rows.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+      setCards((prev) => [...prev, ...rows])
+      const newPrices = await getLatestPrices(rows.map((c) => c.id))
+      setPrices((prev) => ({ ...prev, ...newPrices }))
+    } catch (e) { setErr(e.message) }
+    setLoadingMore(false)
+  }
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    loadMore().finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (loading) return <p className="muted">Loading cards with a recorded {GRADE_COMPANY} {grade} sale…</p>
+  return (
+    <div>
+      {err && <p className="err">{err}</p>}
+      <p className="muted">{cards.length} card{cards.length === 1 ? '' : 's'} with a recorded {GRADE_COMPANY} {grade} sale{exhausted ? '.' : ' so far.'}</p>
+      <CardGrid cards={cards} prices={prices} onDetail={onDetail} />
+      {!exhausted && (
+        <button className="btn-ghost" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** All rookie cards, paginated newest-first by load order. */
+function RookieResults({ onDetail }) {
+  const [cards, setCards] = useState([])
+  const [prices, setPrices] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const offsetRef = useRef(0)
+  const startedRef = useRef(false)
+
+  async function loadMore() {
+    if (!hasMore) return
+    setLoadingMore(true)
+    try {
+      const rows = await getRookieCards(60, offsetRef.current)
+      offsetRef.current += 60
+      if (rows.length < 60) setHasMore(false)
+      rows.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+      setCards((prev) => [...prev, ...rows])
+      const newPrices = await getLatestPrices(rows.map((c) => c.id))
+      setPrices((prev) => ({ ...prev, ...newPrices }))
+    } catch { setHasMore(false) }
+    setLoadingMore(false)
+  }
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    loadMore().finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (loading) return <p className="muted">Loading rookie cards…</p>
+  return (
+    <div>
+      <p className="muted">{cards.length} rookie card{cards.length === 1 ? '' : 's'} loaded{hasMore ? ' so far.' : '.'}</p>
+      <CardGrid cards={cards} prices={prices} onDetail={onDetail} />
+      {hasMore && (
+        <button className="btn-ghost" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A brand's sets, with live card counts; tapping a set opens it. */
+function BrandResults({ brand, onOpenSet }) {
+  const [counts, setCounts] = useState({})
+  useEffect(() => {
+    let live = true
+    Promise.all(brand.sets.map(async (s) => [s.id, await countCardsInSet(s.id).catch(() => 0)])).then((pairs) => {
+      if (live) setCounts(Object.fromEntries(pairs))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [brand])
+  return (
+    <div>
+      <p className="muted">{brand.sets.length} set{brand.sets.length === 1 ? '' : 's'} in the catalog.</p>
+      {brand.sets.map((s) => (
+        <button key={s.id} className="set-row" onClick={() => onOpenSet(s)}>
+          <span><b>{setTitle(s)}</b><br /><span className="muted">{counts[s.id] ?? '…'} cards</span></span>
+          <span>›</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export default function ExploreView({ onDetail, onOpenSet }) {
+  const [brands, setBrands] = useState(null)
+  const [rookies, setRookies] = useState(null)
+  const [search, setSearch] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'brand',name} | {kind:'rookies'}
+  const startedRef = useRef(false)
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    let live = true
+    getSets().then(async (rows) => {
+      const byBrand = {}
+      for (const s of rows) {
+        const b = brandOf(s)
+        ;(byBrand[b] = byBrand[b] || []).push(s)
+      }
+      const list = Object.entries(byBrand)
+        .map(([name, bsets]) => ({ name, sets: bsets }))
+        .sort((a, b) => b.sets.length - a.sets.length)
+      // Representative image: first card photo from the brand's earliest set.
+      const withImg = await Promise.all(list.map(async (b) => {
+        let rep = null
+        try {
+          const ids = await getCardIdsForSet(b.sets[0].id, 24)
+          const img = await getFirstImageForCardIds(ids)
+          if (img) rep = imageUrl(img.storage_path)
+        } catch { /* tile renders without a photo */ }
+        return { ...b, repImage: rep }
+      }))
+      if (live) setBrands(withImg)
+    }).catch(() => {})
+    getRookieCards(12, 0).then((r) => { if (live) setRookies(r) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  async function doSearch(q) {
+    setSearch(q)
+    if (q.trim().length < 2) { setSearchResults(null); return }
+    setSearching(true)
+    try {
+      const rows = await identifyCard({ player: q.trim() })
+      rows.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
+      setSearchResults(rows.slice(0, 12))
+    } catch { setSearchResults([]) }
+    setSearching(false)
+  }
+
+  const brand = view?.kind === 'brand' ? brands?.find((b) => b.name === view.name) : null
+
+  return (
+    <div className="explore">
+      <h1>Explore</h1>
+
+      <div className="search-row home-search">
+        <input
+          className="search-input round" placeholder="🔍 Search CardVault"
+          value={search} onChange={(e) => doSearch(e.target.value)}
+        />
+      </div>
+      {searching && <p className="muted">Searching…</p>}
+      {searchResults && (
+        <div className="results">
+          {searchResults.length === 0 && <p className="muted">No matches for “{search}”.</p>}
+          {searchResults.map((r) => (
+            <button key={r.card_id} className="result-row" onClick={async () => { const c = await getCardById(r.card_id); if (c) onDetail(c) }}>
+              <CardThumb cardId={r.card_id} className="result-thumb" />
+              <span>#{r.card_number} {r.subject_name}</span>
+              <span className="muted">{Math.round((r.confidence ?? 0) * 100)}%</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view && (
+        <div>
+          <button className="btn-ghost" onClick={() => setView(null)}>‹ Explore</button>
+          <h2>
+            {view.kind === 'grade' && `PSA ${view.grade} cards`}
+            {view.kind === 'brand' && brand?.name}
+            {view.kind === 'rookies' && 'Rookie Cards'}
+          </h2>
+          {view.kind === 'grade' && <GradeResults key={view.grade} grade={view.grade} onDetail={onDetail} />}
+          {view.kind === 'brand' && brand && <BrandResults brand={brand} onOpenSet={onOpenSet} />}
+          {view.kind === 'rookies' && <RookieResults onDetail={onDetail} />}
+        </div>
+      )}
+
+      {!view && (
+        <div>
+          <h2>Browse By Grade</h2>
+          <div className="browse-row">
+            {GRADES.map((g) => (
+              <button key={g} className="grade-tile" onClick={() => setView({ kind: 'grade', grade: g })}>
+                <span className="grade-brand">{GRADE_COMPANY}</span>
+                <span className="grade-num">{g}</span>
+                <span className="grade-label">{GRADE_COMPANY} {g}</span>
+              </button>
+            ))}
+          </div>
+
+          <h2>Browse Brands</h2>
+          {!brands && <p className="muted">Loading brands…</p>}
+          {brands?.length === 0 && <p className="muted">No brands in the catalog yet.</p>}
+          {brands && brands.length > 0 && (
+            <div className="browse-row">
+              {brands.map((b) => (
+                <button key={b.name} className="brand-tile" onClick={() => setView({ kind: 'brand', name: b.name })}>
+                  {b.repImage
+                    ? <img className="brand-img" src={b.repImage} alt="" loading="lazy" />
+                    : <span className="brand-img brand-img-missing">No photo</span>}
+                  <span className="brand-label">{b.name}</span>
+                  <span className="brand-sub">{b.sets.length} set{b.sets.length === 1 ? '' : 's'}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="spot-head">
+            <h2>Rookie Cards</h2>
+            <button className="view-all" onClick={() => setView({ kind: 'rookies' })}>VIEW ALL</button>
+          </div>
+          {!rookies && <p className="muted">Loading rookies…</p>}
+          {rookies?.length === 0 && <p className="muted">No rookie cards in the catalog yet.</p>}
+          {rookies && rookies.length > 0 && (
+            <div className="browse-row">
+              {rookies.map((c) => (
+                <button key={c.id} className="spot-tile row-tile" onClick={() => onDetail(c)}>
+                  <span className="spot-img-wrap">
+                    <CardThumb cardId={c.id} className="spot-img" />
+                  </span>
+                  <span className="spot-set">{c.set_name || ''}</span>
+                  <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <p className="muted small">Browse the catalog — CardVault has no marketplace, so nothing here is for sale. Prices shown are real recorded sales; cards with no sales show no price.</p>
+        </div>
+      )}
+    </div>
+  )
+}
