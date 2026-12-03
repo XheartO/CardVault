@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getCardImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
-  saveToCollection, fmtPrice, fmtDate,
+  saveToCollection, fmtPrice, fmtDate, displayCondition,
 } from './supabase'
 
 // ---------------------------------------------------------------------------
@@ -48,7 +48,7 @@ function tagPills(card, item) {
   if (item) {
     if (item.grade_company && item.grade) pills.push(`${item.grade_company} ${item.grade}`)
     else pills.push('RAW')
-    if (item.condition) pills.push(item.condition)
+    if (item.condition) pills.push(displayCondition(item.condition))
   }
   return [...new Set(pills)]
 }
@@ -77,7 +77,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const setName = set ? displaySetName(set) : (card.set_name || '')
   const pills = tagPills(card, collectionItem)
   const condition = collectionItem
-    ? [collectionItem.grade_company && collectionItem.grade ? `${collectionItem.grade_company} ${collectionItem.grade}` : null, collectionItem.condition].filter(Boolean).join(' · ') || '—'
+    ? [collectionItem.grade_company && collectionItem.grade ? `${collectionItem.grade_company} ${collectionItem.grade}` : null, displayCondition(collectionItem.condition)].filter(Boolean).join(' · ') || '—'
     : '—'
   const meta = card.metadata && typeof card.metadata === 'object' ? card.metadata : {}
 
@@ -222,7 +222,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
             <label>Certification # <input value={form.cert} onChange={(e) => setForm({ ...form, cert: e.target.value })} /></label>
             <label>Condition
               <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-                <option value="">—</option><option>Mint</option><option>Near Mint</option><option>Excellent</option><option>Good</option><option>Poor</option>
+                <option value="">—</option><option value="mint">Mint</option><option value="near_mint">Near Mint</option><option value="excellent">Excellent</option><option value="good">Good</option><option value="poor">Poor</option>
               </select>
             </label>
             <label>Purchase price ($) <input inputMode="decimal" value={form.purchasePrice} onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })} /></label>

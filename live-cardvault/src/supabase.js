@@ -221,6 +221,30 @@ export async function getCollection() {
   return data || []
 }
 
+// Condition values: the DB check constraint only allows lowercase slugs
+// (mint, near_mint, excellent, very_good, good, fair, poor, damaged).
+// The save form shows human labels, so normalize before sending and
+// prettify when displaying a stored value.
+const CONDITION_LABELS = {
+  mint: 'Mint',
+  near_mint: 'Near Mint',
+  excellent: 'Excellent',
+  very_good: 'Very Good',
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  damaged: 'Damaged',
+}
+export function normalizeCondition(value) {
+  if (!value) return null
+  const slug = String(value).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return CONDITION_LABELS[slug] ? slug : null
+}
+export function displayCondition(value) {
+  if (!value) return ''
+  return CONDITION_LABELS[String(value).trim().toLowerCase()] || String(value)
+}
+
 export async function saveToCollection({ cardId, holder, gradeCompany, grade, cert, condition, purchasePrice, notes }) {
   const s = await ensureAuth()
   const body = {
@@ -230,7 +254,7 @@ export async function saveToCollection({ cardId, holder, gradeCompany, grade, ce
     grade_company: gradeCompany || null,
     grade: grade || null,
     certification_number: cert || null,
-    condition: condition || null,
+    condition: normalizeCondition(condition),
     purchase_price: purchasePrice ? Number(purchasePrice) : null,
     notes: notes || null,
   }
