@@ -67,6 +67,7 @@ export default function App() {
   const [slide, setSlide] = useState(0)
   const [bellNote, setBellNote] = useState(false)
   const [collView, setCollView] = useState('grid') // grid | list | single | binder
+  const [collFolder, setCollFolder] = useState(null) // null = my cards, 'sets' = Sets folder
   const [collSearch, setCollSearch] = useState('')
   const [collSort, setCollSort] = useState('Newest')
   const [collType, setCollType] = useState('All types')
@@ -146,7 +147,7 @@ export default function App() {
     }
     setScanPhotos(photos)
   }
-  useEffect(() => { if (uid && (tab === 'collection' || tab === 'sets' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (uid && (tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (uid && tab === 'profile') {
@@ -283,14 +284,14 @@ export default function App() {
                 </button>
               )}
               {slide === 1 && !featured[0] && (
-                <button className="slide slide-catalog" onClick={() => setTab('sets')}>
+                <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
                   <span className="slide-sub">Browse every set in the catalog.</span>
                   <span className="slide-cta">Browse Sets ›</span>
                 </button>
               )}
               {slide === 2 && (
-                <button className="slide slide-catalog" onClick={() => setTab('sets')}>
+                <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
                   <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
                   <span className="slide-cta">Browse Sets ›</span>
@@ -313,7 +314,7 @@ export default function App() {
             {/* Spotlight */}
             <div className="spot-head">
               <h2>Spotlight</h2>
-              <button className="view-all" onClick={() => setTab('sets')}>VIEW ALL</button>
+              <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>VIEW ALL</button>
             </div>
             {!featuredLoaded
               ? <p className="muted">Loading Spotlight…</p>
@@ -356,12 +357,13 @@ export default function App() {
         {tab === 'explore' && (
           <ExploreView
             onDetail={(card) => setDetail({ card })}
-            onOpenSet={async (set) => { await openSetDetail(set); setTab('sets') }}
+            onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
           />
         )}
 
-        {tab === 'sets' && (
+        {tab === 'collection' && collFolder === 'sets' && (
           <div className="sets">
+            <button className="btn-ghost" onClick={() => setCollFolder(null)}>‹ My Collection</button>
             <h1>Sets</h1>
             {!openSet && (
               <>
@@ -434,7 +436,13 @@ export default function App() {
                 <p className="muted small">Both add paths live on the Scan tab.</p>
               </div>
             )}
-            <p className="filtered-line">
+            {collFolder !== 'sets' && (
+              <>
+                <button className="folder-row" onClick={() => setCollFolder('sets')}>
+                  <span>🗂 <b>Sets</b><br /><span className="muted">{sets ? `${sets.length} sets in the catalog` : 'Browse every set'}</span></span>
+                  <span>›</span>
+                </button>
+                <p className="filtered-line">
               Filtered: {collFiltered.length} Item{collFiltered.length === 1 ? '' : 's'}, {fmtPrice(collFilteredValue)} Value
             </p>
             {collFilteredUnpriced > 0 && (
@@ -521,6 +529,8 @@ export default function App() {
                 })}
               </div>
             )}
+              </>
+            )}
           </div>
         )}
 
@@ -552,9 +562,8 @@ export default function App() {
       <nav className="bottom-nav">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>⌂<span>Home</span></button>
         <button className={tab === 'explore' ? 'active' : ''} onClick={() => setTab('explore')}>🔍<span>Explore</span></button>
-        <button className={tab === 'sets' ? 'active' : ''} onClick={() => setTab('sets')}>▦<span>Sets</span></button>
         <button className="scan-btn" onClick={() => setTab('scan')} aria-label="Scan">◎<span>Scan</span></button>
-        <button className={tab === 'collection' ? 'active' : ''} onClick={() => setTab('collection')}>▤<span>Collection</span></button>
+        <button className={tab === 'collection' ? 'active' : ''} onClick={() => { setTab('collection'); setCollFolder(null) }}>▤<span>Collection</span></button>
         <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>◉<span>Profile</span></button>
       </nav>
     </div>
