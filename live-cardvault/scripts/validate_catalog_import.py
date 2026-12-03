@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import csv
 import json
-import re
 import sys
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -25,11 +24,6 @@ IMAGE_TYPES = {"user_submitted", "licensed", "public_domain"}
 SALE_TYPES = {"completed_sale", "auction_sale", "asking_price", "estimate"}
 SIDES = {"front", "back"}
 CURRENCIES = {"USD", "CAD", "EUR", "GBP", "JPY", "AUD"}
-VARIANT_FIELDS = {
-    "card_id", "variant_name", "set_parallel_name", "finish", "language",
-    "rarity", "serial_number", "print_run", "metadata",
-}
-
 
 def truthy(value: str) -> bool:
     return value.strip().lower() in {"true", "1", "yes", "y"}
@@ -89,6 +83,8 @@ def validate_image(row: dict[str, str], line: int, errors: list[str]) -> dict:
         "license_status": "pending_review",
         "rights_evidence_url": (row.get("rights_evidence_url") or "").strip() or None,
         "contributor_user_id": (row.get("contributor_user_id") or "").strip() or None,
+        "rights_confirmed": truthy(row.get("rights_confirmed", "")),
+        "reuse_consent": truthy(row.get("reuse_consent", "")),
     }
 
 
