@@ -1,0 +1,106 @@
+# CardVault — live web app (recovered)
+
+This directory holds the recovered source of the live CardVault web app
+(Vite + React), deployed at https://1-black-five-76.vercel.app.
+
+Recovered Dec 3, 2026 from the original build workspace. It is the primary
+product and source of truth going forward. The Expo + React Native app on
+`main` is preserved untouched — this directory lives alongside it and does
+not replace it.
+
+## What this app does
+
+Point your phone at a trading card and know what it is and what it's worth:
+live camera scanning with SigLIP image matching + OCR verification, a
+Supabase-backed catalog (50 sets, 12,001 cards), recorded sale prices,
+and a cloud-synced collection. Also includes an Explore tab (browse by
+grade, brand, and rookies) and manual card lookup.
+
+## Structure
+
+- `index.html` — app entry
+- `src/main.jsx` — React entry point
+- `src/App.jsx` — home, search, sets, navigation
+- `src/CardDetail.jsx` — card detail, prices, recent sales, save to collection
+- `src/ExploreView.jsx` — Browse By Grade / Brands / Rookie Cards
+- `src/ScanView.jsx` — live camera capture, gallery upload, scan results
+- `src/supabase.js` — the whole data layer (see below)
+- `src/styles.css` — styles
+- `package.json` / `package-lock.json` — React 19, Vite 8
+- `vercel.json` — build config for this directory (see Deployment)
+
+## How the data layer works
+
+There is no `@supabase/supabase-js` dependency. `src/supabase.js` talks to
+Supabase with raw `fetch` against its REST endpoints:
+
+- **Auth:** anonymous sign-in (`POST /auth/v1/signup`), session stored in
+  localStorage, refreshed via the token endpoint. No passwords.
+- **Reads/writes:** PostgREST (`/rest/v1/...`) with the anon key + the
+  user's JWT. Tables used: `sets`, `cards`, `card_images`,
+  `price_observations`, `collection_items`, `scan_sessions`.
+- **Images:** reference photos from the public `card-images` bucket.
+- **Scanning:** the app uploads the photo to the private `card-scans`
+  bucket, inserts a `scan_sessions` row, and polls until the scan worker
+  fills in the match candidates and OCR result. Matching itself does not
+  run in the browser.
+
+## Configuration
+
+Copy `.env.example` to `.env` for local development:
+
+- `VITE_SUPABASE_URL` — Supabase project URL
+- `VITE_SUPABASE_ANON_KEY` — Supabase anon key (client-safe by design)
+
+Never commit real values. In Vercel, set both in the project dashboard
+(Settings -> Environment Variables).
+
+## Run it
+
+```bash
+npm install
+npm run dev      # local dev server on port 5173
+npm run build    # production build into dist/
+npm run preview  # serve the production build on port 4173
+```
+
+## External services this app depends on (not in this repo)
+
+- **Supabase project** — the catalog, prices, RLS policies, RPCs
+  (`identify_card`, `match_cards`, the scan-worker RPCs), and both storage
+  buckets live in Supabase. There is no schema dump in this repository;
+  the database is recovered from Supabase itself.
+- **Scan worker** — the async matching + OCR service (SigLIP embeddings,
+  RapidOCR) runs as a systemd service on a VM, not in this app and not on
+  Vercel. Without it, scanning uploads a photo but never returns a match.
+  Its code, model weights (776 MB), and Python environment live outside
+  this repository and must be backed up separately.
+- **Reference images** are evaluation photos, not licensed for a
+  production launch.
+
+## What was deliberately left out of this recovery
+
+- `dist/` — build output; rebuild with `npm run build`.
+- `node_modules/` — reinstall with `npm install` (versions pinned by
+  `package-lock.json`).
+- `.env` values — see Configuration above.
+- The scan worker, model weights, and Python environment (see above).
+
+## Deployment
+
+The live production deployment was made by uploading a prebuilt `dist/`
+with the Vercel CLI; GitHub auto-deploy is currently disabled on the
+project. This directory's `vercel.json` (`npm run build` -> `dist/`) only
+takes effect if the Vercel project's Root Directory is set to
+`live-cardvault/` — that is a future settings change, not part of this
+recovery. Do not enable automatic deployments until a preview build from
+this branch has been verified end to end (home, search, card detail,
+Explore, anonymous sign-in, scan) and the current production deployment
+is kept as the rollback target.
+
+## Known deltas vs. the original Muse artifact app
+
+The standalone rebuild this directory comes from omits the artifact's
+Collection bulk/select mode, and the holder field on saved cards is folded
+into notes. Everything in the live deployment is present here; nothing in
+the live deployment was removed.
