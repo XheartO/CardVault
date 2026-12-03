@@ -1,0 +1,562 @@
+import { useEffect, useState } from 'react'
+import {
+  ensureAuth, currentUserId, getSets, countCardsInSet, getCardsForSet,
+  getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
+  getScanHistory, getCardById, getSetById, identifyCard, findCard, fmtPrice, fmtDate,
+  cardNumberSort, displaySetName,
+} from './supabase'
+import CardDetail from './CardDetail'
+import ScanView from './ScanView'
+import ExploreView from './ExploreView'
+
+// Featured icons: looked up live (set by manufacturer+season, then card
+// number). Prices are always fetched live — never hardcoded.
+const FEATURED = [
+  { manufacturer: 'Fleer', seasonYear: 1986, number: '57', label: 'Michael Jordan rookie' },
+  { manufacturer: 'Topps Chrome', seasonYear: 1996, number: '138', label: 'Kobe Bryant rookie' },
+  { manufacturer: 'Panini Prizm', seasonYear: 2012, number: '130', label: 'LeBron James' },
+  { manufacturer: 'Topps', seasonYear: 1996, number: '138', label: 'Kobe Bryant rookie' },
+  { player: 'Charizard', label: 'Charizard' },
+]
+
+// Tag pills from a card's own real data only — same rules as CardDetail.
+function spotPills(card) {
+  const pills = []
+  if (card.is_rookie) pills.push('RC')
+  if (card.is_auto) pills.push('AU')
+  if (card.is_relic) pills.push('Relic')
+  if (card.insert_name) pills.push(card.insert_name)
+  const meta = card.metadata && typeof card.metadata === 'object' ? card.metadata : {}
+  const hay = [meta.serial, meta.numbering, meta.serial_number, meta.print_run].filter(Boolean).map(String).join(' ')
+  const m = hay.match(/(\d+)\s*\/\s*(\d+)/)
+  if (m) pills.push(`#/${m[2]}`)
+  return [...new Set(pills)]
+}
+
+function CardThumb({ cardId, className }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    return () => { live = false }
+  }, [cardId])
+  return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+}
+
+export default function App() {
+  const [tab, setTab] = useState('home')
+  const [uid, setUid] = useState(null)
+  const [authErr, setAuthErr] = useState('')
+  const [detail, setDetail] = useState(null) // { card, featured?, collectionItem? }
+  const [sets, setSets] = useState(null)
+  const [setCounts, setSetCounts] = useState({})
+  const [ownedBySet, setOwnedBySet] = useState({})
+  const [collection, setCollection] = useState(null)
+  const [collPrices, setCollPrices] = useState({})
+  const [history, setHistory] = useState(null)
+  const [featured, setFeatured] = useState([])
+  const [featuredLoaded, setFeaturedLoaded] = useState(false)
+  const [featuredPrices, setFeaturedPrices] = useState({})
+  const [search, setSearch] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const [openSet, setOpenSet] = useState(null) // { set, cards }
+  const [setFilter, setSetFilter] = useState('')
+  const [featuredSets, setFeaturedSets] = useState({})
+  const [homeFilter, setHomeFilter] = useState('All Items')
+  const [slide, setSlide] = useState(0)
+  const [bellNote, setBellNote] = useState(false)
+  const [collView, setCollView] = useState('grid') // grid | list | single | binder
+  const [collSearch, setCollSearch] = useState('')
+  const [collSort, setCollSort] = useState('Newest')
+  const [collType, setCollType] = useState('All types')
+  const [collPriceFilter, setCollPriceFilter] = useState('All prices')
+  const [addMenu, setAddMenu] = useState(false)
+  const [scanPhotos, setScanPhotos] = useState({}) // card_id -> user's scan photo_url
+  const [lookup, setLookup] = useState({ setId: '', number: '' })
+  const [lookupResult, setLookupResult] = useState(null)
+  const [lookupMsg, setLookupMsg] = useState('')
+
+  useEffect(() => {
+    ensureAuth().then((s) => setUid(s.user_id)).catch((e) => setAuthErr(e.message))
+  }, [])
+
+  // Load sets + counts once signed in
+  useEffect(() => {
+    if (!uid) return
+    getSets().then(async (rows) => {
+      setSets(rows)
+      const counts = {}
+      await Promise.all(rows.map(async (s) => { counts[s.id] = await countCardsInSet(s.id) }))
+      setSetCounts(counts)
+    }).catch(() => {})
+  }, [uid])
+
+  // Featured row: live lookup + live prices + live set titles
+  useEffect(() => {
+    if (!uid) return
+    Promise.all(FEATURED.map(async (f) => {
+      let row = null
+      if (f.player) {
+        const rows = await identifyCard({ player: f.player }).catch(() => [])
+        row = rows[0] || null
+      } else {
+        row = await findCard(f.manufacturer, f.seasonYear, f.number).catch(() => null)
+      }
+      // Resolve to the full card row (category, rookie/auto flags, metadata)
+      return row?.card_id ? await getCardById(row.card_id).catch(() => null) : null
+    }))
+      .then(async (cards) => {
+        const found = cards.filter(Boolean)
+        setFeatured(found)
+        setFeaturedPrices(await getLatestPrices(found.map((c) => c.id)))
+        const names = {}
+        await Promise.all(found.map(async (c) => {
+          if (!c.set_id) return
+          const s = await getSetById(c.set_id).catch(() => null)
+          if (s) names[c.id] = displaySetName(s)
+        }))
+        setFeaturedSets(names)
+      }).catch(() => {}).finally(() => setFeaturedLoaded(true))
+  }, [uid])
+
+  // Promo carousel auto-advance
+  useEffect(() => {
+    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    return () => clearInterval(t)
+  }, [])
+
+  async function refreshCollection() {
+    const items = await getCollection()
+    setCollection(items)
+    const bySet = {}
+    for (const it of items) {
+      const sid = it.cards?.set_id
+      if (sid) bySet[sid] = (bySet[sid] || 0) + 1
+    }
+    setOwnedBySet(bySet)
+    setCollPrices(await getLatestPrices(items.map((i) => i.card_id)))
+    // Own photos: a scan session that identified this card carries the photo
+    // the user actually took. Newest session wins; otherwise the tile falls
+    // back to the reference image.
+    const hist = await getScanHistory(100).catch(() => [])
+    const photos = {}
+    for (const h of hist) {
+      if (h.identified_card_id && h.photo_url && !photos[h.identified_card_id]) photos[h.identified_card_id] = h.photo_url
+    }
+    setScanPhotos(photos)
+  }
+  useEffect(() => { if (uid && (tab === 'collection' || tab === 'sets' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (uid && tab === 'profile') {
+      getScanHistory().then(async (rows) => {
+        const withCards = await Promise.all(rows.map(async (r) => ({ ...r, card: r.identified_card_id ? await getCardById(r.identified_card_id).catch(() => null) : null })))
+        setHistory(withCards)
+      }).catch(() => {})
+    }
+  }, [uid, tab])
+
+  async function doSearch(q) {
+    setSearch(q)
+    if (q.trim().length < 2) { setSearchResults(null); return }
+    setSearching(true)
+    try {
+      const rows = await identifyCard({ player: q.trim() })
+      rows.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
+      setSearchResults(rows.slice(0, 12))
+    } catch { setSearchResults([]) }
+    setSearching(false)
+  }
+
+  async function openSetDetail(set) {
+    const cards = await getCardsForSet(set.id)
+    cards.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+    setOpenSet({ set, cards })
+    setSetFilter('')
+  }
+
+  async function doLookup() {
+    setLookupMsg('')
+    setLookupResult(null)
+    if (!lookup.setId || !lookup.number.trim()) { setLookupMsg('Pick a set and enter a card number.'); return }
+    try {
+      const rows = await identifyCard({ setId: lookup.setId, cardNumber: lookup.number.trim() })
+      if (!rows[0]) { setLookupMsg('No card with that number in this set.'); return }
+      setLookupResult(rows[0])
+    } catch (e) { setLookupMsg(`Lookup failed: ${e.message}`) }
+  }
+
+  // ---- Card detail overlay (used from every surface) ----
+  if (detail) {
+    return (
+      <div className="app">
+        <CardDetail
+          card={detail.card}
+          featured={detail.featured}
+          collectionItem={detail.collectionItem}
+          onBack={() => setDetail(null)}
+          onSaved={() => refreshCollection().catch(() => {})}
+        />
+      </div>
+    )
+  }
+
+  // Collection filtering / sorting over the user's real items. Unpriced
+  // items contribute nothing to the value and are counted, never $0-forced.
+  const collFiltered = (collection || []).filter((it) => {
+    const c = it.cards || {}
+    const q = collSearch.trim().toLowerCase()
+    if (q && !(`${c.card_number || ''} ${c.subject_name || ''} ${c.name || ''} ${c.set_name || ''}`.toLowerCase().includes(q))) return false
+    const p = collPrices[it.card_id]?.sale_price
+    if (collPriceFilter === 'Priced only' && !p) return false
+    if (collPriceFilter === 'Unpriced only' && p) return false
+    if (collType === 'Rookies only' && !c.is_rookie) return false
+    if (collType === 'Graded only' && !(it.grade_company && it.grade)) return false
+    if (collType === 'Ungraded only' && (it.grade_company && it.grade)) return false
+    if (collType === 'Basketball' && !/basketball/i.test(`${c.category || ''} ${c.sport || ''}`)) return false
+    if (collType === 'Pokémon' && !/pok/i.test(`${c.category || ''} ${c.sport || ''} ${c.set_name || ''}`)) return false
+    return true
+  })
+  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collPrices[b.card_id]?.sale_price) || -1) - (Number(collPrices[a.card_id]?.sale_price) || -1))
+  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
+  else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
+  else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
+  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0), 0)
+  const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
+
+  return (
+    <div className="app">
+      <main className="main">
+        {tab === 'home' && (
+          <div className="home">
+            {/* Top bar: filter dropdown left, icons right (CollX home layout) */}
+            <div className="topbar">
+              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter items">
+                <option>All Items</option>
+                <option>Basketball</option>
+                <option>Pokémon</option>
+              </select>
+              <div className="top-icons">
+                <button onClick={() => setTab('collection')} aria-label="Saved cards" title="Saved cards">♡</button>
+                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile">◉</button>
+                <button onClick={() => setBellNote(!bellNote)} aria-label="Notifications" title="Notifications">🔔</button>
+              </div>
+            </div>
+            {bellNote && <p className="muted small bell-note">No notifications yet.</p>}
+            <div className="search-row home-search">
+              <input
+                className="search-input round" placeholder="🔍 Search CardVault"
+                value={search} onChange={(e) => doSearch(e.target.value)}
+              />
+            </div>
+            {searching && <p className="muted">Searching…</p>}
+            {searchResults && (
+              <div className="results">
+                {searchResults.length === 0 && <p className="muted">No matches for “{search}”.</p>}
+                {searchResults.map((r) => (
+                  <button key={r.card_id} className="result-row" onClick={async () => { const c = await getCardById(r.card_id); if (c) setDetail({ card: c }) }}>
+                    <CardThumb cardId={r.card_id} className="result-thumb" />
+                    <span>#{r.card_number} {r.subject_name}</span>
+                    <span className="muted">{Math.round((r.confidence ?? 0) * 100)}%</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Promo carousel — real CardVault content only, no discount claims */}
+            <div className="carousel">
+              {slide === 0 && (
+                <button className="slide slide-scan" onClick={() => setTab('scan')}>
+                  <span className="slide-big">SCAN ANY<br />CARD</span>
+                  <span className="slide-sub">Point your camera — CardVault identifies it, checks OCR, and shows real sale prices.</span>
+                  <span className="slide-cta">Open Scanner ›</span>
+                </button>
+              )}
+              {slide === 1 && featured[0] && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: featured[0], featured: true })}>
+                  <CardThumb cardId={featured[0].id} className="slide-thumb" />
+                  <span className="slide-text">
+                    <span className="slide-big">ICONIC<br />ROOKIES</span>
+                    <span className="slide-sub">#{featured[0].card_number} {featured[0].subject_name || featured[0].name} and more — tap to view.</span>
+                  </span>
+                </button>
+              )}
+              {slide === 1 && !featured[0] && (
+                <button className="slide slide-catalog" onClick={() => setTab('sets')}>
+                  <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
+                  <span className="slide-sub">Browse every set in the catalog.</span>
+                  <span className="slide-cta">Browse Sets ›</span>
+                </button>
+              )}
+              {slide === 2 && (
+                <button className="slide slide-catalog" onClick={() => setTab('sets')}>
+                  <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
+                  <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
+                  <span className="slide-cta">Browse Sets ›</span>
+                </button>
+              )}
+              <div className="dots">
+                {[0, 1, 2].map((i) => (
+                  <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => setSlide(i)} aria-label={`Slide ${i + 1}`} />
+                ))}
+              </div>
+            </div>
+
+            {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
+            <button className="cta-banner" onClick={() => setTab('scan')}>
+              <span className="cta-ic">◎</span>
+              <span className="cta-text"><b>Scan your first card</b><br />Free — point your camera and identify any card</span>
+              <span className="cta-chev">›</span>
+            </button>
+
+            {/* Spotlight */}
+            <div className="spot-head">
+              <h2>Spotlight</h2>
+              <button className="view-all" onClick={() => setTab('sets')}>VIEW ALL</button>
+            </div>
+            {!featuredLoaded
+              ? <p className="muted">Loading Spotlight…</p>
+              : featured.length === 0
+              ? <p className="muted">Spotlight cards unavailable right now.</p>
+              : (() => {
+                  const visible = featured.filter((c) => {
+                    if (homeFilter === 'All Items') return true
+                    const hay = `${c.category || ''} ${c.sport || ''} ${featuredSets[c.id] || ''}`.toLowerCase()
+                    if (homeFilter === 'Pokémon') return hay.includes('pok')
+                    return hay.includes('basketball') || !hay.includes('pok')
+                  })
+                  if (visible.length === 0) return <p className="muted">No {homeFilter} cards in Spotlight yet — try All Items.</p>
+                  return (
+                    <div className="spot-grid">
+                      {visible.map((c) => (
+                        <button key={c.id} className="spot-tile" onClick={() => setDetail({ card: c, featured: true })}>
+                          <span className="spot-img-wrap">
+                            <CardThumb cardId={c.id} className="spot-img" />
+                            {spotPills(c).length > 0 && (
+                              <span className="spot-pills">
+                                {spotPills(c).map((p) => <span key={p} className="spot-pill">{p}</span>)}
+                              </span>
+                            )}
+                          </span>
+                          <span className="spot-set">{featuredSets[c.id] || c.set_name || ''}</span>
+                          <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+                          {featuredPrices[c.id]?.sale_price && (
+                            <span className="spot-price">Latest sale {fmtPrice(featuredPrices[c.id].sale_price)}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )
+                })()}
+            <p className="muted small">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>
+          </div>
+        )}
+
+        {tab === 'explore' && (
+          <ExploreView
+            onDetail={(card) => setDetail({ card })}
+            onOpenSet={async (set) => { await openSetDetail(set); setTab('sets') }}
+          />
+        )}
+
+        {tab === 'sets' && (
+          <div className="sets">
+            <h1>Sets</h1>
+            {!openSet && (
+              <>
+                {!sets && <p className="muted">Loading sets…</p>}
+                {sets?.length === 0 && <p className="muted">No sets in the catalog yet.</p>}
+                {sets?.map((s) => (
+                  <button key={s.id} className="set-row" onClick={() => openSetDetail(s)}>
+                    <span><b>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</b><br /><span className="muted">{setCounts[s.id] ?? '…'} cards{ownedBySet[s.id] ? ` · ${ownedBySet[s.id]} owned` : ''}</span></span>
+                    <span>›</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {openSet && (
+              <div>
+                <button className="btn-ghost" onClick={() => setOpenSet(null)}>‹ All sets</button>
+                <h2>{[openSet.set.season, openSet.set.manufacturer, openSet.set.name].filter(Boolean).join(' ')}</h2>
+                <input className="search-input" placeholder="Filter by player…" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} />
+                <p className="muted">{openSet.cards.length} cards</p>
+                {openSet.cards
+                  .filter((c) => !setFilter || (c.subject_name || '').toLowerCase().includes(setFilter.toLowerCase()))
+                  .map((c) => (
+                    <button key={c.id} className="result-row" onClick={() => setDetail({ card: c })}>
+                      <CardThumb cardId={c.id} className="result-thumb" />
+                      <span>#{c.card_number} {c.subject_name || c.name}{c.is_rookie ? ' · RC' : ''}</span>
+                      <span className="muted">{ownedBySet[openSet.set.id] && collection?.some((i) => i.card_id === c.id) ? '✓ Owned' : ''}</span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'scan' && (
+          <div className="scan-tab">
+            <ScanView onSaved={() => refreshCollection().catch(() => {})} />
+            <div className="manual">
+              <h2>Manual lookup</h2>
+              <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
+              <select value={lookup.setId} onChange={(e) => setLookup({ ...lookup, setId: e.target.value })}>
+                <option value="">Pick a set…</option>
+                {sets?.map((s) => <option key={s.id} value={s.id}>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</option>)}
+              </select>
+              <input placeholder="Card number, e.g. 57" value={lookup.number} onChange={(e) => setLookup({ ...lookup, number: e.target.value })} />
+              <button className="btn-primary" onClick={doLookup}>Identify</button>
+              {lookupMsg && <p className="muted">{lookupMsg}</p>}
+              {lookupResult && (
+                <button className="result-row" onClick={async () => { const c = await getCardById(lookupResult.card_id); if (c) setDetail({ card: c }) }}>
+                  <CardThumb cardId={lookupResult.card_id} className="result-thumb" />
+                  <span>#{lookupResult.card_number} {lookupResult.subject_name} — exact match</span>
+                  <span>›</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'collection' && (
+          <div className="collection">
+            {/* Header: title + add. No Select/bulk mode — there is no
+                remove-from-collection path in the app to map it to. */}
+            <div className="coll-head">
+              <h1>My Collection</h1>
+              <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card">+</button>
+            </div>
+            {addMenu && (
+              <div className="add-menu">
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>📷 Scan a card</button>
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>🔢 Manual lookup by set &amp; number</button>
+                <p className="muted small">Both add paths live on the Scan tab.</p>
+              </div>
+            )}
+            <p className="filtered-line">
+              Filtered: {collFiltered.length} Item{collFiltered.length === 1 ? '' : 's'}, {fmtPrice(collFilteredValue)} Value
+            </p>
+            {collFilteredUnpriced > 0 && (
+              <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
+            )}
+
+            {/* View toggle: grid / list / single / binder, active underlined */}
+            <div className="view-toggle">
+              {[
+                ['grid', '▦', 'Grid'],
+                ['list', '☰', 'List'],
+                ['single', '▭', 'Single'],
+                ['binder', '▤', 'Binder'],
+              ].map(([v, icon, label]) => (
+                <button key={v} className={collView === v ? 'active' : ''} onClick={() => setCollView(v)} aria-label={label}>{icon}</button>
+              ))}
+            </div>
+
+            <input className="search-input round" placeholder="🔍 Search Items" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
+
+            <div className="filter-pills">
+              <select className="filter-pill" value={collSort} onChange={(e) => setCollSort(e.target.value)} aria-label="Sort by">
+                <option>Newest</option>
+                <option>Value: high to low</option>
+                <option>Value: low to high</option>
+                <option>Name A–Z</option>
+                <option>Card number</option>
+              </select>
+              <select className="filter-pill" value={collType} onChange={(e) => setCollType(e.target.value)} aria-label="Product type">
+                <option>All types</option>
+                <option>Basketball</option>
+                <option>Pokémon</option>
+                <option>Rookies only</option>
+                <option>Graded only</option>
+                <option>Ungraded only</option>
+              </select>
+              <select className="filter-pill" value={collPriceFilter} onChange={(e) => setCollPriceFilter(e.target.value)} aria-label="Price">
+                <option>All prices</option>
+                <option>Priced only</option>
+                <option>Unpriced only</option>
+              </select>
+            </div>
+
+            {!collection && <p className="muted">Loading…</p>}
+            {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + to add a card by scanning or manual lookup.</p>}
+            {collection && collection.length > 0 && collFiltered.length === 0 && (
+              <p className="muted">No items match these filters.</p>
+            )}
+
+            {collView === 'list' ? (
+              <div className="results">
+                {collFiltered.map((it) => {
+                  const c = it.cards || {}
+                  const p = collPrices[it.card_id]
+                  return (
+                    <button key={it.id} className="result-row" onClick={() => c.id && setDetail({ card: c, collectionItem: it })}>
+                      {scanPhotos[it.card_id]
+                        ? <img className="result-thumb" src={scanPhotos[it.card_id]} alt="" />
+                        : <CardThumb cardId={it.card_id} className="result-thumb" />}
+                      <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}<br />
+                        <span className="muted">{p?.sale_price ? `Latest sale ${fmtPrice(p.sale_price)}` : 'No recent sale data'}</span></span>
+                      <span>›</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className={collView === 'binder' ? 'coll-grid binder' : collView === 'single' ? 'coll-grid single' : 'coll-grid'}>
+                {collFiltered.map((it) => {
+                  const c = it.cards || {}
+                  const p = collPrices[it.card_id]
+                  return (
+                    <button key={it.id} className="coll-tile" onClick={() => c.id && setDetail({ card: c, collectionItem: it })}>
+                      <span className="coll-img-wrap">
+                        {scanPhotos[it.card_id]
+                          ? <img className="coll-img" src={scanPhotos[it.card_id]} alt="" />
+                          : <CardThumb cardId={it.card_id} className="coll-img" />}
+                      </span>
+                      <span className="coll-set">{c.set_name || ''}</span>
+                      <span className="coll-name">#{c.card_number} {c.subject_name || c.name}</span>
+                      {p?.sale_price && <span className="coll-price">🏷 {fmtPrice(p.sale_price)}</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'profile' && (
+          <div className="profile">
+            <h1>Profile</h1>
+            <p>Signed in anonymously</p>
+            <p className="muted small user-id">{uid || '…'}</p>
+            <div className="stats">
+              <div><b>{collection?.length ?? '…'}</b><span>cards saved</span></div>
+              <div><b>{Object.keys(ownedBySet).length}</b><span>sets started</span></div>
+              <div><b>{history?.length ?? '…'}</b><span>scans</span></div>
+            </div>
+            <h2>Recent scans</h2>
+            {!history && <p className="muted">Loading…</p>}
+            {history?.length === 0 && <p className="muted">No scans yet.</p>}
+            {history?.map((h) => (
+              <button key={h.id} className="result-row" onClick={() => h.card && setDetail({ card: h.card })}>
+                {h.photo_url ? <img className="result-thumb" src={h.photo_url} alt="" /> : <span className="thumb-missing result-thumb">—</span>}
+                <span>{h.card ? `#${h.card.card_number} ${h.card.subject_name || h.card.name}` : h.status === 'done' ? 'Identified (card unavailable)' : h.status}<br />
+                  <span className="muted">{fmtDate(h.created_at)}{h.confidence != null ? ` · ${Math.round(h.confidence * 100)}%` : ''}{h.ocr_verified ? ' · OCR ✓' : ''}</span></span>
+                <span>›</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </main>
+
+      <nav className="bottom-nav">
+        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>⌂<span>Home</span></button>
+        <button className={tab === 'explore' ? 'active' : ''} onClick={() => setTab('explore')}>🔍<span>Explore</span></button>
+        <button className={tab === 'sets' ? 'active' : ''} onClick={() => setTab('sets')}>▦<span>Sets</span></button>
+        <button className="scan-btn" onClick={() => setTab('scan')} aria-label="Scan">◎<span>Scan</span></button>
+        <button className={tab === 'collection' ? 'active' : ''} onClick={() => setTab('collection')}>▤<span>Collection</span></button>
+        <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>◉<span>Profile</span></button>
+      </nav>
+    </div>
+  )
+}
