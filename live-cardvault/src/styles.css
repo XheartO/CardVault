@@ -208,3 +208,22 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 .coll-name { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .binder .coll-name { font-size: 12px; font-weight: 600; }
 .coll-price { display: inline-block; align-self: flex-start; background: var(--surface2); border: 1px solid var(--accent); color: var(--accent2); font-size: 14px; font-weight: 800; border-radius: 8px; padding: 4px 10px; }
+
+/* Profiles (Phase 1) */
+.ok { color: var(--green); }
+.avatar { border-radius: 50%; object-fit: cover; background: var(--surface2); flex: none; }
+.avatar-sm { width: 44px; height: 44px; }
+.avatar-lg { width: 96px; height: 96px; }
+.avatar-ph { display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; font-weight: 700; font-size: 28px; }
+.avatar-sm.avatar-ph { font-size: 18px; }
+.avatar-picker { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.avatar-opt { background: none; border: 2px solid transparent; border-radius: 50%; padding: 0; cursor: pointer; width: 56px; height: 56px; }
+.avatar-opt img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.avatar-opt.selected { border-color: var(--accent2); }
+.avatar-upload { text-align: center; }
+.pub-head { display: flex; gap: 14px; align-items: center; margin: 12px 0; }
+.pub-head h1 { margin: 0; }
+.pub-head p { margin: 2px 0; }
+.seg-toggle { display: flex; gap: 8px; margin: 8px 0; }
+.seg-toggle button { flex: 1; background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 12px; padding: 12px; font-size: 15px; cursor: pointer; }
+.seg-toggle button.active { border-color: var(--accent); color: var(--accent2); background: var(--surface2); }

@@ -360,3 +360,173 @@ export function cardNumberSort(a, b) {
   if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb
   return String(a).localeCompare(String(b), undefined, { numeric: true })
 }
+
+// ---- Profiles (Phase 1: public profiles + public collections) ----
+
+export const AVATAR_BASE = `${BASE}/storage/v1/object/public/avatars`
+export const DEFAULT_AVATARS = [
+  '/avatars/avatar-1.png',
+  '/avatars/avatar-2.png',
+  '/avatars/avatar-3.png',
+  '/avatars/avatar-4.png',
+  '/avatars/avatar-5.png',
+  '/avatars/avatar-6.png',
+]
+
+const PROFILE_COLS = 'id,username,display_name,avatar_url,created_at,collection_public'
+
+/** The signed-in user's own profile row (created by trigger on signup). */
+export async function getMyProfile() {
+  const s = await ensureAuth()
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&id=eq.${s.user_id}&limit=1`)
+  return data?.[0] || null
+}
+
+export async function getProfileByUsername(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return null
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&username=eq.${encodeURIComponent(name)}&limit=1`)
+  return data?.[0] || null
+}
+
+/** Public collection via the SECURITY DEFINER RPC. Returns only the safe
+ * columns the RPC exposes — never purchase_price or notes. Empty array
+ * when the profile is private or the username does not exist. */
+export async function getPublicCollection(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return []
+  const { data } = await api('/rpc/get_public_collection', { method: 'POST', body: { p_username: name } })
+  return data || []
+}
+
+/** Username / display-name search (ilike). Profiles are readable by any
+ * signed-in user under the existing SELECT policy. */
+export async function searchProfiles(q) {
+  const query = String(q || '').trim()
+  if (query.length < 2) return []
+  const pat = encodeURIComponent(`%${query}%`)
+  const { data } = await api(
+    `/profiles?select=${PROFILE_COLS}&username=not.is.null&or=(username.ilike.${pat},display_name.ilike.${pat})&order=username.asc&limit=20`,
+  )
+  return data || []
+}
+
+/** Browsable directory: collectors with a claimed username and a public
+ * collection, oldest first. */
+export async function listPublicCollectors(limit = 50) {
+  const { data } = await api(
+    `/profiles?select=${PROFILE_COLS}&username=not.is.null&collection_public=eq.true&order=created_at.asc&limit=${limit}`,
+  )
+  return data || []
+}
+
+export function validUsername(name) {
+  return /^[a-z0-9_]{3,20}$/.test(String(name || '').trim().toLowerCase())
+}
+
+/** Claim a username. Upsert on id (the row may not exist yet if the
+ * trigger missed). Returns { ok: true, profile } or { ok: false, error }.
+ * The UNIQUE constraint is the race guard: two simultaneous claims for
+ * the same name fail cleanly for the loser with a 409. */
+export async function claimUsername(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!validUsername(name)) return { ok: false, error: 'Use 3–20 lowercase letters, numbers or underscores.' }
+  const s = await ensureAuth()
+  try {
+    const { data } = await api('/profiles', {
+      method: 'POST',
+      body: { id: s.user_id, username: name },
+      prefer: 'resolution=merge-duplicates,return=representation',
+    })
+    return { ok: true, profile: data?.[0] || null }
+  } catch (e) {
+    if (/409|duplicate|unique/i.test(e.message)) return { ok: false, error: 'That username is already taken — try another.' }
+    return { ok: false, error: e.message }
+  }
+}
+
+/** Update own profile fields (display_name, avatar_url, collection_public,
+ * username). Upsert so a missing row is created instead of failing. */
+export async function updateProfile(patch) {
+  const s = await ensureAuth()
+  const body = { id: s.user_id, ...patch }
+  if (body.username !== undefined) body.username = String(body.username).trim().toLowerCase()
+  const { data } = await api('/profiles', {
+    method: 'POST',
+    body,
+    prefer: 'resolution=merge-duplicates,return=representation',
+  })
+  return data?.[0] || null
+}
+
+/** Upload an avatar photo to the public avatars bucket under the user's
+ * own id folder. Returns the public URL. */
+export async function uploadAvatar(file) {
+  const s = await ensureAuth()
+  const blob = await downscaleImage(file)
+  const path = `${s.user_id}/avatar-${Date.now()}.jpg`
+  const up = await fetch(`${BASE}/storage/v1/object/avatars/${path}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'image/jpeg' },
+    body: blob,
+  })
+  if (!up.ok) throw new Error(`Avatar upload failed (${up.status})`)
+  return `${AVATAR_BASE}/${path}`
+}
+
+// ---- Account securing (link the anonymous identity so it survives) ----
+
+/** Current GoTrue user: is_anonymous flag + identities tell the UI whether
+ * this account is secured yet. */
+export async function getCurrentUser() {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/auth/v1/user`, {
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` },
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`Auth ${res.status}`)
+  return data
+}
+
+let settingsCache = null
+export async function getAuthSettings() {
+  if (settingsCache) return settingsCache
+  const res = await fetch(`${BASE}/auth/v1/settings`, { headers: { apikey: ANON } })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`Auth settings ${res.status}`)
+  settingsCache = data
+  return data
+}
+
+/** Email securing: PUT /auth/v1/user { email } sends a confirmation link
+ * to the new address. The identity is linked when the user clicks it;
+ * the user_id (and profile/collection) is preserved. */
+export async function secureWithEmail(email) {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/auth/v1/user`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: String(email).trim() }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.msg || data?.message || `Email link failed (${res.status})`)
+  return data
+}
+
+/** Google securing: link the Google identity to this anonymous user.
+ * Throws 'google-not-enabled' when the provider is off in the project —
+ * the UI shows the setup steps instead of a broken button. On success
+ * returns the OAuth URL the app must redirect to. */
+export async function linkWithGoogle() {
+  const settings = await getAuthSettings()
+  if (!settings?.external?.google) throw new Error('google-not-enabled')
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/auth/v1/user/identities`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'google' }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.msg || data?.message || `Google link failed (${res.status})`)
+  return data?.url || null
+}

@@ -4,6 +4,9 @@ import {
   getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
   getScanHistory, getCardById, getSetById, identifyCard, findCard, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
+  getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
+  updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
+  secureWithEmail, linkWithGoogle, DEFAULT_AVATARS,
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
@@ -43,6 +46,57 @@ function CardThumb({ cardId, className }) {
   return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
 }
 
+/** Read-only public profile: header + stats + the owner's public
+ * collection (safe columns only — never purchase_price or notes).
+ * Tapping a card opens the existing CardDetail; no save/add buttons. */
+function PublicProfileView({ username, profile, collection, err, onBack, onDetail }) {
+  const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
+  const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
+  const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
+  return (
+    <div className="pub-profile">
+      <button className="btn-ghost" onClick={onBack}>‹ Back</button>
+      {err && <p className="err">{err}</p>}
+      {!profile && !err && <p className="muted">Loading profile…</p>}
+      {profile && (
+        <>
+          <div className="pub-head">
+            {profile.avatar_url
+              ? <img className="avatar avatar-lg" src={profile.avatar_url} alt="" />
+              : <span className="avatar avatar-lg avatar-ph">{initials}</span>}
+            <div>
+              <h1>{name}</h1>
+              <p className="muted">@{profile.username}</p>
+              <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
+            </div>
+          </div>
+          <div className="stats">
+            <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
+            <div><b>{setCount}</b><span>sets</span></div>
+            <div><b>{profile.collection_public ? 'Public' : 'Private'}</b><span>collection</span></div>
+          </div>
+          {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
+          {profile.collection_public && collection && collection.length === 0 && <p className="muted">No cards in this collection yet.</p>}
+          {profile.collection_public && collection && collection.length > 0 && (
+            <div className="coll-grid">
+              {collection.map((r) => (
+                <button key={r.collection_item_id} className="coll-tile" onClick={() => onDetail(r)}>
+                  <span className="coll-img-wrap"><CardThumb cardId={r.card_id} className="coll-img" /></span>
+                  <span className="coll-set">{r.set_name || ''}</span>
+                  <span className="coll-name">#{r.card_number} {r.subject_name || r.card_name}</span>
+                  {(r.grade_company && r.grade) && <span className="coll-price">{r.grade_company} {r.grade}</span>}
+                  {r.certification_number && <span className="muted small">Cert {r.certification_number}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="muted small">What the owner paid and their private notes are never shown on public profiles.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const [tab, setTab] = useState('home')
   const [uid, setUid] = useState(null)
@@ -77,10 +131,71 @@ export default function App() {
   const [lookup, setLookup] = useState({ setId: '', number: '' })
   const [lookupResult, setLookupResult] = useState(null)
   const [lookupMsg, setLookupMsg] = useState('')
+  // Profiles (Phase 1)
+  const [myProfile, setMyProfile] = useState(null)
+  const [viewUser, setViewUser] = useState(null) // username being publicly viewed
+  const [publicProfile, setPublicProfile] = useState(null)
+  const [publicCollection, setPublicCollection] = useState(null)
+  const [publicErr, setPublicErr] = useState('')
+  const [usernameInput, setUsernameInput] = useState('')
+  const [usernameMsg, setUsernameMsg] = useState('')
+  const [displayNameInput, setDisplayNameInput] = useState('')
+  const [profileMsg, setProfileMsg] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [secureEmail, setSecureEmail] = useState('')
+  const [secureMsg, setSecureMsg] = useState('')
+  const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
+  const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
 
   useEffect(() => {
     ensureAuth().then((s) => setUid(s.user_id)).catch((e) => setAuthErr(e.message))
   }, [])
+
+  // Public profile hash routing: #/u/<username> is shareable.
+  useEffect(() => {
+    const onHash = () => {
+      const m = window.location.hash.match(/^#\/u\/([A-Za-z0-9_]+)/)
+      setViewUser(m ? m[1].toLowerCase() : null)
+    }
+    onHash()
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  function openProfile(username) {
+    const name = String(username || '').trim().toLowerCase()
+    if (!name) return
+    window.location.hash = `#/u/${name}`
+    setViewUser(name)
+  }
+
+  function goTab(t) {
+    setViewUser(null)
+    if (window.location.hash.startsWith('#/u/')) history.replaceState(null, '', window.location.pathname + window.location.search)
+    setTab(t)
+  }
+
+  // Own profile + securing state, loaded on the Profile tab.
+  useEffect(() => {
+    if (!uid || tab !== 'profile') return
+    getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
+    getCurrentUser().then(setSecureUser).catch(() => {})
+    getAuthSettings().then((s) => setGoogleEnabled(!!s?.external?.google)).catch(() => setGoogleEnabled(false))
+  }, [uid, tab])
+
+  // Public profile being viewed (needs sign-in: profiles are readable by
+  // any signed-in user, never logged out).
+  useEffect(() => {
+    if (!viewUser || !uid) return
+    setPublicProfile(null); setPublicCollection(null); setPublicErr('')
+    getProfileByUsername(viewUser).then(async (p) => {
+      setPublicProfile(p)
+      if (!p) { setPublicErr('No collector with that username.'); return }
+      if (!p.collection_public) { setPublicCollection([]); return }
+      try { setPublicCollection(await getPublicCollection(viewUser)) }
+      catch (e) { setPublicErr(`Could not load this collection: ${e.message}`) }
+    }).catch((e) => setPublicErr(`Could not load this profile: ${e.message}`))
+  }, [viewUser, uid])
 
   // Load sets + counts once signed in
   useEffect(() => {
@@ -229,7 +344,17 @@ export default function App() {
   return (
     <div className="app">
       <main className="main">
-        {tab === 'home' && (
+        {viewUser && (
+          <PublicProfileView
+            username={viewUser}
+            profile={publicProfile}
+            collection={publicCollection}
+            err={publicErr}
+            onBack={() => goTab('explore')}
+            onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
+          />
+        )}
+        {!viewUser && tab === 'home' && (
           <div className="home">
             {/* Top bar: filter dropdown left, icons right (CollX home layout) */}
             <div className="topbar">
@@ -354,14 +479,15 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'explore' && (
+        {!viewUser && tab === 'explore' && (
           <ExploreView
             onDetail={(card) => setDetail({ card })}
             onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
+            onOpenProfile={openProfile}
           />
         )}
 
-        {tab === 'collection' && collFolder === 'sets' && (
+        {!viewUser && tab === 'collection' && collFolder === 'sets' && (
           <div className="sets">
             <button className="btn-ghost" onClick={() => setCollFolder(null)}>‹ My Collection</button>
             <h1>Sets</h1>
@@ -397,7 +523,7 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'scan' && (
+        {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
             <ScanView onSaved={() => refreshCollection().catch(() => {})} />
             <div className="manual">
@@ -421,7 +547,7 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'collection' && (
+        {!viewUser && tab === 'collection' && (
           <div className="collection">
             {/* Header: title + add. No Select/bulk mode — there is no
                 remove-from-collection path in the app to map it to. */}
@@ -534,11 +660,110 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'profile' && (
+        {!viewUser && tab === 'profile' && (
           <div className="profile">
             <h1>Profile</h1>
-            <p>Signed in anonymously</p>
+            <div className="pub-head">
+              {myProfile?.avatar_url
+                ? <img className="avatar avatar-lg" src={myProfile.avatar_url} alt="" />
+                : <span className="avatar avatar-lg avatar-ph">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
+              <div>
+                <p><b>{myProfile?.display_name || 'Collector'}</b></p>
+                <p className="muted">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
+                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}</p>
+              </div>
+            </div>
             <p className="muted small user-id">{uid || '…'}</p>
+
+            <h2>Username</h2>
+            {myProfile?.username ? (
+              <p className="muted">Your public profile is <b>@{myProfile.username}</b> — share it as <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+            ) : (
+              <>
+                <p className="muted small">Claim a username to get a public profile other collectors can visit.</p>
+                <input className="search-input" placeholder="username (3–20 lowercase letters, numbers, _)" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                <button className="btn-primary" onClick={async () => {
+                  setUsernameMsg('')
+                  const r = await claimUsername(usernameInput)
+                  if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to CardVault, @${r.profile.username}.`); setUsernameInput('') }
+                  else setUsernameMsg(r.error)
+                }}>Claim username</button>
+                {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+              </>
+            )}
+
+            <h2>Display name</h2>
+            <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
+            <button className="btn-ghost" onClick={async () => {
+              setProfileMsg('')
+              try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
+              catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
+            }}>Save display name</button>
+
+            <h2>Avatar</h2>
+            <p className="muted small">Pick a CardVault avatar or upload your own photo.</p>
+            <div className="avatar-picker">
+              {DEFAULT_AVATARS.map((a) => (
+                <button key={a} className={myProfile?.avatar_url === a ? 'avatar-opt selected' : 'avatar-opt'} onClick={async () => {
+                  try { const p = await updateProfile({ avatar_url: a }); setMyProfile(p) }
+                  catch (e) { setProfileMsg(`Could not save avatar: ${e.message}`) }
+                }} aria-label={`CardVault avatar ${a}`}>
+                  <img src={a} alt="" />
+                </button>
+              ))}
+            </div>
+            <label className="btn-ghost avatar-upload">
+              {avatarBusy ? 'Uploading…' : 'Upload your own photo'}
+              <input type="file" accept="image/*" hidden disabled={avatarBusy} onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f) return
+                setAvatarBusy(true); setProfileMsg('')
+                try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Avatar uploaded.') }
+                catch (err) { setProfileMsg(`Upload failed: ${err.message}`) }
+                setAvatarBusy(false)
+              }} />
+            </label>
+            {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
+
+            <h2>Collection visibility</h2>
+            <p className="muted small">Collections are public by default — anyone signed in to CardVault can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
+            <div className="seg-toggle">
+              <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
+              <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
+            </div>
+
+            <h2>Secure your account</h2>
+            <p className="muted small">Right now your account lives only in this browser. If you clear your browser data or switch devices, your profile and collection are gone. Add an email or Google to keep them — your cards stay exactly where they are.</p>
+            {secureUser && !secureUser.is_anonymous ? (
+              <p className="ok">Your account is secured{secureUser.email ? ` with ${secureUser.email}` : ''}.</p>
+            ) : (
+              <>
+                <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
+                <button className="btn-primary" onClick={async () => {
+                  setSecureMsg('')
+                  if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
+                  try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
+                  catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
+                }}>Send secure link to my email</button>
+                {googleEnabled === false && (
+                  <p className="muted small">Google sign-in isn&apos;t set up yet — it needs a Google OAuth client added in the Supabase dashboard (Authentication → Sign in / Providers → Google) before this button works.</p>
+                )}
+                <button className="btn-ghost" onClick={async () => {
+                  setSecureMsg('')
+                  try {
+                    const url = await linkWithGoogle()
+                    if (url) window.location.href = url
+                    else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
+                  } catch (e) {
+                    if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in is not set up yet — it needs a Google OAuth client added in the Supabase dashboard (Authentication → Sign in / Providers → Google) before this button works.')
+                    else setSecureMsg(`Google link failed: ${e.message}`)
+                  }
+                }}>Continue with Google</button>
+                {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
+              </>
+            )}
+
             <div className="stats">
               <div><b>{collection?.length ?? '…'}</b><span>cards saved</span></div>
               <div><b>{Object.keys(ownedBySet).length}</b><span>sets started</span></div>
@@ -560,11 +785,11 @@ export default function App() {
       </main>
 
       <nav className="bottom-nav">
-        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>⌂<span>Home</span></button>
-        <button className={tab === 'explore' ? 'active' : ''} onClick={() => setTab('explore')}>🔍<span>Explore</span></button>
-        <button className="scan-btn" onClick={() => setTab('scan')} aria-label="Scan">◎<span>Scan</span></button>
-        <button className={tab === 'collection' ? 'active' : ''} onClick={() => { setTab('collection'); setCollFolder(null) }}>▤<span>Collection</span></button>
-        <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>◉<span>Profile</span></button>
+        <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}>⌂<span>Home</span></button>
+        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}>🔍<span>Explore</span></button>
+        <button className="scan-btn" onClick={() => goTab('scan')} aria-label="Scan">◎<span>Scan</span></button>
+        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}>▤<span>Collection</span></button>
+        <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}>◉<span>Profile</span></button>
       </nav>
     </div>
   )

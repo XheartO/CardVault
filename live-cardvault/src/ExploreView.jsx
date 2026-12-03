@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   getSets, countCardsInSet, getCardIdsForSet, getFirstImageForCardIds,
   getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
-  getCardsByIds, getRookieCards, getCardIdsByGrade, fmtPrice, cardNumberSort,
+  getCardsByIds, getRookieCards, getCardIdsByGrade, fmtPrice, fmtDate, cardNumberSort,
+  searchProfiles, listPublicCollectors,
 } from './supabase'
 
 // Explore — browse the catalog, CollX Explore layout, CardVault theme.
@@ -185,13 +186,65 @@ function BrandResults({ brand, onOpenSet }) {
   )
 }
 
-export default function ExploreView({ onDetail, onOpenSet }) {
+/** Collectors: username search + a browsable directory of public
+ * collectors. Tapping one opens their public profile. */
+function CollectorsResults({ onOpenProfile }) {
+  const [dir, setDir] = useState(null)
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState(null)
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    listPublicCollectors(50).then(setDir).catch(() => setDir([]))
+  }, [])
+
+  async function doSearch(v) {
+    setQ(v)
+    if (v.trim().length < 2) { setResults(null); return }
+    setSearching(true)
+    try { setResults(await searchProfiles(v.trim())) } catch { setResults([]) }
+    setSearching(false)
+  }
+
+  const list = results ?? dir
+  return (
+    <div>
+      <input
+        className="search-input round" placeholder="🔍 Search collectors by username or name"
+        value={q} onChange={(e) => doSearch(e.target.value)}
+      />
+      {searching && <p className="muted">Searching…</p>}
+      {list === null && <p className="muted">Loading collectors…</p>}
+      {list && list.length === 0 && (
+        <p className="muted">
+          {results ? `No collectors match “${q}”.` : 'No public collectors yet — claim a username on your Profile tab to be the first.'}
+        </p>
+      )}
+      {list && list.length > 0 && (
+        <div className="results">
+          {list.map((p) => (
+            <button key={p.id} className="result-row" onClick={() => onOpenProfile(p.username)}>
+              {p.avatar_url
+                ? <img className="avatar avatar-sm" src={p.avatar_url} alt="" />
+                : <span className="avatar avatar-sm avatar-ph">{(p.display_name || p.username || '?').slice(0, 1).toUpperCase()}</span>}
+              <span><b>{p.display_name || `@${p.username}`}</b><br /><span className="muted">@{p.username} · since {fmtDate(p.created_at)}</span></span>
+              <span>›</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="muted small">Only collectors with a username and a public collection are listed. Purchase prices and private notes are never shown.</p>
+    </div>
+  )
+}
+
+export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
   const [brands, setBrands] = useState(null)
   const [rookies, setRookies] = useState(null)
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
-  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'brand',name} | {kind:'rookies'}
+  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'brand',name} | {kind:'rookies'} | {kind:'collectors'}
   const startedRef = useRef(false)
 
   useEffect(() => {
@@ -268,10 +321,12 @@ export default function ExploreView({ onDetail, onOpenSet }) {
             {view.kind === 'grade' && `PSA ${view.grade} cards`}
             {view.kind === 'brand' && brand?.name}
             {view.kind === 'rookies' && 'Rookie Cards'}
+            {view.kind === 'collectors' && 'Collectors'}
           </h2>
           {view.kind === 'grade' && <GradeResults key={view.grade} grade={view.grade} onDetail={onDetail} />}
           {view.kind === 'brand' && brand && <BrandResults brand={brand} onOpenSet={onOpenSet} />}
           {view.kind === 'rookies' && <RookieResults onDetail={onDetail} />}
+          {view.kind === 'collectors' && <CollectorsResults onOpenProfile={onOpenProfile} />}
         </div>
       )}
 
@@ -324,6 +379,12 @@ export default function ExploreView({ onDetail, onOpenSet }) {
               ))}
             </div>
           )}
+
+          <div className="spot-head">
+            <h2>Collectors</h2>
+            <button className="view-all" onClick={() => setView({ kind: 'collectors' })}>VIEW ALL</button>
+          </div>
+          <p className="muted small">Browse public collectors — tap one to view their collection.</p>
 
           <p className="muted small">Browse the catalog — CardVault has no marketplace, so nothing here is for sale. Prices shown are real recorded sales; cards with no sales show no price.</p>
         </div>
