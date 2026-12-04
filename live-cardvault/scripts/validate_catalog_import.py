@@ -20,8 +20,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlparse
 
-IMAGE_TYPES = {"user_submitted", "licensed", "public_domain"}
-SALE_TYPES = {"completed_sale", "auction_sale", "asking_price", "estimate"}
+IMAGE_TYPES = {"user_submitted", "licensed", "public_domain", "permission_granted"}
+SALE_TYPES = {"auction", "fixed_price", "offer_accepted", "estimate", "unknown"}
 SIDES = {"front", "back"}
 CURRENCIES = {"USD", "CAD", "EUR", "GBP", "JPY", "AUD"}
 
@@ -65,11 +65,7 @@ def validate_image(row: dict[str, str], line: int, errors: list[str]) -> dict:
             errors.append(f"row {line}: user-submitted image requires rights_confirmed=true")
         if not truthy(row.get("reuse_consent", "")):
             errors.append(f"row {line}: user-submitted image requires explicit reuse_consent=true")
-    elif source_type == "licensed":
-        required(row, ["license", "rights_evidence_url"], line, errors)
-        if row.get("rights_evidence_url") and not https_url(row["rights_evidence_url"]):
-            errors.append(f"row {line}: rights_evidence_url must be HTTPS")
-    elif source_type == "public_domain":
+    elif source_type in {"licensed", "public_domain", "permission_granted"}:
         required(row, ["license", "rights_evidence_url"], line, errors)
         if row.get("rights_evidence_url") and not https_url(row["rights_evidence_url"]):
             errors.append(f"row {line}: rights_evidence_url must be HTTPS")
@@ -132,7 +128,10 @@ def validate_price(row: dict[str, str], line: int, errors: list[str]) -> dict:
 
 
 def validate_variant(row: dict[str, str], line: int, errors: list[str]) -> dict:
-    required(row, ["card_id", "variant_name"], line, errors)
+    required(row, ["card_id", "variant_name", "source_evidence_url"], line, errors)
+    evidence_url = (row.get("source_evidence_url") or "").strip()
+    if evidence_url and not https_url(evidence_url):
+        errors.append(f"row {line}: source_evidence_url must be HTTPS")
     print_run = None
     raw_print_run = (row.get("print_run") or "").strip()
     if raw_print_run:
@@ -153,6 +152,7 @@ def validate_variant(row: dict[str, str], line: int, errors: list[str]) -> dict:
     return {
         "card_id": row.get("card_id", "").strip(),
         "variant_name": row.get("variant_name", "").strip(),
+        "source_evidence_url": evidence_url or None,
         "set_parallel_name": (row.get("set_parallel_name") or "").strip() or None,
         "finish": (row.get("finish") or "").strip() or None,
         "language": (row.get("language") or "").strip() or None,
