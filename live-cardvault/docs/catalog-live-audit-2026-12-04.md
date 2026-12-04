@@ -85,3 +85,17 @@ References:
 5. Connect authenticated sign-in and collection sync to Supabase, then test create/read/update/delete under real user sessions.
 6. Connect and validate the scanner inference endpoint, then test held-out cards on a real phone.
 7. Review the flagged functions, RLS policies, and leaked-password setting before beta.
+
+
+## Security follow-up detail
+
+A read-only review of the flagged functions and policies adds important context:
+
+- The three scan-worker RPCs call `assert_scan_worker()`. That helper checks authenticated callers against a dedicated worker account, which currently exists. This reduces the immediate concern, but the RPC grants and helper should still be simplified and tested. The helper uses deprecated `auth.role()`.
+- `get_public_collection(username)` only returns rows where the matching profile has `collection_public IS TRUE`. Its execute grant was not available to `anon` in the inspected privilege check.
+- The actual table policies inspected use `auth.uid() = user_id` or `auth.uid() = id` for collection, scan, and profile ownership. Listings expose active listings publicly and restrict seller mutations to the owner. The advisor warnings are not proof that private collection rows are exposed.
+- The `card-scans` storage bucket is private and its object policies scope access to the authenticated user's folder.
+- The `card-images` bucket is public, and `card_images_public_read` permits public reads. Because all current card-image rows remain unverified, rights review is required before treating this library as production-cleared. Do not make the bucket private without reviewing app image-delivery dependencies.
+- Leaked-password protection is disabled.
+
+No policies, function grants, auth settings, storage bucket visibility, database rows, or schema were changed. Do not blindly revoke access or change anonymous sign-in settings.
