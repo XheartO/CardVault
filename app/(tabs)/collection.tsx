@@ -93,7 +93,7 @@ export default function CollectionScreen() {
       setError("Catalog search needs the Supabase connection configured in this build.");
       return;
     }
-    const query = catalogQuery.trim().replace(/[^a-zA-Z0-9# -]/g, " ").replace(/\\s+/g, " ");
+    const query = catalogQuery.trim().replace(/[^a-zA-Z0-9# -]/g, " ").replace(/\s+/g, " ");
     if (query.length < 2) {
       setError("Enter at least two characters to search the card catalog.");
       return;
