@@ -26,8 +26,9 @@ Additional rights columns:
   Both confirmations must be true. Consent is a proposed licence grant for
   CardVault's stated use, not a substitute for reviewing the actual UI consent
   language and applicable law.
-- Licensed or public-domain: `license,rights_evidence_url`. The evidence URL
-  must be HTTPS. The licence/evidence must be checked by a human before approval.
+- Licensed, permission-granted, or public-domain: `license,rights_evidence_url`.
+  The evidence URL must be HTTPS. The licence/evidence must be checked by a
+  human before approval.
 - Optional: `attribution_url`.
 
 Every image is normalized to `license_status=pending_review`. The validator
@@ -39,11 +40,14 @@ unverified catalogue images must not be bulk-upgraded.
 Required columns: `card_id,source,source_record_id,sale_price,currency,observed_at,sale_type`.
 
 Optional: `variant_id,source_url,grade_company,grade,condition,is_verified`.
-Accepted sale types are `completed_sale`, `auction_sale`, `asking_price`,
-and `estimate`. Keep these types distinct in reporting. Timestamps must include
-a timezone. Source record IDs must be unique within a provider. Any attempt to
-set `is_verified=true` is rejected; all imported observations remain unverified
-until independently reviewed.
+Accepted sale types must match the current live database constraint:
+`auction`, `fixed_price`, `offer_accepted`, `estimate`, and `unknown`. The current
+schema does not independently represent completed-vs-active fixed-price sales;
+do not import a record if that distinction is required for safe display. A
+schema migration is needed before richer sale-status labels can be stored.
+Timestamps must include a timezone. Source record IDs must be unique within a
+provider. Any attempt to set `is_verified=true` is rejected; all imported
+observations remain unverified until independently reviewed.
 
 Only use a source with explicit permission for CardVault's commercial use,
 retention, and display. Do not scrape marketplace pages or assume a public URL
@@ -51,7 +55,9 @@ grants data or image rights.
 
 ## Variants CSV
 
-Required columns: `card_id,variant_name`.
+Required columns: `card_id,variant_name,source_evidence_url`.
+The source evidence URL must be HTTPS and point to a reliable checklist or
+manufacturer/provider reference. Variants without evidence are rejected.
 
 Optional: `set_parallel_name,finish,language,rarity,serial_number,print_run,metadata`.
 Use one canonical base card, then describe its parallel/insert/finish as a
