@@ -5,6 +5,7 @@ on:
     paths:
       - "live-cardvault/scripts/**"
       - "live-cardvault/tests/**"
+      - "live-cardvault/manifests/**"
       - "live-cardvault/docs/catalog-import-manifests.md"
   push:
     branches:
@@ -32,3 +33,5 @@ jobs:
         run: python -m py_compile live-cardvault/scripts/validate_catalog_import.py
       - name: Run catalog validator tests
         run: python -m unittest discover -s live-cardvault/tests -v
+      - name: Validate sourced Topps Chrome parallel manifest
+        run: python live-cardvault/scripts/validate_catalog_import.py parallels live-cardvault/manifests/2025-26-topps-chrome-basketball-parallels.csv
