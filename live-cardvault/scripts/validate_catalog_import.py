@@ -163,15 +163,48 @@ def validate_variant(row: dict[str, str], line: int, errors: list[str]) -> dict:
     }
 
 
+def validate_parallel(row: dict[str, str], line: int, errors: list[str]) -> dict:
+    required(row, ["set_id", "name", "source_evidence_url"], line, errors)
+    evidence_url = (row.get("source_evidence_url") or "").strip()
+    if evidence_url and not https_url(evidence_url):
+        errors.append(f"row {line}: source_evidence_url must be HTTPS")
+    print_run = None
+    raw_print_run = (row.get("print_run") or "").strip()
+    if raw_print_run:
+        if not raw_print_run.isdigit() or int(raw_print_run) <= 0:
+            errors.append(f"row {line}: print_run must be a positive integer")
+        else:
+            print_run = int(raw_print_run)
+    metadata = {}
+    raw_metadata = (row.get("metadata") or "").strip()
+    if raw_metadata:
+        try:
+            metadata = json.loads(raw_metadata)
+            if not isinstance(metadata, dict):
+                raise ValueError()
+        except (json.JSONDecodeError, ValueError):
+            errors.append(f"row {line}: metadata must be a JSON object")
+            metadata = {}
+    return {
+        "set_id": row.get("set_id", "").strip(),
+        "insert_name": (row.get("insert_name") or "").strip() or None,
+        "name": row.get("name", "").strip(),
+        "parallel_color": (row.get("parallel_color") or "").strip() or None,
+        "print_run": print_run,
+        "source_evidence_url": evidence_url or None,
+        "metadata": metadata,
+    }
+
+
 def main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] not in {"images", "prices", "variants"}:
+    if len(sys.argv) != 3 or sys.argv[1] not in {"images", "prices", "variants", "parallels"}:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     kind, filename = sys.argv[1], Path(sys.argv[2])
     if not filename.is_file():
         print(f"Input file not found: {filename}", file=sys.stderr)
         return 2
-    validators = {"images": validate_image, "prices": validate_price, "variants": validate_variant}
+    validators = {"images": validate_image, "prices": validate_price, "variants": validate_variant, "parallels": validate_parallel}
     rows, errors, seen = [], [], set()
     with filename.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
@@ -184,8 +217,10 @@ def main() -> int:
                 key = (normalized["card_id"], normalized["side"], normalized["storage_path"])
             elif kind == "prices":
                 key = (normalized["source"], normalized["source_record_id"])
-            else:
+            elif kind == "variants":
                 key = (normalized["card_id"], normalized["variant_name"].casefold())
+            else:
+                key = (normalized["set_id"], (normalized["insert_name"] or "").casefold(), normalized["name"].casefold())
             if key in seen:
                 errors.append(f"row {line}: duplicate import key {key}")
             seen.add(key)
