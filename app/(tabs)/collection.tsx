@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import {
   ActivityIndicator,
   Pressable,
@@ -37,7 +38,7 @@ export default function CollectionScreen() {
   const [selectedCatalogCardId, setSelectedCatalogCardId] = useState<string | null>(null);
   const [searchingCatalog, setSearchingCatalog] = useState(false);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true;
     const loadCollection = async () => {
       setLoading(true);
@@ -82,21 +83,17 @@ export default function CollectionScreen() {
     };
 
     void loadCollection();
-    const subscription = supabase?.auth.onAuthStateChange(() => {
-      void loadCollection();
-    }).data.subscription;
     return () => {
       active = false;
-      subscription?.unsubscribe();
     };
-  }, []);
+  }, []));
 
   async function searchCatalog() {
     if (!supabase || !isSupabaseConfigured) {
       setError("Catalog search needs the Supabase connection configured in this build.");
       return;
     }
-    const query = catalogQuery.trim().replace(/[^a-zA-Z0-9#' -]/g, " ").replace(/\\s+/g, " ");
+    const query = catalogQuery.trim().replace(/[^a-zA-Z0-9# -]/g, " ").replace(/\\s+/g, " ");
     if (query.length < 2) {
       setError("Enter at least two characters to search the card catalog.");
       return;
@@ -251,21 +248,21 @@ export default function CollectionScreen() {
           ))}
           {!!selectedCatalogCardId && <Text style={styles.selectedNote}>✓ Matched to a CardVault catalog record</Text>}
           <Text style={styles.fieldLabel}>CARD NAME *</Text>
-          <TextInput value={name} onChangeText={setCardName} placeholder="e.g. Michael Jordan #57" placeholderTextColor={colors.muted} style={styles.input} />
+          <TextInput value={name} onChangeText={(text) => { setCardName(text); setSelectedCatalogCardId(null); }} placeholder="e.g. Michael Jordan #57" placeholderTextColor={colors.muted} style={styles.input} />
           <Text style={styles.fieldLabel}>CATEGORY</Text>
           <View style={styles.chips}>
             {categories.map((item) => (
-              <Pressable key={item} onPress={() => setCategory(item)} style={[styles.chip, category === item && styles.chipActive]}>
+              <Pressable key={item} onPress={() => { setCategory(item); setSelectedCatalogCardId(null); }} style={[styles.chip, category === item && styles.chipActive]}>
                 <Text style={[styles.chipText, category === item && styles.chipTextActive]}>{item}</Text>
               </Pressable>
             ))}
           </View>
           <Text style={styles.fieldLabel}>SET / PRODUCT</Text>
-          <TextInput value={setName} onChangeText={setSetName} placeholder="e.g. 1986 Fleer" placeholderTextColor={colors.muted} style={styles.input} />
+          <TextInput value={setName} onChangeText={(text) => { setSetName(text); setSelectedCatalogCardId(null); }} placeholder="e.g. 1986 Fleer" placeholderTextColor={colors.muted} style={styles.input} />
           <View style={styles.twoFields}>
             <View style={styles.fieldHalf}>
               <Text style={styles.fieldLabel}>CARD #</Text>
-              <TextInput value={cardNumber} onChangeText={setCardNumber} placeholder="#57" placeholderTextColor={colors.muted} style={styles.input} />
+              <TextInput value={cardNumber} onChangeText={(text) => { setCardNumber(text); setSelectedCatalogCardId(null); }} placeholder="#57" placeholderTextColor={colors.muted} style={styles.input} />
             </View>
             <View style={styles.fieldHalf}>
               <Text style={styles.fieldLabel}>GRADE</Text>
