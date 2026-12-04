@@ -78,6 +78,27 @@ class CatalogImportValidatorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("source_evidence_url must be HTTPS", result.stderr)
 
+    def test_parallel_requires_https_source_evidence(self):
+        headers = ["set_id", "name", "source_evidence_url"]
+        row = {"set_id": "set-1", "name": "Gold /50", "source_evidence_url": "http://example.com"}
+        result = self.run_validator("parallels", headers, [row])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("source_evidence_url must be HTTPS", result.stderr)
+
+    def test_parallel_rejects_nonpositive_print_run(self):
+        headers = ["set_id", "name", "source_evidence_url", "print_run"]
+        row = {"set_id": "set-1", "name": "Gold /50", "source_evidence_url": "https://example.com/checklist", "print_run": "0"}
+        result = self.run_validator("parallels", headers, [row])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("print_run must be a positive integer", result.stderr)
+
+    def test_duplicate_parallel_definition_is_rejected(self):
+        headers = ["set_id", "name", "source_evidence_url"]
+        row = {"set_id": "set-1", "name": "Gold /50", "source_evidence_url": "https://example.com/checklist"}
+        result = self.run_validator("parallels", headers, [row, row])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("duplicate import key", result.stderr)
+
     def test_duplicate_price_provider_record_is_rejected(self):
         headers = ["card_id", "source", "source_record_id", "sale_price",
                    "currency", "observed_at", "sale_type"]
