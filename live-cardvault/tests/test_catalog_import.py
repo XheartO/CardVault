@@ -55,11 +55,28 @@ class CatalogImportValidatorTests(unittest.TestCase):
         self.assertIn("cannot self-mark", result.stderr)
 
     def test_variant_rejects_nonpositive_print_run(self):
-        headers = ["card_id", "variant_name", "print_run"]
-        row = {"card_id": "card-1", "variant_name": "Gold /25", "print_run": "0"}
+        headers = ["card_id", "variant_name", "source_evidence_url", "print_run"]
+        row = {"card_id": "card-1", "variant_name": "Gold /25", "source_evidence_url": "https://example.com/checklist", "print_run": "0"}
         result = self.run_validator("variants", headers, [row])
         self.assertEqual(result.returncode, 1)
         self.assertIn("positive integer", result.stderr)
+
+    def test_price_sale_type_must_match_live_database_constraint(self):
+        headers = ["card_id", "source", "source_record_id", "sale_price",
+                   "currency", "observed_at", "sale_type"]
+        row = {"card_id": "card-1", "source": "provider", "source_record_id": "sale-2",
+               "sale_price": "125.50", "currency": "USD",
+               "observed_at": "2026-12-03T12:00:00Z", "sale_type": "completed_sale"}
+        result = self.run_validator("prices", headers, [row])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("sale_type must be one of", result.stderr)
+
+    def test_variant_requires_https_source_evidence(self):
+        headers = ["card_id", "variant_name", "source_evidence_url"]
+        row = {"card_id": "card-1", "variant_name": "Gold /25", "source_evidence_url": "not-a-url"}
+        result = self.run_validator("variants", headers, [row])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("source_evidence_url must be HTTPS", result.stderr)
 
     def test_duplicate_price_provider_record_is_rejected(self):
         headers = ["card_id", "source", "source_record_id", "sale_price",
