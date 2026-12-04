@@ -43,3 +43,7 @@ Run on a real Android device and a web build after configuring the public enviro
 Also verify that one user cannot read, update, or delete another user's collection rows. Do not use real customer data for the first test.
 
 This branch has not yet passed a device-level acceptance test. It must remain a preview until the checks above are completed.
+
+## CI
+
+GitHub Actions runs the TypeScript check for app/source changes. A green CI run is required before this branch is considered ready to merge.
