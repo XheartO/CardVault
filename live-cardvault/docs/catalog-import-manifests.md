@@ -11,6 +11,7 @@ review the rights evidence and approve any later import.
 python scripts/validate_catalog_import.py images path/to/images.csv
 python scripts/validate_catalog_import.py prices path/to/prices.csv
 python scripts/validate_catalog_import.py variants path/to/variants.csv
+python scripts/validate_catalog_import.py parallels path/to/parallels.csv
 ```
 
 The program writes normalized JSON Lines to stdout only if every row passes.
@@ -64,6 +65,15 @@ Use one canonical base card, then describe its parallel/insert/finish as a
 variant. Keep a card's serial number (for example, 07/25) separate from the
 variant's print run (25). Do not infer a parallel from image colour alone.
 Metadata must be a JSON object when supplied.
+
+## Set parallels CSV
+
+Required columns: `set_id,name,source_evidence_url`.
+Optional: `insert_name,parallel_color,print_run,metadata`.
+
+The source evidence URL must be HTTPS. A supplied print run must be a positive
+integer. Duplicate set + insert + parallel names are rejected. This validates
+set-level definitions only; it does not create card-specific variants.
 
 ## Before any import
 
