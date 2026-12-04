@@ -9,6 +9,8 @@ export type CollectionCard = {
   grade: string;
   estimatedValue: number | null;
   addedAt: string;
+  catalogCardId?: string;
+  cloudBacked?: boolean;
 };
 
 const STORAGE_KEY = "cardvault.collection.v1";
