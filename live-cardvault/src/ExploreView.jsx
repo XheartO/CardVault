@@ -296,7 +296,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
 
       <div className="search-row home-search">
         <input
-          className="search-input round" placeholder="🔍 Search CardVault"
+          className="search-input round" placeholder="Search players and cards" aria-label="Search"
           value={search} onChange={(e) => doSearch(e.target.value)}
         />
       </div>
@@ -332,7 +332,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
 
       {!view && (
         <div>
-          <h2>Browse By Grade</h2>
+          <h2>Browse by grade</h2>
           <div className="browse-row">
             {GRADES.map((g) => (
               <button key={g} className="grade-tile" onClick={() => setView({ kind: 'grade', grade: g })}>
@@ -343,7 +343,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
             ))}
           </div>
 
-          <h2>Browse Brands</h2>
+          <h2>Browse brands</h2>
           {!brands && <p className="muted">Loading brands…</p>}
           {brands?.length === 0 && <p className="muted">No brands in the catalog yet.</p>}
           {brands && brands.length > 0 && (
@@ -361,8 +361,8 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
           )}
 
           <div className="spot-head">
-            <h2>Rookie Cards</h2>
-            <button className="view-all" onClick={() => setView({ kind: 'rookies' })}>VIEW ALL</button>
+            <h2>Rookie cards</h2>
+            <button className="view-all" onClick={() => setView({ kind: 'rookies' })}>View all</button>
           </div>
           {!rookies && <p className="muted">Loading rookies…</p>}
           {rookies?.length === 0 && <p className="muted">No rookie cards in the catalog yet.</p>}
@@ -382,7 +382,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
 
           <div className="spot-head">
             <h2>Collectors</h2>
-            <button className="view-all" onClick={() => setView({ kind: 'collectors' })}>VIEW ALL</button>
+            <button className="view-all" onClick={() => setView({ kind: 'collectors' })}>View all</button>
           </div>
           <p className="muted small">Browse public collectors — tap one to view their collection.</p>
 

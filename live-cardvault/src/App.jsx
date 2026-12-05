@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import Icon from './Icon'
 import {
   ensureAuth, currentUserId, getSets, countCardsInSet, getCardsForSet,
   getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
@@ -7,11 +8,12 @@ import {
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
   secureWithEmail, linkWithGoogle, DEFAULT_AVATARS,
-  deleteCollectionItems, signScanPhotos,
+  deleteCollectionItems, signScanPhotos, getUnreadCount,
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
 import ExploreView from './ExploreView'
+import MessagesView from './MessagesView'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
 // number). Prices are always fetched live — never hardcoded.
@@ -50,7 +52,7 @@ function CardThumb({ cardId, className }) {
 /** Read-only public profile: header + stats + the owner's public
  * collection (safe columns only — never purchase_price or notes).
  * Tapping a card opens the existing CardDetail; no save/add buttons. */
-function PublicProfileView({ username, profile, collection, err, onBack, onDetail }) {
+function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage }) {
   const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
   const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
   const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
@@ -71,6 +73,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
               <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
             </div>
           </div>
+          {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
           <div className="stats">
             <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
             <div><b>{setCount}</b><span>sets</span></div>
@@ -125,7 +128,8 @@ export default function App() {
   const [featuredSets, setFeaturedSets] = useState({})
   const [homeFilter, setHomeFilter] = useState('All Items')
   const [slide, setSlide] = useState(0)
-  const [bellNote, setBellNote] = useState(false)
+  const [chatWith, setChatWith] = useState(null) // profile of the open chat
+  const [unread, setUnread] = useState(0)
   const [collView, setCollView] = useState('grid') // grid | list | single | binder
   const [collFolder, setCollFolder] = useState(null) // null = my cards, 'sets' = Sets folder
   const [collSearch, setCollSearch] = useState('')
@@ -153,6 +157,20 @@ export default function App() {
   const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
   const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
 
+  const scrollBack = useRef(0)
+  const wasDetail = useRef(false)
+  useLayoutEffect(() => {
+    if (detail && !wasDetail.current) window.scrollTo(0, 0)
+    if (!detail && wasDetail.current) window.scrollTo(0, scrollBack.current)
+    wasDetail.current = !!detail
+  }, [detail])
+  useEffect(() => {
+    const remember = () => { if (!wasDetail.current) scrollBack.current = window.scrollY }
+    // capture the position at the moment of the tap, before the view swaps
+    window.addEventListener('click', remember, true)
+    return () => window.removeEventListener('click', remember, true)
+  }, [])
+
   useEffect(() => {
     ensureAuth().then((s) => setUid(s.user_id)).catch((e) => setAuthErr(e.message))
   }, [])
@@ -176,11 +194,23 @@ export default function App() {
   }
 
   function goTab(t) {
+    setChatWith(null)
+    window.scrollTo(0, 0)
     setSelected(null); setConfirmBulk(false); setBulkMsg('')
     setViewUser(null)
-    if (window.location.hash.startsWith('#/u/')) history.replaceState(null, '', window.location.pathname + window.location.search)
+    if (window.location.hash.startsWith('#/u/')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
     setTab(t)
   }
+
+  // Unread badge: checked on screen changes and every 20s while visible.
+  useEffect(() => {
+    if (!uid) return
+    let live = true
+    const check = () => { if (!document.hidden) getUnreadCount().then((n) => live && setUnread(n)).catch(() => {}) }
+    check()
+    const t = setInterval(check, 20000)
+    return () => { live = false; clearInterval(t) }
+  }, [uid, tab, chatWith])
 
   // Own profile + securing state, loaded on the Profile tab.
   useEffect(() => {
@@ -396,6 +426,7 @@ export default function App() {
             collection={publicCollection}
             err={publicErr}
             onBack={() => goTab('explore')}
+            onMessage={publicProfile && publicProfile.id !== uid ? (p) => { goTab('messages'); setChatWith(p) } : null}
             onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
           />
         )}
@@ -409,15 +440,14 @@ export default function App() {
                 <option>Pokémon</option>
               </select>
               <div className="top-icons">
-                <button onClick={() => setTab('collection')} aria-label="Saved cards" title="Saved cards">♡</button>
-                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile">◉</button>
-                <button onClick={() => setBellNote(!bellNote)} aria-label="Notifications" title="Notifications">🔔</button>
+                <button onClick={() => setTab('collection')} aria-label="Saved cards" title="Saved cards"><Icon name="cards" /></button>
+                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
+                <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
               </div>
             </div>
-            {bellNote && <p className="muted small bell-note">No notifications yet.</p>}
             <div className="search-row home-search">
               <input
-                className="search-input round" placeholder="🔍 Search CardVault"
+                className="search-input round" placeholder="Search players and cards" aria-label="Search"
                 value={search} onChange={(e) => doSearch(e.target.value)}
               />
             </div>
@@ -439,32 +469,32 @@ export default function App() {
             <div className="carousel">
               {slide === 0 && (
                 <button className="slide slide-scan" onClick={() => setTab('scan')}>
-                  <span className="slide-big">SCAN ANY<br />CARD</span>
-                  <span className="slide-sub">Point your camera — CardVault identifies it, checks OCR, and shows real sale prices.</span>
-                  <span className="slide-cta">Open Scanner ›</span>
+                  <span className="slide-big">Scan any<br />card</span>
+                  <span className="slide-sub">See what it is and what it last sold for.</span>
+                  <span className="slide-cta">Open scanner</span>
                 </button>
               )}
               {slide === 1 && featured[0] && (
                 <button className="slide slide-featured" onClick={() => setDetail({ card: featured[0], featured: true })}>
                   <CardThumb cardId={featured[0].id} className="slide-thumb" />
                   <span className="slide-text">
-                    <span className="slide-big">ICONIC<br />ROOKIES</span>
+                    <span className="slide-big">Iconic<br />rookies</span>
                     <span className="slide-sub">#{featured[0].card_number} {featured[0].subject_name || featured[0].name} and more — tap to view.</span>
                   </span>
                 </button>
               )}
               {slide === 1 && !featured[0] && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
-                  <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
+                  <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">Browse every set in the catalog.</span>
-                  <span className="slide-cta">Browse Sets ›</span>
+                  <span className="slide-cta">Browse sets</span>
                 </button>
               )}
               {slide === 2 && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
-                  <span className="slide-big">{sets ? sets.length : '…'} SETS</span>
+                  <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
-                  <span className="slide-cta">Browse Sets ›</span>
+                  <span className="slide-cta">Browse sets</span>
                 </button>
               )}
               <div className="dots">
@@ -476,7 +506,7 @@ export default function App() {
 
             {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
             <button className="cta-banner" onClick={() => setTab('scan')}>
-              <span className="cta-ic">◎</span>
+              <span className="cta-ic"><Icon name="scan" size={30} /></span>
               <span className="cta-text"><b>Scan your first card</b><br />Free — point your camera and identify any card</span>
               <span className="cta-chev">›</span>
             </button>
@@ -484,7 +514,7 @@ export default function App() {
             {/* Spotlight */}
             <div className="spot-head">
               <h2>Spotlight</h2>
-              <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>VIEW ALL</button>
+              <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>View all</button>
             </div>
             {!featuredLoaded
               ? <p className="muted">Loading Spotlight…</p>
@@ -597,23 +627,23 @@ export default function App() {
             {/* Header: title + add. Select mode sits under the filters. */}
             <div className="coll-head">
               <h1>My Collection</h1>
-              <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card">+</button>
+              <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card"><Icon name="plus" size={26} /></button>
             </div>
             {addMenu && (
               <div className="add-menu">
-                <button onClick={() => { setAddMenu(false); setTab('scan') }}>📷 Scan a card</button>
-                <button onClick={() => { setAddMenu(false); setTab('scan') }}>🔢 Manual lookup by set &amp; number</button>
-                <p className="muted small">Both add paths live on the Scan tab.</p>
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Scan a card</button>
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Look up by set and number</button>
+                
               </div>
             )}
             {collFolder !== 'sets' && (
               <>
                 <button className="folder-row" onClick={() => setCollFolder('sets')}>
-                  <span>🗂 <b>Sets</b><br /><span className="muted">{sets ? `${sets.length} sets in the catalog` : 'Browse every set'}</span></span>
+                  <span><b>Browse sets</b><br /><span className="muted">{sets ? `${sets.length} set${sets.length === 1 ? '' : 's'} in the catalog` : 'Browse every set'}</span></span>
                   <span>›</span>
                 </button>
                 <p className="filtered-line">
-              Filtered: {collCount} Item{collCount === 1 ? '' : 's'}, {fmtPrice(collFilteredValue)} Value
+              <b>{fmtPrice(collFilteredValue)}</b> <span>{collCount} card{collCount === 1 ? '' : 's'}</span>
             </p>
             {collFilteredUnpriced > 0 && (
               <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
@@ -622,16 +652,16 @@ export default function App() {
             {/* View toggle: grid / list / single / binder, active underlined */}
             <div className="view-toggle">
               {[
-                ['grid', '▦', 'Grid'],
-                ['list', '☰', 'List'],
-                ['single', '▭', 'Single'],
-                ['binder', '▤', 'Binder'],
+                ['grid', 'grid', 'Grid'],
+                ['list', 'list', 'List'],
+                ['single', 'single', 'Single'],
+                ['binder', 'binder', 'Binder'],
               ].map(([v, icon, label]) => (
-                <button key={v} className={collView === v ? 'active' : ''} onClick={() => setCollView(v)} aria-label={label}>{icon}</button>
+                <button key={v} className={collView === v ? 'active' : ''} onClick={() => setCollView(v)} aria-label={label} aria-pressed={collView === v}><Icon name={icon} /></button>
               ))}
             </div>
 
-            <input className="search-input round" placeholder="🔍 Search Items" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
+            <input className="search-input round" placeholder="Search your cards" aria-label="Search your cards" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
 
             <div className="filter-pills">
               <select className="filter-pill" value={collSort} onChange={(e) => setCollSort(e.target.value)} aria-label="Sort by">
@@ -659,21 +689,21 @@ export default function App() {
             {collection && collection.length > 0 && (
               <div className="select-bar">
                 {!selected ? (
-                  <button className="view-all" onClick={() => { setSelected(new Set()); setBulkMsg('') }}>SELECT</button>
+                  <button className="view-all" onClick={() => { setSelected(new Set()); setBulkMsg('') }}>Select</button>
                 ) : (
                   <>
                     <span>{selectedIds.length} selected</span>
-                    <button className="view-all" disabled={removing} onClick={() => { setSelected(new Set(collFiltered.map((i) => i.id))); setConfirmBulk(false) }}>ALL</button>
+                    <button className="view-all" disabled={removing} onClick={() => { setSelected(new Set(collFiltered.map((i) => i.id))); setConfirmBulk(false) }}>Select all</button>
                     {!confirmBulk
-                      ? <button className="view-all err" disabled={!selectedIds.length} onClick={() => setConfirmBulk(true)}>REMOVE</button>
-                      : <button className="view-all err" disabled={removing || !selectedIds.length} onClick={() => removeSelected(selectedIds)}>{removing ? 'REMOVING…' : `CONFIRM REMOVE ${selectedIds.length}`}</button>}
-                    <button className="view-all" disabled={removing} onClick={stopSelecting}>DONE</button>
+                      ? <button className="view-all err" disabled={!selectedIds.length} onClick={() => setConfirmBulk(true)}>Remove</button>
+                      : <button className="view-all err" disabled={removing || !selectedIds.length} onClick={() => removeSelected(selectedIds)}>{removing ? 'Removing…' : `Confirm remove ${selectedIds.length}`}</button>}
+                    <button className="view-all" disabled={removing} onClick={stopSelecting}>Done</button>
                   </>
                 )}
               </div>
             )}
             {bulkMsg && <p className="muted" role="status">{bulkMsg}</p>}
-            {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>RETRY</button></p>}
+            {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>Retry</button></p>}
 
             {!collection && !collErr && <p className="muted">Loading…</p>}
             {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + to add a card by scanning or manual lookup.</p>}
@@ -712,7 +742,7 @@ export default function App() {
                       </span>
                       <span className="coll-set">{c.set_name || ''}</span>
                       <span className="coll-name">#{c.card_number} {c.subject_name || c.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
-                      {p?.sale_price && <span className="coll-price">🏷 {fmtPrice(p.sale_price)}</span>}
+                      {p?.sale_price && <span className="coll-price">{fmtPrice(p.sale_price)}</span>}
                     </button>
                   )
                 })}
@@ -723,9 +753,25 @@ export default function App() {
           </div>
         )}
 
+        {!viewUser && tab === 'messages' && (
+          <MessagesView
+            uid={uid}
+            chatWith={chatWith}
+            onOpenChat={setChatWith}
+            onCloseChat={() => setChatWith(null)}
+            onOpenProfile={openProfile}
+            onFindCollectors={() => goTab('explore')}
+            onGoProfile={() => goTab('profile')}
+          />
+        )}
+
         {!viewUser && tab === 'profile' && (
           <div className="profile">
             <h1>Profile</h1>
+            <button className="folder-row" onClick={() => goTab('messages')}>
+              <b>Messages</b>
+              <span>{unread > 0 ? <span className="badge">{unread}</span> : '›'}</span>
+            </button>
             <div className="pub-head">
               {myProfile?.avatar_url
                 ? <img className="avatar avatar-lg" src={myProfile.avatar_url} alt="" />
@@ -736,15 +782,15 @@ export default function App() {
                 <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}</p>
               </div>
             </div>
-            <p className="muted small user-id">{uid || '…'}</p>
 
+            <section className="panel">
             <h2>Username</h2>
             {myProfile?.username ? (
               <p className="muted">Your public profile is <b>@{myProfile.username}</b> — share it as <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
             ) : (
               <>
                 <p className="muted small">Claim a username to get a public profile other collectors can visit.</p>
-                <input className="search-input" placeholder="username (3–20 lowercase letters, numbers, _)" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
                 <button className="btn-primary" onClick={async () => {
                   setUsernameMsg('')
                   const r = await claimUsername(usernameInput)
@@ -754,7 +800,8 @@ export default function App() {
                 {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
               </>
             )}
-
+            </section>
+            <section className="panel">
             <h2>Display name</h2>
             <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
             <button className="btn-ghost" onClick={async () => {
@@ -762,7 +809,8 @@ export default function App() {
               try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
               catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
             }}>Save display name</button>
-
+            </section>
+            <section className="panel">
             <h2>Avatar</h2>
             <p className="muted small">Pick a CardVault avatar or upload your own photo.</p>
             <div className="avatar-picker">
@@ -788,14 +836,16 @@ export default function App() {
               }} />
             </label>
             {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
-
+            </section>
+            <section className="panel">
             <h2>Collection visibility</h2>
             <p className="muted small">Collections are public by default — anyone signed in to CardVault can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
             <div className="seg-toggle">
               <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
               <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
             </div>
-
+            </section>
+            <section className="panel">
             <h2>Secure your account</h2>
             <p className="muted small">Right now your account lives only in this browser. If you clear your browser data or switch devices, your profile and collection are gone. Add an email or Google to keep them — your cards stay exactly where they are.</p>
             {secureUser && !secureUser.is_anonymous ? (
@@ -809,9 +859,6 @@ export default function App() {
                   try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
                   catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
                 }}>Send secure link to my email</button>
-                {googleEnabled === false && (
-                  <p className="muted small">Google sign-in isn&apos;t set up yet — it needs a Google OAuth client added in the Supabase dashboard (Authentication → Sign in / Providers → Google) before this button works.</p>
-                )}
                 <button className="btn-ghost" onClick={async () => {
                   setSecureMsg('')
                   try {
@@ -819,13 +866,14 @@ export default function App() {
                     if (url) window.location.href = url
                     else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
                   } catch (e) {
-                    if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in is not set up yet — it needs a Google OAuth client added in the Supabase dashboard (Authentication → Sign in / Providers → Google) before this button works.')
+                    if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
                     else setSecureMsg(`Google link failed: ${e.message}`)
                   }
                 }}>Continue with Google</button>
                 {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
               </>
             )}
+            </section>
 
             <div className="stats">
               <div><b>{collection?.length ?? '…'}</b><span>cards saved</span></div>
@@ -847,13 +895,13 @@ export default function App() {
         )}
       </main>
 
-      <nav className="bottom-nav">
-        <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}>⌂<span>Home</span></button>
-        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}>🔍<span>Explore</span></button>
-        <button className="scan-btn" onClick={() => goTab('scan')} aria-label="Scan">◎<span>Scan</span></button>
-        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}>▤<span>Collection</span></button>
-        <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}>◉<span>Profile</span></button>
-      </nav>
+      {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
+        <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
+        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
+        <button className="scan-btn" onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={28} /><span>Scan</span></button>
+        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
+        <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
+      </nav>}
     </div>
   )
 }

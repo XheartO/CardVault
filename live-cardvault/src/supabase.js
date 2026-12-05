@@ -657,3 +657,74 @@ export async function linkWithGoogle() {
   if (!res.ok) throw new Error(data?.msg || data?.message || `Google link failed (${res.status})`)
   return data?.url || null
 }
+
+// ---- Messages (rules are enforced in the database, see
+// migrations/2026-12-05-messaging.sql) ----
+
+const MSG_COLS = 'id,sender_id,recipient_id,body,created_at,read_at'
+
+/** Readable text from a failed request (our trigger messages are plain). */
+export function messageError(e) {
+  const m = String(e?.message || '').match(/"message":"((?:[^"\\]|\\.)*)"/)
+  return m && /username|can't message|too fast/i.test(m[1]) ? m[1] : 'Something went wrong. Check your connection and try again.'
+}
+
+/** Newest 500 messages I sent or received, for the inbox. */
+export async function getRecentMessages() {
+  const { data } = await api(`/messages?select=${MSG_COLS}&order=created_at.desc&limit=500`)
+  return data || []
+}
+
+/** The latest 200 messages with one person, oldest first. */
+export async function getThread(otherId) {
+  const s = await ensureAuth()
+  const me = s.user_id
+  const { data } = await api(
+    `/messages?select=${MSG_COLS}&or=(and(sender_id.eq.${me},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${me}))&order=created_at.desc&limit=200`,
+  )
+  return (data || []).reverse()
+}
+
+export async function sendMessage(recipientId, body) {
+  const s = await ensureAuth()
+  await api('/messages', { method: 'POST', body: { sender_id: s.user_id, recipient_id: recipientId, body: body.trim() } })
+}
+
+export async function markThreadRead(otherId) {
+  const s = await ensureAuth()
+  await api(`/messages?sender_id=eq.${otherId}&recipient_id=eq.${s.user_id}&read_at=is.null`, {
+    method: 'PATCH', body: { read_at: new Date().toISOString() },
+  })
+}
+
+export async function getUnreadCount() {
+  const s = await ensureAuth()
+  const { count } = await api(`/messages?select=id&recipient_id=eq.${s.user_id}&read_at=is.null&limit=1`, { prefer: 'count=exact' })
+  return count || 0
+}
+
+export async function getProfilesByIds(ids) {
+  if (!ids.length) return []
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&id=in.(${ids.join(',')})`)
+  return data || []
+}
+
+export async function isBlocked(otherId) {
+  const { data } = await api(`/user_blocks?select=blocked_id&blocked_id=eq.${otherId}`)
+  return !!data?.length
+}
+
+export async function setBlocked(otherId, blocked) {
+  const s = await ensureAuth()
+  if (blocked) await api('/user_blocks', { method: 'POST', body: { blocker_id: s.user_id, blocked_id: otherId } })
+  else await api(`/user_blocks?blocker_id=eq.${s.user_id}&blocked_id=eq.${otherId}`, { method: 'DELETE' })
+}
+
+export async function reportMessage(messageId) {
+  const s = await ensureAuth()
+  try {
+    await api('/message_reports', { method: 'POST', body: { message_id: messageId, reporter_id: s.user_id } })
+  } catch (e) {
+    if (!/23505|duplicate/i.test(e.message)) throw e // already reported is fine
+  }
+}

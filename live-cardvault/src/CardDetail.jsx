@@ -4,6 +4,7 @@ import {
   saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
+import Icon from './Icon'
 import ItemForm, { EMPTY_ITEM } from './ItemForm'
 
 // ---------------------------------------------------------------------------
@@ -92,6 +93,17 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     if (!sales) setSales(await getSales(card.id))
   }
 
+  async function share() {
+    // Catalog facts only: never the owner's price, notes or cert number.
+    const text = [setName, card.card_number ? `#${card.card_number}` : '', card.subject_name || card.name].filter(Boolean).join(' ')
+    try {
+      if (navigator.share) await navigator.share({ title: 'CardVault', text })
+      else { await navigator.clipboard.writeText(text); setFailed(false); setSavedMsg('Card name copied.') }
+    } catch (e) {
+      if (e.name !== 'AbortError') { setFailed(true); setSavedMsg('Sharing isn’t available in this browser.') }
+    }
+  }
+
   function openAdd() {
     setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
   }
@@ -154,14 +166,8 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         {img
           ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
           : <div className="detail-photo-missing">No reference photo</div>}
-        <button className="detail-back" onClick={onBack} aria-label="Back">‹</button>
-        {/* Display-only icons: no likes/comments backend exists, so no counts. */}
-        <div className="detail-actions" aria-label="Actions (not available)">
-          <span title="Like (not available)">♡</span>
-          <span title="Comments (not available)">💬</span>
-          <span title="Share">↗</span>
-          <span title="More">•••</span>
-        </div>
+        <button className="detail-back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
+        <button className="detail-share" onClick={share} aria-label="Share"><Icon name="share" /></button>
       </div>
 
       <div className="detail-body">
@@ -184,7 +190,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         <div className="detail-price">
           {priceLoaded
             ? latest
-              ? <><span className="tag-ic">🏷</span> {fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded sale{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
+              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded sale{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
               : 'No recent sale data'
             : 'Checking prices…'}
         </div>
@@ -211,7 +217,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         </div>
 
         <button className="sales-link" onClick={openSales}>
-          {salesOpen ? 'Hide recorded sales' : 'View More Sales, Listings'} →
+          {salesOpen ? 'Hide recorded sales' : 'View recorded sales'}
         </button>
         {salesOpen && (
           <div className="sales-list">
@@ -239,7 +245,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           ))}
         </dl>
         <button className="sales-link" onClick={() => setAllOpen(!allOpen)}>
-          {allOpen ? 'Show Less' : 'View All'} ›
+          {allOpen ? 'Show less' : 'View all details'}
         </button>
 
         {collectionItem && (
@@ -254,7 +260,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
         {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
 
-        {saveOpen && <ItemForm form={form} setForm={setForm} />}
+        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
       </div>
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}

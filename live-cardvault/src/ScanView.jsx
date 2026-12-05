@@ -4,6 +4,9 @@ import {
   getCardById, identifyCard, getCardImage, imageUrl,
 } from './supabase'
 import CardDetail from './CardDetail'
+import Icon from './Icon'
+import SetMatches, { SetPicker, useSets } from './SetSearch'
+import { isIdentified } from './scanRules'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -21,9 +24,12 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [topCards, setTopCards] = useState([]) // resolved card rows for top-3
   const [disagreeCard, setDisagreeCard] = useState(null)
   const [picked, setPicked] = useState(null)
+  const sets = useSets()
+  const [setId, setSetId] = useState('') // kept between scans
 
   async function startCamera() {
     setCamError('')
+    streamRef.current?.getTracks().forEach((t) => t.stop())
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
@@ -54,6 +60,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
 
   async function runScan(blob) {
+    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setPicked(null)
     setPhase('uploading')
     setStatus('Uploading photo…')
     try {
@@ -111,6 +118,9 @@ export default function ScanView({ onOpenCard, onSaved }) {
     const cands = session.candidates || {}
     const ocr = cands.ocr || {}
     const top1 = topCards[0]
+    // With a set chosen, a match from another set is not an answer.
+    const identified = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
+    const showPickTwo = disagreeCard && !setId
     if (picked) {
       return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
@@ -118,14 +128,22 @@ export default function ScanView({ onOpenCard, onSaved }) {
       <div className="scan-result">
         <h2>Scan result</h2>
         {session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
+        {!identified && !showPickTwo && (
+          <div className="not-identified" role="status">
+            <h3>Not identified</h3>
+            <p>We couldn&apos;t tell for sure which card this is. {setId ? 'Pick it from the set below, or retake the photo.' : 'Choose its set below, or retake the photo flat, without glare.'}</p>
+          </div>
+        )}
+        <SetPicker sets={sets} value={setId} onChange={setSetId} />
+        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={setPicked} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
           {ocr.verdict === 'disagree' && <span className="ocr warn">⚠ OCR disagrees with the top match — pick the right card</span>}
-          {ocr.verdict === 'unknown' && <span className="ocr muted">OCR could not read the card name/number</span>}
-          {session.confidence != null && <span className="muted"> · Confidence {Math.round(session.confidence * 100)}%</span>}
+          {ocr.verdict === 'unknown' && <span className="ocr muted">Couldn&apos;t confirm a card number from the photo</span>}
+          {identified && session.confidence != null && <span className="muted"> · Confidence {Math.round(session.confidence * 100)}%</span>}
         </div>
 
-        {disagreeCard && (
+        {showPickTwo && (
           <div className="pick-two">
             <h3>Which card is this?</h3>
             <p className="muted">OCR read a different card number than the top photo match. Tap the right one.</p>
@@ -138,7 +156,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           </div>
         )}
 
-        {top1 && !disagreeCard && (
+        {identified && !showPickTwo && (
           <div className="top-match">
             <button className="pick-card" onClick={() => setPicked(top1)}>
               <PickThumb cardId={top1.id} />
@@ -148,22 +166,22 @@ export default function ScanView({ onOpenCard, onSaved }) {
           </div>
         )}
 
-        {topCards.length > 1 && (
+        {topCards.length > 0 && (!identified || topCards.length > 1) && (
           <div className="top3">
-            <h3>Top matches</h3>
+            <h3>{identified ? 'Top matches' : 'Possible matches, none confirmed'}</h3>
             {topCards.map((c, i) => (
               <button key={c.id} className="top3-row" onClick={() => setPicked(c)}>
                 <span>#{i + 1} {c.card_number} {c.subject_name || c.name}</span>
                 <span className="muted">{c.similarity != null ? `${Math.round(c.similarity * 100)}%` : ''}</span>
               </button>
             ))}
-            {cands.margin != null && topCards.length >= 2 && (
+            {identified && cands.margin != null && topCards.length >= 2 && (
               <p className="muted">Margin between #1 and #2: {(cands.margin * 100).toFixed(1)}% — {cands.margin < 0.05 ? 'close call, check carefully' : 'clear match'}</p>
             )}
           </div>
         )}
 
-        {topCards.length === 0 && <p className="muted">The worker finished but returned no matches. Try a clearer, straight-on photo, or use Manual Lookup.</p>}
+        {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
         <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); startCamera() }}>Scan another card</button>
       </div>
     )
@@ -203,8 +221,9 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <video ref={videoRef} autoPlay playsInline muted />
         )}
         <div className="card-guide" />
+        <div className="scan-set"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
         <p className="guide-hint">Line the card up inside the frame</p>
-        <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery">🖼</button>
+        <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /></button>
         <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
