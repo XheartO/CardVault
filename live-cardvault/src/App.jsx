@@ -7,6 +7,7 @@ import {
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
   secureWithEmail, linkWithGoogle, DEFAULT_AVATARS,
+  deleteCollectionItems, signScanPhotos,
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
@@ -107,6 +108,11 @@ export default function App() {
   const [ownedBySet, setOwnedBySet] = useState({})
   const [collection, setCollection] = useState(null)
   const [collPrices, setCollPrices] = useState({})
+  const [collErr, setCollErr] = useState('')
+  const [selected, setSelected] = useState(null) // null = not selecting, else Set of item ids
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [bulkMsg, setBulkMsg] = useState('')
   const [history, setHistory] = useState(null)
   const [featured, setFeatured] = useState([])
   const [featuredLoaded, setFeaturedLoaded] = useState(false)
@@ -170,6 +176,7 @@ export default function App() {
   }
 
   function goTab(t) {
+    setSelected(null); setConfirmBulk(false); setBulkMsg('')
     setViewUser(null)
     if (window.location.hash.startsWith('#/u/')) history.replaceState(null, '', window.location.pathname + window.location.search)
     setTab(t)
@@ -243,7 +250,10 @@ export default function App() {
   }, [])
 
   async function refreshCollection() {
-    const items = await getCollection()
+    let items
+    try { items = await getCollection() }
+    catch (e) { setCollErr(`Could not load your collection: ${e.message}`); throw e }
+    setCollErr('')
     setCollection(items)
     const bySet = {}
     for (const it of items) {
@@ -260,7 +270,9 @@ export default function App() {
     for (const h of hist) {
       if (h.identified_card_id && h.photo_url && !photos[h.identified_card_id]) photos[h.identified_card_id] = h.photo_url
     }
-    setScanPhotos(photos)
+    const fresh = await signScanPhotos(Object.values(photos)).catch(() => ({}))
+    // A photo that can't be re-signed is dropped so the reference image shows.
+    setScanPhotos(Object.fromEntries(Object.entries(photos).filter(([, u]) => fresh[u]).map(([id, u]) => [id, fresh[u]])))
   }
   useEffect(() => { if (uid && (tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -268,10 +280,39 @@ export default function App() {
     if (uid && tab === 'profile') {
       getScanHistory().then(async (rows) => {
         const withCards = await Promise.all(rows.map(async (r) => ({ ...r, card: r.identified_card_id ? await getCardById(r.identified_card_id).catch(() => null) : null })))
-        setHistory(withCards)
+        const fresh = await signScanPhotos(withCards.map((r) => r.photo_url)).catch(() => ({}))
+        setHistory(withCards.map((r) => ({ ...r, photo_url: fresh[r.photo_url] || null })))
       }).catch(() => {})
     }
   }, [uid, tab])
+
+  function stopSelecting() { setSelected(null); setConfirmBulk(false) }
+
+  function toggleSelected(id) {
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    setSelected(next)
+    setConfirmBulk(false)
+  }
+
+  function openItem(it) {
+    if (selected) { toggleSelected(it.id); return }
+    if (it.cards?.id) setDetail({ card: it.cards, collectionItem: it })
+  }
+
+  async function removeSelected(ids) {
+    setRemoving(true); setBulkMsg('')
+    try {
+      const r = await deleteCollectionItems(ids)
+      const n = r.deleted.length
+      setBulkMsg(r.failed.length
+        ? `Removed ${n}. ${r.failed.length} could not be removed: ${r.failed[0].message}`
+        : `Removed ${n} item${n === 1 ? '' : 's'}.`)
+      setSelected(r.failed.length ? new Set(r.failed.map((f) => f.id)) : null)
+      await refreshCollection().catch(() => {})
+    } catch (e) { setBulkMsg(`Could not remove: ${e.message}`) }
+    setConfirmBulk(false); setRemoving(false)
+  }
 
   async function doSearch(q) {
     setSearch(q)
@@ -313,6 +354,7 @@ export default function App() {
           collectionItem={detail.collectionItem}
           onBack={() => setDetail(null)}
           onSaved={() => refreshCollection().catch(() => {})}
+          onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
         />
       </div>
     )
@@ -338,7 +380,10 @@ export default function App() {
   else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
   else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
   else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
-  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0), 0)
+  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0) * (it.quantity || 1), 0)
+  const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
+  // Only what is visible can be removed, so a filter never hides a deletion.
+  const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
   const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
 
   return (
@@ -549,8 +594,7 @@ export default function App() {
 
         {!viewUser && tab === 'collection' && (
           <div className="collection">
-            {/* Header: title + add. No Select/bulk mode — there is no
-                remove-from-collection path in the app to map it to. */}
+            {/* Header: title + add. Select mode sits under the filters. */}
             <div className="coll-head">
               <h1>My Collection</h1>
               <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card">+</button>
@@ -569,7 +613,7 @@ export default function App() {
                   <span>›</span>
                 </button>
                 <p className="filtered-line">
-              Filtered: {collFiltered.length} Item{collFiltered.length === 1 ? '' : 's'}, {fmtPrice(collFilteredValue)} Value
+              Filtered: {collCount} Item{collCount === 1 ? '' : 's'}, {fmtPrice(collFilteredValue)} Value
             </p>
             {collFilteredUnpriced > 0 && (
               <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
@@ -612,7 +656,26 @@ export default function App() {
               </select>
             </div>
 
-            {!collection && <p className="muted">Loading…</p>}
+            {collection && collection.length > 0 && (
+              <div className="select-bar">
+                {!selected ? (
+                  <button className="view-all" onClick={() => { setSelected(new Set()); setBulkMsg('') }}>SELECT</button>
+                ) : (
+                  <>
+                    <span>{selectedIds.length} selected</span>
+                    <button className="view-all" disabled={removing} onClick={() => { setSelected(new Set(collFiltered.map((i) => i.id))); setConfirmBulk(false) }}>ALL</button>
+                    {!confirmBulk
+                      ? <button className="view-all err" disabled={!selectedIds.length} onClick={() => setConfirmBulk(true)}>REMOVE</button>
+                      : <button className="view-all err" disabled={removing || !selectedIds.length} onClick={() => removeSelected(selectedIds)}>{removing ? 'REMOVING…' : `CONFIRM REMOVE ${selectedIds.length}`}</button>}
+                    <button className="view-all" disabled={removing} onClick={stopSelecting}>DONE</button>
+                  </>
+                )}
+              </div>
+            )}
+            {bulkMsg && <p className="muted" role="status">{bulkMsg}</p>}
+            {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>RETRY</button></p>}
+
+            {!collection && !collErr && <p className="muted">Loading…</p>}
             {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + to add a card by scanning or manual lookup.</p>}
             {collection && collection.length > 0 && collFiltered.length === 0 && (
               <p className="muted">No items match these filters.</p>
@@ -624,11 +687,11 @@ export default function App() {
                   const c = it.cards || {}
                   const p = collPrices[it.card_id]
                   return (
-                    <button key={it.id} className="result-row" onClick={() => c.id && setDetail({ card: c, collectionItem: it })}>
+                    <button key={it.id} className={selected?.has(it.id) ? 'result-row picked' : 'result-row'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
                       {scanPhotos[it.card_id]
                         ? <img className="result-thumb" src={scanPhotos[it.card_id]} alt="" />
                         : <CardThumb cardId={it.card_id} className="result-thumb" />}
-                      <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}<br />
+                      <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}{it.quantity > 1 ? ` · ×${it.quantity}` : ''}<br />
                         <span className="muted">{p?.sale_price ? `Latest sale ${fmtPrice(p.sale_price)}` : 'No recent sale data'}</span></span>
                       <span>›</span>
                     </button>
@@ -641,14 +704,14 @@ export default function App() {
                   const c = it.cards || {}
                   const p = collPrices[it.card_id]
                   return (
-                    <button key={it.id} className="coll-tile" onClick={() => c.id && setDetail({ card: c, collectionItem: it })}>
+                    <button key={it.id} className={selected?.has(it.id) ? 'coll-tile picked' : 'coll-tile'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
                       <span className="coll-img-wrap">
                         {scanPhotos[it.card_id]
                           ? <img className="coll-img" src={scanPhotos[it.card_id]} alt="" />
                           : <CardThumb cardId={it.card_id} className="coll-img" />}
                       </span>
                       <span className="coll-set">{c.set_name || ''}</span>
-                      <span className="coll-name">#{c.card_number} {c.subject_name || c.name}</span>
+                      <span className="coll-name">#{c.card_number} {c.subject_name || c.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
                       {p?.sale_price && <span className="coll-price">🏷 {fmtPrice(p.sale_price)}</span>}
                     </button>
                   )

@@ -143,7 +143,7 @@ is kept as the rollback target.
 
 ## Known deltas vs. the original Muse artifact app
 
-The standalone rebuild this directory comes from omits the artifact's
-Collection bulk/select mode, and the holder field on saved cards is folded
-into notes. Everything in the live deployment is present here; nothing in
-the live deployment was removed.
+Collection bulk/select mode is restored as select + remove. Holder has its
+own private column, `collection_items.holder`; older "Holder: ..." notes are
+split into the field when the item is edited and saved. Everything in the
+live deployment is present here.

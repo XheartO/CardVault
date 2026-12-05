@@ -31,12 +31,24 @@ async function authFetch(path, body) {
     body: JSON.stringify(body),
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(`Auth ${res.status}: ${JSON.stringify(data)}`)
+  if (!res.ok) {
+    const err = new Error(`Auth ${res.status}: ${JSON.stringify(data)}`)
+    err.status = res.status
+    throw err
+  }
   return data
 }
 
 /** Anonymous sign-in (POST /auth/v1/signup with {}), refreshed when expired. */
-export async function ensureAuth() {
+let authInFlight = null
+export function ensureAuth() {
+  // One auth request at a time: parallel callers used to each create their
+  // own anonymous account (or spend the same refresh token).
+  if (!authInFlight) authInFlight = resolveSession().finally(() => { authInFlight = null })
+  return authInFlight
+}
+
+async function resolveSession() {
   let s = loadSession()
   if (s && s.expires_at > Date.now() + 60_000) return s
   if (s?.refresh_token) {
@@ -45,7 +57,12 @@ export async function ensureAuth() {
       s = sessionFromAuth(auth)
       storeSession(s)
       return s
-    } catch { /* fall through to fresh signup */ }
+    } catch (e) {
+      // A new account would hide this user's collection. Only start over
+      // when the server definitively rejects the refresh token; on network
+      // errors, rate limits and server errors keep the session and fail.
+      if (![400, 401, 403].includes(e.status)) throw e
+    }
   }
   const auth = await authFetch('/auth/v1/signup', {})
   s = sessionFromAuth(auth)
@@ -215,10 +232,15 @@ export async function getLatestPrices(cardIds) {
 
 export async function getCollection() {
   const s = await ensureAuth()
-  const { data } = await api(
-    `/collection_items?select=*,cards(*)&user_id=eq.${s.user_id}&order=created_at.desc`,
-  )
-  return data || []
+  const all = []
+  const page = 1000 // PostgREST returns at most this many rows per request
+  for (let offset = 0; ; offset += page) {
+    const { data } = await api(
+      `/collection_items?select=*,cards(*)&user_id=eq.${s.user_id}&order=created_at.desc,id.desc&limit=${page}&offset=${offset}`,
+    )
+    all.push(...(data || []))
+    if (!data || data.length < page) return all
+  }
 }
 
 // Condition values: the DB check constraint only allows lowercase slugs
@@ -245,33 +267,114 @@ export function displayCondition(value) {
   return CONDITION_LABELS[String(value).trim().toLowerCase()] || String(value)
 }
 
-export async function saveToCollection({ cardId, holder, gradeCompany, grade, cert, condition, purchasePrice, notes }) {
-  const s = await ensureAuth()
-  const body = {
-    user_id: s.user_id,
-    card_id: cardId,
-    quantity: 1,
-    grade_company: gradeCompany || null,
-    grade: grade || null,
-    certification_number: cert || null,
+export const CONDITION_OPTIONS = Object.entries(CONDITION_LABELS)
+
+// Older saves folded the holder into notes as "Holder: X — notes".
+export function splitLegacyHolder(item) {
+  const notes = item?.notes || ''
+  if (item?.holder) return { holder: item.holder, notes }
+  const m = notes.match(/^Holder: (.*?)(?: — ([\s\S]*))?$/)
+  return m ? { holder: m[1], notes: m[2] || '' } : { holder: '', notes }
+}
+
+/** Validate form values and map them to collection_items columns. Throws a
+ * readable message instead of silently dropping what the user typed. */
+export function itemFields({ holder, gradeCompany, grade, cert, condition, purchasePrice, notes, quantity }) {
+  const text = (v) => String(v ?? '').trim() || null
+  const qty = Number(String(quantity ?? 1).trim())
+  if (!Number.isInteger(qty) || qty < 1 || qty > 100000) throw new Error('Quantity must be a whole number, 1 or more.')
+  const priceText = String(purchasePrice ?? '').replace(/[$,\s]/g, '')
+  const price = priceText === '' ? null : Number(priceText)
+  if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error('Purchase price must be a number, like 12.50.')
+  if (text(gradeCompany) && !text(grade)) throw new Error('Enter the grade, or choose Ungraded.')
+  if (!text(gradeCompany) && text(grade)) throw new Error('Choose the grade company for that grade.')
+  return {
+    holder: text(holder),
+    quantity: qty,
+    grade_company: text(gradeCompany),
+    grade: text(grade),
+    certification_number: text(cert),
     condition: normalizeCondition(condition),
-    purchase_price: purchasePrice ? Number(purchasePrice) : null,
-    notes: notes || null,
+    purchase_price: price,
+    notes: text(notes),
   }
-  // Holder has no dedicated column in the documented schema; the v4 app
-  // kept it in a metadata object. If that column does not exist, retry
-  // without it and keep the holder in the notes so nothing is lost.
-  try {
-    if (holder) body.metadata = { holder }
-    const { data } = await api('/collection_items', { method: 'POST', body, prefer: 'return=representation' })
-    return data?.[0] || null
-  } catch (e) {
-    if (!holder || !/metadata/i.test(e.message)) throw e
-    delete body.metadata
-    body.notes = `Holder: ${holder}${body.notes ? ` — ${body.notes}` : ''}`
-    const { data } = await api('/collection_items', { method: 'POST', body, prefer: 'return=representation' })
-    return data?.[0] || null
+}
+
+export async function saveToCollection({ cardId, ...form }) {
+  const fields = itemFields(form)
+  const s = await ensureAuth()
+  const { data } = await api('/collection_items', {
+    method: 'POST',
+    body: { user_id: s.user_id, card_id: cardId, ...fields },
+    prefer: 'return=representation',
+  })
+  return data?.[0] || null
+}
+
+export async function updateCollectionItem(itemId, form) {
+  const body = itemFields(form)
+  const s = await ensureAuth()
+  const { data } = await api(`/collection_items?id=eq.${itemId}&user_id=eq.${s.user_id}`, {
+    method: 'PATCH',
+    body,
+    prefer: 'return=representation',
+  })
+  // Row-level security makes a refused update look like success with 0 rows.
+  if (!data?.[0]) throw new Error('That card is no longer in your collection.')
+  return data[0]
+}
+
+/** Delete items one at a time so one blocked card doesn't stop the rest.
+ * Returns { deleted: [ids], failed: [{ id, message }] }. */
+export async function deleteCollectionItems(ids) {
+  const s = await ensureAuth()
+  const deleted = []
+  const failed = []
+  for (const id of ids) {
+    try {
+      const { data } = await api(`/collection_items?id=eq.${id}&user_id=eq.${s.user_id}`, {
+        method: 'DELETE',
+        prefer: 'return=representation',
+      })
+      if (data?.length) deleted.push(id)
+      else failed.push({ id, message: 'That card is no longer in your collection.' })
+    } catch (e) {
+      failed.push({
+        id,
+        message: /23503|foreign key/i.test(e.message)
+          ? 'This card is attached to a listing, so it can\u2019t be removed.'
+          : e.message,
+      })
+    }
   }
+  return { deleted, failed }
+}
+
+/** Scan photo links are signed for one hour. Re-sign the stored ones so
+ * photos still show later. Returns { storedUrl: freshUrl }. */
+export async function signScanPhotos(urls) {
+  const marker = '/object/sign/card-scans/'
+  const byPath = {}
+  for (const u of urls) {
+    if (!u || !u.includes(marker)) continue
+    const path = decodeURIComponent(u.split(marker)[1].split('?')[0])
+    ;(byPath[path] ||= []).push(u)
+  }
+  const paths = Object.keys(byPath)
+  if (!paths.length) return {}
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/storage/v1/object/sign/card-scans`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600, paths }),
+  })
+  if (!res.ok) return {}
+  const out = {}
+  for (const row of await res.json()) {
+    if (!row.signedURL) continue
+    for (const u of byPath[row.path] || []) out[u] = `${BASE}/storage/v1${row.signedURL}`
+  }
+  return out
 }
 
 // ---- Scan flow ----

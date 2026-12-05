@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
   getCardImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
-  saveToCollection, fmtPrice, fmtDate, displayCondition,
+  saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
+  fmtPrice, fmtDate, displayCondition,
 } from './supabase'
+import ItemForm, { EMPTY_ITEM } from './ItemForm'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -53,7 +55,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -64,7 +66,10 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [saveOpen, setSaveOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState('')
-  const [form, setForm] = useState({ holder: '', gradeCompany: '', grade: '', cert: '', condition: '', purchasePrice: '', notes: '' })
+  const [form, setForm] = useState(EMPTY_ITEM)
+  const [editing, setEditing] = useState(false) // form is editing collectionItem
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -87,26 +92,60 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     if (!sales) setSales(await getSales(card.id))
   }
 
+  function openAdd() {
+    setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+  }
+
+  function openEdit() {
+    const it = collectionItem
+    const { holder, notes } = splitLegacyHolder(it)
+    setForm({
+      holder,
+      notes,
+      gradeCompany: it.grade_company || '',
+      grade: it.grade || '',
+      cert: it.certification_number || '',
+      condition: it.condition || '',
+      purchasePrice: it.purchase_price ?? '',
+      quantity: it.quantity ?? 1,
+    })
+    setEditing(true); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+  }
+
   async function doSave() {
-    setSaving(true)
+    setSaving(true); setSavedMsg(''); setFailed(false)
     try {
-      await saveToCollection({
-        cardId: card.id,
-        holder: form.holder,
-        gradeCompany: form.gradeCompany,
-        grade: form.grade,
-        cert: form.cert,
-        condition: form.condition,
-        purchasePrice: form.purchasePrice,
-        notes: form.notes,
-      })
-      setSavedMsg('Saved to your collection.')
+      if (editing) {
+        const row = await updateCollectionItem(collectionItem.id, form)
+        if (onItemChanged) onItemChanged({ ...collectionItem, ...row })
+        setSavedMsg('Changes saved.')
+      } else {
+        await saveToCollection({ cardId: card.id, ...form })
+        setSavedMsg('Saved to your collection.')
+      }
       setSaveOpen(false)
       if (onSaved) onSaved()
     } catch (e) {
+      setFailed(true)
       setSavedMsg(`Could not save: ${e.message}`)
     } finally { setSaving(false) }
   }
+
+  async function doRemove() {
+    setSaving(true); setSavedMsg(''); setFailed(false)
+    try {
+      const r = await deleteCollectionItems([collectionItem.id])
+      if (r.failed.length) throw new Error(r.failed[0].message)
+      if (onSaved) onSaved()
+      onBack()
+    } catch (e) {
+      setFailed(true)
+      setConfirmRemove(false)
+      setSavedMsg(`Could not remove: ${e.message}`)
+    } finally { setSaving(false) }
+  }
+
+  const owned = collectionItem ? splitLegacyHolder(collectionItem) : null
 
   return (
     <div className="detail">
@@ -204,39 +243,41 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         </button>
 
         {collectionItem && (
-          <div className="owned-note">✓ In your collection{collectionItem.grade_company && collectionItem.grade ? ` · ${collectionItem.grade_company} ${collectionItem.grade}` : ''}{collectionItem.notes ? ` — ${collectionItem.notes}` : ''}</div>
-        )}
-        {savedMsg && <div className="saved-msg">{savedMsg}</div>}
-
-        {saveOpen && (
-          <div className="save-form">
-            <label>Holder <input value={form.holder} placeholder="e.g. Top loader, Slab, Binder" onChange={(e) => setForm({ ...form, holder: e.target.value })} /></label>
-            <div className="form-row">
-              <label>Grade company
-                <select value={form.gradeCompany} onChange={(e) => setForm({ ...form, gradeCompany: e.target.value })}>
-                  <option value="">Ungraded</option><option>PSA</option><option>BGS</option><option>CGC</option><option>SGC</option>
-                </select>
-              </label>
-              <label>Grade <input value={form.grade} placeholder="10" onChange={(e) => setForm({ ...form, grade: e.target.value })} /></label>
-            </div>
-            <label>Certification # <input value={form.cert} onChange={(e) => setForm({ ...form, cert: e.target.value })} /></label>
-            <label>Condition
-              <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })}>
-                <option value="">—</option><option value="mint">Mint</option><option value="near_mint">Near Mint</option><option value="excellent">Excellent</option><option value="good">Good</option><option value="poor">Poor</option>
-              </select>
-            </label>
-            <label>Purchase price ($) <input inputMode="decimal" value={form.purchasePrice} onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })} /></label>
-            <label>Notes <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+          <div className="owned-note">
+            ✓ In your collection{collectionItem.quantity > 1 ? ` · Qty ${collectionItem.quantity}` : ''}
+            {collectionItem.grade_company && collectionItem.grade ? ` · ${collectionItem.grade_company} ${collectionItem.grade}` : ''}
+            {collectionItem.certification_number ? <div>Cert {collectionItem.certification_number}</div> : null}
+            {owned.holder ? <div>Holder: {owned.holder}</div> : null}
+            {collectionItem.purchase_price != null ? <div>Paid {fmtPrice(collectionItem.purchase_price)}</div> : null}
+            {owned.notes ? <div>Notes: {owned.notes}</div> : null}
           </div>
         )}
+        {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
+
+        {saveOpen && <ItemForm form={form} setForm={setForm} />}
       </div>
 
-      {/* Sticky action — Save to Collection is the only action. No seller, no Buy Now. */}
+      {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}
       <div className="detail-sticky">
-        {saveOpen
-          ? <><button className="btn-primary" disabled={saving} onClick={doSave}>{saving ? 'Saving…' : 'Confirm Save'}</button>
-             <button className="btn-ghost" onClick={() => setSaveOpen(false)}>Cancel</button></>
-          : <button className="btn-primary" onClick={() => setSaveOpen(true)}>Save to Collection</button>}
+        {saveOpen ? (
+          <>
+            <button className="btn-primary" disabled={saving} onClick={doSave}>{saving ? 'Saving…' : editing ? 'Save Changes' : 'Confirm Save'}</button>
+            <button className="btn-ghost" disabled={saving} onClick={() => { setSaveOpen(false); setSavedMsg('') }}>Cancel</button>
+          </>
+        ) : confirmRemove ? (
+          <>
+            <button className="btn-primary btn-danger" disabled={saving} onClick={doRemove}>{saving ? 'Removing…' : 'Yes, remove it'}</button>
+            <button className="btn-ghost" disabled={saving} onClick={() => setConfirmRemove(false)}>Keep</button>
+          </>
+        ) : collectionItem ? (
+          <>
+            <button className="btn-primary" onClick={openEdit}>Edit</button>
+            <button className="btn-ghost" onClick={openAdd}>Add another</button>
+            <button className="btn-ghost err" onClick={() => { setSavedMsg(''); setConfirmRemove(true) }}>Remove</button>
+          </>
+        ) : (
+          <button className="btn-primary" onClick={openAdd}>Save to Collection</button>
+        )}
       </div>
     </div>
   )
