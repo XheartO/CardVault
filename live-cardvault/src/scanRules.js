@@ -17,3 +17,26 @@ export function namesToTry(cards, rawText) {
   const read = names.filter((n) => norm(rawText).includes(norm(n)))
   return read.length ? read : names
 }
+
+/** Card number printed on the card or slab label. "#57" wins; "23/100" style
+ * serials are only a fallback. Returns digits without leading zeros, or null. */
+export function ocrNumber(rawText) {
+  const t = String(rawText || '')
+  const m = t.match(/#\s*0*(\d{1,4})\b/) || t.match(/\b0*(\d{1,4})\s*\/\s*\d{1,4}\b/)
+  return m ? m[1] : null
+}
+
+/** OCR-based answer: cards with the printed number whose player name also
+ * appears in the OCR text. One match is an answer. Several (same number and
+ * player in different sets) are settled by the photo match's top 3, otherwise
+ * left undecided. Never guesses. */
+export function resolveByOcr(rawText, cardsWithNumber, visionIds = []) {
+  const text = norm(rawText)
+  const hits = cardsWithNumber.filter((c) => {
+    const n = norm(c.subject_name)
+    return n.length >= 4 && text.includes(n)
+  })
+  if (hits.length === 1) return hits[0]
+  const inVision = hits.filter((c) => visionIds.includes(c.id))
+  return inVision.length === 1 ? inVision[0] : null
+}

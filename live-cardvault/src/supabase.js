@@ -188,6 +188,12 @@ export function displaySetName(set) {
 }
 
 /** Identify by set+number (exact, confidence 1.0) or by player name (fuzzy). */
+/** All catalog cards with this printed number (a few hundred at most). */
+export async function getCardsByNumber(number) {
+  const { data } = await api(`/cards?select=*&card_number=eq.${encodeURIComponent(number)}&limit=1000`)
+  return data || []
+}
+
 export async function identifyCard({ setId, cardNumber, player }) {
   const body = {}
   if (setId) body.p_set_id = setId

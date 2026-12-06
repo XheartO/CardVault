@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
-  getCardById, identifyCard, getCardImage, imageUrl,
+  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber,
 } from './supabase'
 import CardDetail from './CardDetail'
 import Icon from './Icon'
 import SetMatches, { SetPicker, useSets } from './SetSearch'
-import { isIdentified } from './scanRules'
+import { isIdentified, ocrNumber, resolveByOcr } from './scanRules'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -23,6 +23,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [session, setSession] = useState(null)
   const [topCards, setTopCards] = useState([]) // resolved card rows for top-3
   const [disagreeCard, setDisagreeCard] = useState(null)
+  const [ocrCard, setOcrCard] = useState(null) // card named by the printed number + name
   const [picked, setPicked] = useState(null)
   const sets = useSets()
   const [setId, setSetId] = useState('') // kept between scans
@@ -60,7 +61,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
 
   async function runScan(blob) {
-    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setPicked(null)
+    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
     setPhase('uploading')
     setStatus('Uploading photo…')
     try {
@@ -83,6 +84,17 @@ export default function ScanView({ onOpenCard, onSaved }) {
         if (card) resolved.push({ ...card, similarity: c.similarity, card_number: c.card_number || card.card_number, subject_name: c.subject_name || card.subject_name })
       }
       setTopCards(resolved)
+
+      // The printed number and name are stronger evidence than a near-tie in
+      // the photo match, so they can name the card on their own.
+      const ocr0 = cands.ocr || {}
+      const num = ocrNumber(ocr0.raw_text) || ocr0.number
+      if (num && ocr0.raw_text) {
+        try {
+          const found = resolveByOcr(ocr0.raw_text, await getCardsByNumber(num), resolved.map((c) => c.id))
+          if (found) setOcrCard(found)
+        } catch { /* the photo match still decides */ }
+      }
 
       // OCR disagree: resolve the OCR-indicated card via identify_card and
       // show BOTH cards for the user to pick (no session update exists).
@@ -119,8 +131,13 @@ export default function ScanView({ onOpenCard, onSaved }) {
     const ocr = cands.ocr || {}
     const top1 = topCards[0]
     // With a set chosen, a match from another set is not an answer.
-    const identified = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
-    const showPickTwo = disagreeCard && !setId
+    const visionOk = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
+    // A confident photo match that names a different card than the printed
+    // number does is a real conflict: show both instead of choosing.
+    const conflict = !!ocrCard && !!top1 && top1.id !== ocrCard.id && cands.auto_accept === true
+    const answer = conflict ? null : ocrCard || (visionOk ? top1 : null)
+    const identified = !!answer
+    const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
     if (picked) {
       return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
@@ -147,7 +164,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <div className="pick-two">
             <h3>Which card is this?</h3>
             <p className="muted">OCR read a different card number than the top photo match. Tap the right one.</p>
-            {[top1, disagreeCard].filter(Boolean).map((c) => (
+            {[top1, conflict ? ocrCard : disagreeCard].filter(Boolean).map((c) => (
               <button key={c.id} className="pick-card" onClick={() => setPicked(c)}>
                 <PickThumb cardId={c.id} />
                 <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
@@ -158,9 +175,9 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
         {identified && !showPickTwo && (
           <div className="top-match">
-            <button className="pick-card" onClick={() => setPicked(top1)}>
-              <PickThumb cardId={top1.id} />
-              <span>#{top1.card_number} {top1.subject_name || top1.name} — {Math.round((top1.similarity ?? session.confidence ?? 0) * 100)}%</span>
+            <button className="pick-card" onClick={() => setPicked(answer)}>
+              <PickThumb cardId={answer.id} />
+              <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
             <p className="muted">Tap the card to see details and save it to your collection.</p>
           </div>
@@ -182,7 +199,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
         )}
 
         {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
-        <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); startCamera() }}>Scan another card</button>
+        <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
       </div>
     )
   }
