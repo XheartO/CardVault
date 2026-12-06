@@ -1,0 +1,37 @@
+name: CardVault catalog quality
+
+on:
+  pull_request:
+    paths:
+      - "live-cardvault/scripts/**"
+      - "live-cardvault/tests/**"
+      - "live-cardvault/manifests/**"
+      - "live-cardvault/docs/catalog-import-manifests.md"
+  push:
+    branches:
+      - "work/catalog-quality-pipeline"
+    paths:
+      - "live-cardvault/scripts/**"
+      - "live-cardvault/tests/**"
+      - "live-cardvault/docs/catalog-import-manifests.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile validator
+        run: python -m py_compile live-cardvault/scripts/validate_catalog_import.py
+      - name: Run catalog validator tests
+        run: python -m unittest discover -s live-cardvault/tests -v
+      - name: Validate sourced Topps Chrome parallel manifest
+        run: python live-cardvault/scripts/validate_catalog_import.py parallels live-cardvault/manifests/2025-26-topps-chrome-basketball-parallels.csv
