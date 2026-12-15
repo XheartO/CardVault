@@ -4,6 +4,8 @@
 // poll until the worker fills in candidates / OCR. All reads via PostgREST
 // with the anon key + the user's JWT. No data is ever invented here.
 
+import { parseAuthRedirect, stripAuthParams } from './authRedirect.js'
+
 export const BASE = import.meta.env.VITE_SUPABASE_URL
 export const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
 export const IMG_BASE = `${BASE}/storage/v1/object/public/card-images`
@@ -98,6 +100,31 @@ export async function getSets() {
   return data || []
 }
 
+/** Catalog categories (sports + trading card games), straight from the table. */
+export async function getCategories() {
+  const { data } = await api('/categories?select=id,slug,name,sport,league&order=name.asc')
+  return data || []
+}
+
+/** Live card count for one category. cards.category is a text slug. */
+export async function countCardsInCategory(slug) {
+  const { count } = await api(`/cards?select=id&category=eq.${encodeURIComponent(slug)}&limit=1`, { prefer: 'count=exact' })
+  return count ?? 0
+}
+
+/** A handful of real cards from one category; rookies first where the category has them. */
+export async function getCategoryCards(slug, limit = 6) {
+  const q = encodeURIComponent(slug)
+  const { data: rookies } = await api(`/cards?select=*&category=eq.${q}&is_rookie=eq.true&limit=${limit}`)
+  let rows = rookies || []
+  if (rows.length < limit) {
+    const { data } = await api(`/cards?select=*&category=eq.${q}&limit=${limit}`)
+    const seen = new Set(rows.map((c) => c.id))
+    rows = rows.concat((data || []).filter((c) => !seen.has(c.id))).slice(0, limit)
+  }
+  return rows
+}
+
 export async function countCardsInSet(setId) {
   const { count } = await api(`/cards?select=id&set_id=eq.${setId}&limit=1`, { prefer: 'count=exact' })
   return count ?? 0
@@ -134,16 +161,6 @@ export async function getCardIdsByGrade(gradeCompany, grade, limit = 1000, offse
     `/price_observations?select=card_id&grade_company=eq.${gradeCompany}&grade=eq.${encodeURIComponent(grade)}&order=observed_at.desc&limit=${limit}&offset=${offset}`,
   )
   return (data || []).map((r) => r.card_id)
-}
-
-export async function getCategories() {
-  const { data } = await api('/categories?select=id,slug,name,sport,league&order=name.asc')
-  return data || []
-}
-
-export async function countCardsInCategory(slug) {
-  const { count } = await api(`/cards?select=id&category=eq.${encodeURIComponent(slug)}&limit=1`, { prefer: 'count=exact' })
-  return count ?? 0
 }
 
 /** Cards of one category (or all when slug is null). rookie: only rookies.
@@ -444,13 +461,20 @@ export async function uploadScanPhoto(blob) {
   return `${BASE}/storage/v1${signed.signedURL}`
 }
 
-export async function createScanSession(photoUrl) {
+/** setId (optional) is the set the user picked: the worker then searches only
+ * that set. Empty/absent = any set (the default). If the database does not
+ * have the set_id column yet, the scan is created unscoped instead of failing. */
+export async function createScanSession(photoUrl, setId) {
   const s = await ensureAuth()
-  const { data } = await api('/scan_sessions', {
-    method: 'POST',
-    body: { user_id: s.user_id, status: 'pending', photo_url: photoUrl },
-    prefer: 'return=representation',
-  })
+  const body = { user_id: s.user_id, status: 'pending', photo_url: photoUrl }
+  const insert = (b) => api('/scan_sessions', { method: 'POST', body: b, prefer: 'return=representation' })
+  let data
+  try {
+    ({ data } = await insert(setId ? { ...body, set_id: setId } : body))
+  } catch (e) {
+    if (!setId || !/set_id|PGRST204|42703/.test(String(e.message))) throw e
+    ;({ data } = await insert(body))
+  }
   if (data?.[0]?.id) return data[0].id
   const { data: rows } = await api(`/scan_sessions?user_id=eq.${s.user_id}&order=created_at.desc&limit=1`)
   if (!rows?.[0]?.id) throw new Error('Could not create scan session')
@@ -681,22 +705,70 @@ export async function secureWithEmail(email) {
   return data
 }
 
+// OAuth round trip. The tab remembers that it started a link, so tokens that
+// show up in the URL are only adopted when this tab asked for them (a crafted
+// link cannot sign someone into another account).
+const LINK_PENDING_KEY = 'cardvault_google_link_pending'
+const LINK_ERROR_KEY = 'cardvault_google_link_error'
+const sstore = {
+  get: (k) => { try { return sessionStorage.getItem(k) } catch { return null } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v) } catch { /* private mode */ } },
+  del: (k) => { try { sessionStorage.removeItem(k) } catch { /* private mode */ } },
+}
+
+/** Runs once at load, before anything calls ensureAuth, so the returned
+ * session is in place before a new anonymous account could be created. */
+function consumeAuthRedirect() {
+  if (typeof window === 'undefined') return
+  const r = parseAuthRedirect(window.location.hash, window.location.search)
+  if (!r.present) return
+  const pending = sstore.get(LINK_PENDING_KEY) === '1'
+  sstore.del(LINK_PENDING_KEY)
+  if (r.error) {
+    if (pending) sstore.set(LINK_ERROR_KEY, r.error)
+  } else if (r.session && pending) {
+    storeSession(sessionFromAuth({
+      access_token: r.session.access_token,
+      refresh_token: r.session.refresh_token,
+      expires_in: r.session.expires_in,
+      user: { id: r.session.user_id },
+    }))
+  }
+  window.history.replaceState(null, '', window.location.pathname + stripAuthParams(window.location.search))
+}
+consumeAuthRedirect()
+
+/** Message from a failed Google link that just returned to the app, once. */
+export function takeAuthRedirectError() {
+  const m = sstore.get(LINK_ERROR_KEY)
+  sstore.del(LINK_ERROR_KEY)
+  return m || ''
+}
+
 /** Google securing: link the Google identity to this anonymous user.
- * Throws 'google-not-enabled' when the provider is off in the project —
- * the UI shows the setup steps instead of a broken button. On success
- * returns the OAuth URL the app must redirect to. */
+ * GET /auth/v1/user/identities/authorize (the same call supabase-js makes for
+ * linkIdentity; POST /user/identities does not exist and 404s) returns the
+ * Google URL as JSON. Needs "Allow manual linking" on in the project's auth
+ * settings. Throws 'google-not-enabled' when the provider is off. Returns the
+ * URL the app must redirect to. */
 export async function linkWithGoogle() {
   const settings = await getAuthSettings()
   if (!settings?.external?.google) throw new Error('google-not-enabled')
   const s = await ensureAuth()
-  const res = await fetch(`${BASE}/auth/v1/user/identities`, {
-    method: 'POST',
-    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: 'google' }),
-  })
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(
+    `${BASE}/auth/v1/user/identities/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&skip_http_redirect=true`,
+    { headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` } },
+  )
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.msg || data?.message || `Google link failed (${res.status})`)
-  return data?.url || null
+  if (!res.ok) {
+    const msg = data?.msg || data?.message
+    if (/manual linking/i.test(msg || '')) throw new Error('Linking Google to an existing account is switched off in the project’s auth settings (Allow manual linking).')
+    throw new Error(msg || `Google link failed (${res.status})`)
+  }
+  if (!data?.url) throw new Error('Google link failed: no sign-in address returned')
+  sstore.set(LINK_PENDING_KEY, '1')
+  return data.url
 }
 
 // ---- Messages (rules are enforced in the database, see

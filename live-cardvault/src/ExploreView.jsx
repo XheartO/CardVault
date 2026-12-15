@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
+import CategoryBrowser from './CategoryBrowser'
 import {
-  getSets, countCardsInSet, getCardIdsForSet, getFirstImageForCardIds,
+  getSets, countCardsInSet,
   getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
   getCardsByIds, getRookieCards, getCardIdsByGrade, fmtPrice, fmtDate, cardNumberSort,
   searchProfiles, listPublicCollectors,
@@ -16,17 +17,6 @@ import {
 const GRADES = ['10', '9', '8', '7']
 const GRADE_COMPANY = 'PSA'
 
-/** Brand shown for a set, derived live from its own name/manufacturer:
- * Topps Chrome and Prizm are set names under the Topps/Panini manufacturers;
- * the Wizards of the Coast set is the Pokémon Base Set. */
-function brandOf(set) {
-  const name = set.name || ''
-  if (/chrome/i.test(name)) return 'Topps Chrome'
-  if (/prizm/i.test(name)) return 'Prizm'
-  if (set.manufacturer === 'Wizards of the Coast') return 'Pokémon'
-  return set.manufacturer
-}
-
 function CardThumb({ cardId, className }) {
   const [src, setSrc] = useState(null)
   useEffect(() => {
@@ -35,10 +25,6 @@ function CardThumb({ cardId, className }) {
     return () => { live = false }
   }, [cardId])
   return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
-}
-
-function setTitle(set) {
-  return [set.season, set.manufacturer, set.name].filter(Boolean).join(' ')
 }
 
 /** Grid of cards with live latest prices; tapping a tile opens its detail. */
@@ -164,7 +150,11 @@ function RookieResults({ onDetail }) {
   )
 }
 
-/** A brand's sets, with live card counts; tapping a set opens it. */
+/** A category's sets, with live card counts; tapping a set opens it. */
+function setTitle(set) {
+  return [set.season, set.manufacturer, set.name].filter(Boolean).join(' ')
+}
+
 function BrandResults({ brand, onOpenSet }) {
   const [counts, setCounts] = useState({})
   useEffect(() => {
@@ -239,43 +229,21 @@ function CollectorsResults({ onOpenProfile }) {
   )
 }
 
-export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
-  const [brands, setBrands] = useState(null)
+export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initialCategory }) {
   const [rookies, setRookies] = useState(null)
   const [sets, setSets] = useState([])
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
   const cats = useCategories()
-  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'brand',name} | {kind:'rookies'} | {kind:'collectors'}
+  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
   const startedRef = useRef(false)
 
   useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
     let live = true
-    getSets().then(async (rows) => {
-      if (live) setSets(rows)
-      const byBrand = {}
-      for (const s of rows) {
-        const b = brandOf(s)
-        ;(byBrand[b] = byBrand[b] || []).push(s)
-      }
-      const list = Object.entries(byBrand)
-        .map(([name, bsets]) => ({ name, sets: bsets }))
-        .sort((a, b) => b.sets.length - a.sets.length)
-      // Representative image: first card photo from the brand's earliest set.
-      const withImg = await Promise.all(list.map(async (b) => {
-        let rep = null
-        try {
-          const ids = await getCardIdsForSet(b.sets[0].id, 24)
-          const img = await getFirstImageForCardIds(ids)
-          if (img) rep = imageUrl(img.storage_path)
-        } catch { /* tile renders without a photo */ }
-        return { ...b, repImage: rep }
-      }))
-      if (live) setBrands(withImg)
-    }).catch(() => {})
+    getSets().then((rows) => { if (live) setSets(rows) }).catch(() => {})
     getRookieCards(12, 0).then((r) => { if (live) setRookies(r) }).catch(() => {})
     return () => { live = false }
   }, [])
@@ -291,8 +259,6 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
     } catch { setSearchResults([]) }
     setSearching(false)
   }
-
-  const brand = view?.kind === 'brand' ? brands?.find((b) => b.name === view.name) : null
 
   return (
     <div className="explore">
@@ -323,14 +289,12 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
           <button className="btn-ghost" onClick={() => setView(null)}>‹ Explore</button>
           <h2>
             {view.kind === 'grade' && `PSA ${view.grade} cards`}
-            {view.kind === 'brand' && brand?.name}
             {view.kind === 'rookies' && 'Rookie Cards'}
             {view.kind === 'collectors' && 'Collectors'}
             {view.kind === 'category' && view.cat.name}
             {view.kind === 'latest' && 'Newly added'}
           </h2>
           {view.kind === 'grade' && <GradeResults key={view.grade} grade={view.grade} onDetail={onDetail} />}
-          {view.kind === 'brand' && brand && <BrandResults brand={brand} onOpenSet={onOpenSet} />}
           {view.kind === 'rookies' && <RookieResults onDetail={onDetail} />}
           {view.kind === 'collectors' && <CollectorsResults onOpenProfile={onOpenProfile} />}
           {view.kind === 'latest' && <CardGridPaged slug={null} opts={{ order: 'new' }} onOpen={onDetail} />}
@@ -364,22 +328,8 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
             ))}
           </div>
 
-          <h2>Browse brands</h2>
-          {!brands && <p className="muted">Loading brands…</p>}
-          {brands?.length === 0 && <p className="muted">No brands in the catalog yet.</p>}
-          {brands && brands.length > 0 && (
-            <div className="browse-row">
-              {brands.map((b) => (
-                <button key={b.name} className="brand-tile" onClick={() => setView({ kind: 'brand', name: b.name })}>
-                  {b.repImage
-                    ? <img className="brand-img" src={b.repImage} alt="" loading="lazy" />
-                    : <span className="brand-img brand-img-missing">No photo</span>}
-                  <span className="brand-label">{b.name}</span>
-                  <span className="brand-sub">{b.sets.length} set{b.sets.length === 1 ? '' : 's'}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <h2>Browse by category</h2>
+          <CategoryBrowser focus={initialCategory} onOpenSet={onOpenSet} />
 
           <div className="spot-head">
             <h2>Rookie cards</h2>

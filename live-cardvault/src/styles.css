@@ -132,6 +132,11 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 .detail-sticky { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 520px; background: rgba(11,11,16,.97); border-top: 1px solid var(--border); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); z-index: 50; display: flex; gap: 10px; }
 /* above .bottom-nav, which otherwise covers these buttons on the Scan tab */
 .detail-sticky { z-index: 60; }
+/* Card detail is a full-screen view: when opened from anywhere else the nav
+   isn't rendered at all, and chat hides it the same way for its composer.
+   ScanView renders CardDetail inline with the nav still mounted, so hide the
+   nav while the sticky actions are up instead of letting them cover it. */
+body:has(.detail-sticky) .bottom-nav { display: none; }
 .detail-sticky .btn-primary { flex: 1; }
 .detail-sticky .btn-ghost { width: auto; margin-top: 0; padding: 14px 18px; }
 
@@ -377,3 +382,17 @@ input, select { font-size: 16px; }
 .prog-ladder li { display: flex; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid var(--border); font-size: 14px; }
 .prog-ladder li.here { color: var(--accent2); font-weight: 700; }
 .prog-public { margin: 4px 0 8px; }
+
+/* Home feed + Explore categories (0013) */
+.home-feed h2 { margin: 14px 0 8px; }
+.home-feed h3, .cat-browser h3 { margin: 12px 0 8px; font-size: 16px; }
+.cat-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.cat-chip { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 13px; cursor: pointer; color: var(--text); font-size: 13px; }
+.shelf { margin-bottom: 6px; }
+.coll-snap { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px; margin: 14px 0; text-align: left; cursor: pointer; font-size: 14px; color: var(--text); }
+.cat-filter { width: 100%; margin: 0 0 8px; }
+.cat-acc { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+.cat-acc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; background: none; border: none; padding: 13px; text-align: left; cursor: pointer; font-size: 14px; color: var(--text); }
+.cat-acc-body { padding: 0 10px 10px; }
+.cat-selects { display: flex; gap: 8px; margin-bottom: 8px; }
+.cat-selects select { flex: 1 1 0; min-width: 0; margin: 0; }

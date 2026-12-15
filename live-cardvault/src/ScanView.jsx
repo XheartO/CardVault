@@ -6,7 +6,8 @@ import {
 import CardDetail from './CardDetail'
 import Icon from './Icon'
 import SetMatches, { SetPicker, useSets } from './SetSearch'
-import { isIdentified, ocrNumber, resolveByOcr } from './scanRules'
+import { isIdentified, ocrNumber } from './scanRules'
+import { pickOcrCard, decideAnswer } from './ocrTieBreak'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -65,54 +66,76 @@ export default function ScanView({ onOpenCard, onSaved }) {
     setPhase('uploading')
     setStatus('Uploading photo…')
     try {
-      const photoUrl = await uploadScanPhoto(blob)
-      setStatus('Creating scan session…')
-      const sid = await createScanSession(photoUrl)
-      setPhase('polling')
-      setStatus('Identifying your card…')
-      const row = await pollScanSession(sid, (r) => {
-        if (r.status === 'pending') setStatus('Identifying your card…')
-      })
-      setSession(row)
-      if (row.status === 'failed') { setPhase('failed'); return }
-
-      const cands = row.candidates || {}
-      const top3 = cands.top3 || []
-      const resolved = []
-      for (const c of top3) {
-        const card = await getCardById(c.card_id)
-        if (card) resolved.push({ ...card, similarity: c.similarity, card_number: c.card_number || card.card_number, subject_name: c.subject_name || card.subject_name })
-      }
-      setTopCards(resolved)
-
-      // The printed number and name are stronger evidence than a near-tie in
-      // the photo match, so they can name the card on their own.
-      const ocr0 = cands.ocr || {}
-      const num = ocrNumber(ocr0.raw_text) || ocr0.number
-      if (num && ocr0.raw_text) {
-        try {
-          const found = resolveByOcr(ocr0.raw_text, await getCardsByNumber(num), resolved.map((c) => c.id))
-          if (found) setOcrCard(found)
-        } catch { /* the photo match still decides */ }
-      }
-
-      // OCR disagree: resolve the OCR-indicated card via identify_card and
-      // show BOTH cards for the user to pick (no session update exists).
-      const ocr = cands.ocr || {}
-      if (ocr.verdict === 'disagree' && ocr.number && resolved[0]?.set_id) {
-        try {
-          const rows = await identifyCard({ setId: resolved[0].set_id, cardNumber: ocr.number })
-          if (rows[0] && rows[0].card_id !== resolved[0].id) {
-            const alt = await getCardById(rows[0].card_id)
-            if (alt) setDisagreeCard({ ...alt, similarity: null, ocrIndicated: true })
-          }
-        } catch { /* disagree card is a bonus — top-3 still shows */ }
-      }
-      setPhase('result')
+      await runSession(await uploadScanPhoto(blob), setId)
     } catch (e) {
       setStatus(`Scan failed: ${e.message}`)
       setPhase('failed')
     }
+  }
+
+  // Re-run the photo already uploaded, searching only the set the user picked.
+  async function rescanInSet() {
+    if (!session?.photo_url || !setId) return
+    setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
+    setPhase('polling'); setStatus('Searching that set…')
+    try {
+      await runSession(session.photo_url, setId)
+    } catch (e) {
+      setStatus(`Scan failed: ${e.message}`)
+      setPhase('failed')
+    }
+  }
+
+  async function runSession(photoUrl, scopeSetId) {
+    setStatus('Creating scan session…')
+    const sid = await createScanSession(photoUrl, scopeSetId)
+    setPhase('polling')
+    setStatus('Identifying your card…')
+    const row = await pollScanSession(sid, (r) => {
+      if (r.status === 'pending') setStatus('Identifying your card…')
+    })
+    setSession(row)
+    if (row.status === 'failed') { setPhase('failed'); return }
+
+    const cands = row.candidates || {}
+    const top3 = cands.top3 || []
+    const resolved = []
+    for (const c of top3) {
+      const card = await getCardById(c.card_id)
+      if (card) resolved.push({ ...card, similarity: c.similarity, card_number: c.card_number || card.card_number, subject_name: c.subject_name || card.subject_name })
+    }
+    setTopCards(resolved)
+
+    // The printed number and name are stronger evidence than a near-tie in
+    // the photo match, so they can name the card on their own.
+    const ocr0 = cands.ocr || {}
+    const num = ocrNumber(ocr0.raw_text) || ocr0.number
+    if (num && ocr0.raw_text) {
+      try {
+        const found = pickOcrCard({
+          rawText: ocr0.raw_text,
+          cardsWithNumber: await getCardsByNumber(num),
+          visionIds: resolved.map((c) => c.id),
+          setId: scopeSetId,
+          sets,
+        })
+        if (found) setOcrCard(found.card)
+      } catch { /* the photo match still decides */ }
+    }
+
+    // OCR disagree: resolve the OCR-indicated card via identify_card and
+    // show BOTH cards for the user to pick (no session update exists).
+    const ocr = cands.ocr || {}
+    if (ocr.verdict === 'disagree' && ocr.number && resolved[0]?.set_id) {
+      try {
+        const rows = await identifyCard({ setId: resolved[0].set_id, cardNumber: ocr.number })
+        if (rows[0] && rows[0].card_id !== resolved[0].id) {
+          const alt = await getCardById(rows[0].card_id)
+          if (alt) setDisagreeCard({ ...alt, similarity: null, ocrIndicated: true })
+        }
+      } catch { /* disagree card is a bonus — top-3 still shows */ }
+    }
+    setPhase('result')
   }
 
   async function onCapture() {
@@ -134,8 +157,9 @@ export default function ScanView({ onOpenCard, onSaved }) {
     const visionOk = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
     // A confident photo match that names a different card than the printed
     // number does is a real conflict: show both instead of choosing.
-    const conflict = !!ocrCard && !!top1 && top1.id !== ocrCard.id && cands.auto_accept === true
-    const answer = conflict ? null : ocrCard || (visionOk ? top1 : null)
+    const { answer, conflict } = decideAnswer({
+      ocrCard, top1, autoAccept: cands.auto_accept === true, margin: cands.margin, visionOk,
+    })
     const identified = !!answer
     const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
     if (picked) {
@@ -152,6 +176,12 @@ export default function ScanView({ onOpenCard, onSaved }) {
           </div>
         )}
         <SetPicker sets={sets} value={setId} onChange={setSetId} />
+        {setId && !identified && session.photo_url && !(cands.scope?.applied === true && cands.scope.set_id === setId) && (
+          <button className="btn-primary" onClick={rescanInSet}>Search this set with my photo</button>
+        )}
+        {cands.scope?.set_id && cands.scope.applied === false && (
+          <p className="muted">That set has no photo references yet, so all sets were searched.</p>
+        )}
         {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={setPicked} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}

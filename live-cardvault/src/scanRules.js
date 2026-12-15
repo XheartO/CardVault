@@ -27,14 +27,23 @@ export function cleanOcr(rawText) {
     .replace(/\s+/g, ' ')
 }
 
-/** Card number printed on the card or slab label: "#57" or "No. 57".
- * N/M numbers (23/100) are print-run serials on numbered parallels, not the
- * card number, so they are ignored. Bare numbers are never taken (a slab
- * carries grade and cert digits). Returns digits without leading zeros. */
+/** Card number printed on the card or slab label: "#57" or "No. 57" wins.
+ * Only when no such number exists does an N/M fraction count (Pokémon prints
+ * "4/102"; worker/ocr_rules.py is the shared rule, parity-tested). A serial
+ * like "23/100" can therefore look like a number when nothing else is
+ * printed — callers check it against real candidates. Bare numbers are
+ * never taken (a slab carries grade and cert digits). Returns digits
+ * without leading zeros. */
 export function ocrNumber(rawText) {
   const t = cleanOcr(rawText)
-  const m = t.match(/#\s*0*(\d{1,4})\b(?!\s*\/)/) || t.match(/\bNo\.?\s*0*(\d{1,4})\b(?!\s*\/)/i)
-  return m ? m[1] : null
+  const m = t.match(/#\s*0*(\d{1,4})\b(?!\s*\/)|\bNo\.?\s*0*(\d{1,4})\b(?!\s*\/)/i)
+  if (m) return m[1] || m[2]
+  const f = t.match(/\b0*(\d{1,4})\s*\/\s*0*(\d{1,4})\b/)
+  if (f) {
+    const n = Number(f[1]); const total = Number(f[2])
+    if (n > 0 && n <= total) return String(n)
+  }
+  return null
 }
 
 /** Does the OCR text name this player? Whole name first; otherwise every word

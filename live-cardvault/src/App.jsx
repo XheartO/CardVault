@@ -7,14 +7,15 @@ import {
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
-  secureWithEmail, linkWithGoogle, DEFAULT_AVATARS,
+  secureWithEmail, linkWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
   deleteCollectionItems, signScanPhotos, getUnreadCount,
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
 import { ProgressPanel, PublicProgress, UnlockToast, syncProgress } from './Progress'
 import ExploreView from './ExploreView'
-import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
+import HomeFeed from './HomeFeed'
+import { Shelf, CardGridPaged, useCategories } from './Browse'
 import MessagesView from './MessagesView'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
@@ -131,6 +132,10 @@ export default function App() {
   const [featuredSets, setFeaturedSets] = useState({})
   const [homeFilter, setHomeFilter] = useState('All Items') // 'All Items' or a category slug
   const homeCats = useCategories()
+  const isPoke = (c) => `${c.category || ''} ${featuredSets[c.id] || ''}`.toLowerCase().includes('pok')
+  const pokeFeatured = featured.find(isPoke) || null
+  const sportsFeatured = featured.find((c) => !isPoke(c)) || null
+  const [exploreCategory, setExploreCategory] = useState(null)
   const [slide, setSlide] = useState(0)
   const [chatWith, setChatWith] = useState(null) // profile of the open chat
   const [unread, setUnread] = useState(0)
@@ -158,6 +163,11 @@ export default function App() {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [secureEmail, setSecureEmail] = useState('')
   const [secureMsg, setSecureMsg] = useState('')
+  // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
+  useEffect(() => {
+    const m = takeAuthRedirectError()
+    if (m) { setTab('profile'); setSecureMsg(m) }
+  }, [])
   const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
   const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
 
@@ -292,9 +302,11 @@ export default function App() {
       }).catch(() => {}).finally(() => setFeaturedLoaded(true))
   }, [uid])
 
+  useEffect(() => { if (tab !== 'explore') setExploreCategory(null) }, [tab])
+
   // Promo carousel auto-advance
   useEffect(() => {
-    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    const t = setInterval(() => setSlide((s) => (s + 1) % 4), 5000)
     return () => clearInterval(t)
   }, [])
 
@@ -493,23 +505,39 @@ export default function App() {
                   <span className="slide-cta">Open scanner</span>
                 </button>
               )}
-              {slide === 1 && featured[0] && (
-                <button className="slide slide-featured" onClick={() => setDetail({ card: featured[0], featured: true })}>
-                  <CardThumb cardId={featured[0].id} className="slide-thumb" />
+              {slide === 1 && sportsFeatured && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: sportsFeatured, featured: true })}>
+                  <CardThumb cardId={sportsFeatured.id} className="slide-thumb" />
                   <span className="slide-text">
                     <span className="slide-big">Iconic<br />rookies</span>
-                    <span className="slide-sub">#{featured[0].card_number} {featured[0].subject_name || featured[0].name} and more — tap to view.</span>
+                    <span className="slide-sub">#{sportsFeatured.card_number} {sportsFeatured.subject_name || sportsFeatured.name} and more — tap to view.</span>
                   </span>
                 </button>
               )}
-              {slide === 1 && !featured[0] && (
+              {slide === 1 && !sportsFeatured && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">Browse every set in the catalog.</span>
                   <span className="slide-cta">Browse sets</span>
                 </button>
               )}
-              {slide === 2 && (
+              {slide === 2 && pokeFeatured && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: pokeFeatured, featured: true })}>
+                  <CardThumb cardId={pokeFeatured.id} className="slide-thumb" />
+                  <span className="slide-text">
+                    <span className="slide-big">Pokémon<br />favorites</span>
+                    <span className="slide-sub">#{pokeFeatured.card_number} {pokeFeatured.subject_name || pokeFeatured.name} and more — tap to view.</span>
+                  </span>
+                </button>
+              )}
+              {slide === 2 && !pokeFeatured && (
+                <button className="slide slide-catalog" onClick={() => { setTab('explore') }}>
+                  <span className="slide-big">{homeCats.length || '…'} categories</span>
+                  <span className="slide-sub">Sports and trading card games.</span>
+                  <span className="slide-cta">Explore</span>
+                </button>
+              )}
+              {slide === 3 && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
@@ -517,7 +545,7 @@ export default function App() {
                 </button>
               )}
               <div className="dots">
-                {[0, 1, 2].map((i) => (
+                {[0, 1, 2, 3].map((i) => (
                   <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => setSlide(i)} aria-label={`Slide ${i + 1}`} />
                 ))}
               </div>
@@ -573,13 +601,16 @@ export default function App() {
                 })()}
             {homeFilter === 'All Items' && (
               <>
-                <h2>Browse categories</h2>
-                <CategoryTiles onPick={(c) => { setHomeFilter(c.slug); window.scrollTo?.({ top: 0 }) }} />
                 <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
                 <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
-                {(homeCats || []).slice(0, 6).map((c) => (
-                  <Shelf key={c.slug} title={c.name} slug={c.slug} opts={{ order: 'new' }} onOpen={(card) => setDetail({ card })} onViewAll={() => setHomeFilter(c.slug)} />
-                ))}
+                <HomeFeed
+                  filter="all"
+                  onDetail={(card) => setDetail({ card })}
+                  onOpenCategory={(slug) => { setExploreCategory(slug); goTab('explore') }}
+                  collectionCount={collection?.length || 0}
+                  onScan={() => setTab('scan')}
+                  onOpenCollection={() => setTab('collection')}
+                />
               </>
             )}
             <p className="muted small">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>
@@ -591,6 +622,7 @@ export default function App() {
             onDetail={(card) => setDetail({ card })}
             onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
             onOpenProfile={openProfile}
+            initialCategory={exploreCategory}
           />
         )}
 
