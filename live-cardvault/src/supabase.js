@@ -136,6 +136,34 @@ export async function getCardIdsByGrade(gradeCompany, grade, limit = 1000, offse
   return (data || []).map((r) => r.card_id)
 }
 
+export async function getCategories() {
+  const { data } = await api('/categories?select=id,slug,name,sport,league&order=name.asc')
+  return data || []
+}
+
+export async function countCardsInCategory(slug) {
+  const { count } = await api(`/cards?select=id&category=eq.${encodeURIComponent(slug)}&limit=1`, { prefer: 'count=exact' })
+  return count ?? 0
+}
+
+/** Cards of one category (or all when slug is null). rookie: only rookies.
+ * order: 'new' = most recently added first, 'number' = by set then number. */
+export async function getCardsByCategory(slug, { rookie = false, order = 'new', limit = 24, offset = 0 } = {}) {
+  const f = [slug ? `category=eq.${encodeURIComponent(slug)}` : '', rookie ? 'is_rookie=eq.true' : ''].filter(Boolean).join('&')
+  const ord = order === 'new' ? 'created_at.desc,id.asc' : 'set_id.asc,card_number.asc'
+  const { data } = await api(`/cards?select=*&${f ? f + '&' : ''}order=${ord}&limit=${limit}&offset=${offset}`)
+  return data || []
+}
+
+/** Front photos for many cards in one request: { cardId: url }. */
+export async function getFrontImages(ids) {
+  if (!ids.length) return {}
+  const { data } = await api(`/card_images?select=card_id,storage_path&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length}`)
+  const out = {}
+  for (const r of data || []) if (!out[r.card_id]) out[r.card_id] = imageUrl(r.storage_path)
+  return out
+}
+
 /** First front image among a list of card ids (one call). */
 export async function getFirstImageForCardIds(ids) {
   if (!ids.length) return null
@@ -157,6 +185,13 @@ export async function getSetById(setId) {
 
 export async function getCardImage(cardId) {
   const { data } = await api(`/card_images?select=storage_path,side,source&card_id=eq.${cardId}&side=eq.front&limit=1`)
+  return data?.[0] || null
+}
+
+/** Back of the card, display only. Backs carry no embedding and are never used
+ * for matching. Returns null when no back has been added yet. */
+export async function getCardBackImage(cardId) {
+  const { data } = await api(`/card_images?select=storage_path,source&card_id=eq.${cardId}&side=eq.back&limit=1`)
   return data?.[0] || null
 }
 
@@ -734,3 +769,25 @@ export async function reportMessage(messageId) {
     if (!/23505|duplicate/i.test(e.message)) throw e // already reported is fine
   }
 }
+
+// ---- Progression (server-authoritative; see migrations/2026-12-11-progression.sql) ----
+// The client never sends XP amounts or days. progress_sync() looks at verified
+// server-side rows and the server clock, and is safe to call any number of times.
+
+const rpcJson = async (fn, body = {}) => (await api(`/rpc/${fn}`, { method: 'POST', body })).data
+
+const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null } catch { return null } }
+
+/** Check in for today, award anything newly earned, return the full summary.
+ * Sends the device's IANA time zone (e.g. America/Phoenix) so "today" and the
+ * daily caps follow the user's local day; the server validates it and limits
+ * how often it can change. */
+export const progressSync = () => rpcJson('progress_sync', { p_timezone: localZone() })
+/** Tell the server the unlock notification has been shown. */
+export const ackAchievements = () => rpcJson('ack_achievements')
+/** Read-only summary (no awarding). */
+export const getMyProgress = () => rpcJson('get_my_progress')
+/** Equip flair: 'rank:<n>', 'ach:<code>', or null to clear. */
+export const setFlair = (code) => rpcJson('set_flair', { p_code: code })
+/** Rank, flair and unlocked badges for another collector's profile. */
+export const getPublicProgress = (userId) => rpcJson('get_public_progress', { p_user_id: userId })

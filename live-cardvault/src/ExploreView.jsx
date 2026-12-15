@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
 import {
   getSets, countCardsInSet, getCardIdsForSet, getFirstImageForCardIds,
   getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
@@ -241,9 +242,11 @@ function CollectorsResults({ onOpenProfile }) {
 export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
   const [brands, setBrands] = useState(null)
   const [rookies, setRookies] = useState(null)
+  const [sets, setSets] = useState([])
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
+  const cats = useCategories()
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'brand',name} | {kind:'rookies'} | {kind:'collectors'}
   const startedRef = useRef(false)
 
@@ -252,6 +255,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
     startedRef.current = true
     let live = true
     getSets().then(async (rows) => {
+      if (live) setSets(rows)
       const byBrand = {}
       for (const s of rows) {
         const b = brandOf(s)
@@ -322,16 +326,33 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile }) {
             {view.kind === 'brand' && brand?.name}
             {view.kind === 'rookies' && 'Rookie Cards'}
             {view.kind === 'collectors' && 'Collectors'}
+            {view.kind === 'category' && view.cat.name}
+            {view.kind === 'latest' && 'Newly added'}
           </h2>
           {view.kind === 'grade' && <GradeResults key={view.grade} grade={view.grade} onDetail={onDetail} />}
           {view.kind === 'brand' && brand && <BrandResults brand={brand} onOpenSet={onOpenSet} />}
           {view.kind === 'rookies' && <RookieResults onDetail={onDetail} />}
           {view.kind === 'collectors' && <CollectorsResults onOpenProfile={onOpenProfile} />}
+          {view.kind === 'latest' && <CardGridPaged slug={null} opts={{ order: 'new' }} onOpen={onDetail} />}
+          {view.kind === 'category' && (
+            <div>
+              <p className="muted">{view.cat.count.toLocaleString()} cards in {view.cat.name}.</p>
+              <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />
+              <h2>Sets</h2>
+              <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />
+              <h2>Newly added</h2>
+              <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />
+            </div>
+          )}
         </div>
       )}
 
       {!view && (
         <div>
+          <h2>Browse categories</h2>
+          <CategoryTiles onPick={(cat) => setView({ kind: 'category', cat })} />
+          {cats && cats.length > 0 && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={onDetail} onViewAll={() => setView({ kind: 'latest' })} />}
+
           <h2>Browse by grade</h2>
           <div className="browse-row">
             {GRADES.map((g) => (

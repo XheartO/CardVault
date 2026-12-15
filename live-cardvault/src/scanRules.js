@@ -18,12 +18,35 @@ export function namesToTry(cards, rawText) {
   return read.length ? read : names
 }
 
-/** Card number printed on the card or slab label. "#57" wins; "23/100" style
- * serials are only a fallback. Returns digits without leading zeros, or null. */
+/** OCR glues neighbours together ("41JALEN", "PSA10MICHAEL"). Put a space at
+ * every digit/letter boundary and flatten line breaks so tokens can be read. */
+export function cleanOcr(rawText) {
+  return String(rawText || '')
+    .replace(/([0-9])([A-Za-z])/g, '$1 $2')
+    .replace(/([A-Za-z])([0-9])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+}
+
+/** Card number printed on the card or slab label: "#57" or "No. 57".
+ * N/M numbers (23/100) are print-run serials on numbered parallels, not the
+ * card number, so they are ignored. Bare numbers are never taken (a slab
+ * carries grade and cert digits). Returns digits without leading zeros. */
 export function ocrNumber(rawText) {
-  const t = String(rawText || '')
-  const m = t.match(/#\s*0*(\d{1,4})\b/) || t.match(/\b0*(\d{1,4})\s*\/\s*\d{1,4}\b/)
+  const t = cleanOcr(rawText)
+  const m = t.match(/#\s*0*(\d{1,4})\b(?!\s*\/)/) || t.match(/\bNo\.?\s*0*(\d{1,4})\b(?!\s*\/)/i)
   return m ? m[1] : null
+}
+
+/** Does the OCR text name this player? Whole name first; otherwise every word
+ * of the name (3+ letters) must appear as its own word, which covers names the
+ * reader split by other label text ("MICHAEL ... CHICAGO BULLS ... JORDAN"). */
+export function nameInText(rawText, name) {
+  const flat = norm(cleanOcr(rawText))
+  const full = norm(name)
+  if (full.length >= 4 && flat.includes(full)) return true
+  const words = new Set(cleanOcr(rawText).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))
+  const parts = String(name || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3)
+  return parts.length >= 2 && parts.every((w) => words.has(w))
 }
 
 /** OCR-based answer: cards with the printed number whose player name also
@@ -31,11 +54,7 @@ export function ocrNumber(rawText) {
  * player in different sets) are settled by the photo match's top 3, otherwise
  * left undecided. Never guesses. */
 export function resolveByOcr(rawText, cardsWithNumber, visionIds = []) {
-  const text = norm(rawText)
-  const hits = cardsWithNumber.filter((c) => {
-    const n = norm(c.subject_name)
-    return n.length >= 4 && text.includes(n)
-  })
+  const hits = cardsWithNumber.filter((c) => nameInText(rawText, c.subject_name))
   if (hits.length === 1) return hits[0]
   const inVision = hits.filter((c) => visionIds.includes(c.id))
   return inVision.length === 1 ? inVision[0] : null

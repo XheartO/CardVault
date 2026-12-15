@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getCardImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
+  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
   saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
@@ -71,11 +71,14 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [editing, setEditing] = useState(false) // form is editing collectionItem
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [back, setBack] = useState(null) // url of the back, or null when none
+  const [side, setSide] = useState('front')
 
   useEffect(() => {
     let live = true
     if (!set && card.set_id) getSetById(card.set_id).then((s) => live && setSet(s))
     if (!img) getCardImage(card.id).then((r) => live && r && setImg(imageUrl(r.storage_path)))
+    getCardBackImage(card.id).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
     if (!priceLoaded) getLatestPrice(card.id).then((p) => { if (live) { setLatest(p); setPriceLoaded(true) } })
     return () => { live = false }
   }, [card.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -163,9 +166,17 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     <div className="detail">
       {/* Photo fills the top */}
       <div className="detail-photo">
-        {img
-          ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
-          : <div className="detail-photo-missing">No reference photo</div>}
+        {side === 'back' && back
+          ? <img src={back} alt={`Back of ${card.subject_name || card.name || 'card'}`} onError={() => { setBack(null); setSide('front') }} />
+          : img
+            ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
+            : <div className="detail-photo-missing">No reference photo</div>}
+        {back && (
+          <div className="flip-toggle" role="group" aria-label="Card side">
+            <button className={side === 'front' ? 'on' : ''} aria-label="Show front of card" aria-pressed={side === 'front'} onClick={() => setSide('front')}>Front</button>
+            <button className={side === 'back' ? 'on' : ''} aria-label="Show back of card" aria-pressed={side === 'back'} onClick={() => setSide('back')}>Back</button>
+          </div>
+        )}
         <button className="detail-back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
         <button className="detail-share" onClick={share} aria-label="Share"><Icon name="share" /></button>
       </div>
