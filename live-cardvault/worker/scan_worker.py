@@ -45,6 +45,8 @@ import requests
 import torch
 from PIL import Image
 
+import ocr_rules  # card-number rules shared with the client (src/scanRules.js)
+
 ROOT = Path(__file__).resolve().parent.parent  # ~/workspace/cardvault
 # (Do NOT use Path.home(): under systemd User=root it resolves to /root.)
 MODEL_PATH = str(ROOT / "models/siglip-b16-webli-oc.safetensors")
@@ -69,7 +71,10 @@ WORKER_EMAIL = os.environ.get("WORKER_EMAIL", "")
 WORKER_PASSWORD = os.environ.get("WORKER_PASSWORD", "")
 
 # RPCs that must run as the dedicated worker user, not with the public key.
-WORKER_RPCS = {"claim_next_scan", "complete_scan", "fail_scan", "requeue_stale_scans"}
+WORKER_RPCS = {
+    "claim_next_scan", "complete_scan", "fail_scan", "requeue_stale_scans",
+    "get_scan_scope",
+}
 MAX_PHOTO_BYTES = 10 * 1024 * 1024  # same as the card-scans bucket limit
 
 POLL_SECONDS = 2.0
@@ -206,21 +211,9 @@ def _normalize_number(s: str):
 
 
 def extract_card_number(raw_text: str):
-    """Best-effort card-number extraction from OCR text.
-
-    Order matters: Pokemon prints '4/102' (and also a Pokedex '#6' that is
-    NOT the card number), so the N/M pattern wins over the '#N' pattern.
-    Returns the number as plain digits, or None.
-    """
-    if not raw_text:
-        return None
-    m = re.search(r"(\d{1,4})\s*/\s*\d{1,4}", raw_text)
-    if m:
-        return _normalize_number(m.group(1))
-    m = re.search(r"#\s*(\d{1,4})", raw_text)
-    if m:
-        return _normalize_number(m.group(1))
-    return None
+    """Preferred card number from OCR text ('#57' wins; 'N/M' only as a
+    fallback). Rules live in ocr_rules.py, shared with the client."""
+    return ocr_rules.card_number(raw_text)
 
 
 def run_ocr(engine, image_bytes: bytes):
@@ -281,7 +274,8 @@ def ocr_verify(engine, image_bytes: bytes, top1: dict):
     if not raw_text:
         return dict(empty), "unknown", None
 
-    ocr_number = extract_card_number(raw_text)
+    ocr_numbers = ocr_rules.card_numbers(raw_text)
+    ocr_number = ocr_numbers[0] if ocr_numbers else None
     top1_number = _normalize_number(top1.get("card_number"))
     name_match = None
     norm_name = _normalize(top1.get("subject_name"))
@@ -289,12 +283,15 @@ def ocr_verify(engine, image_bytes: bytes, top1: dict):
         name_match = norm_name in _normalize(raw_text)
     number_match = None
     if ocr_number is not None and top1_number is not None:
-        number_match = ocr_number == top1_number
+        # Any number read counts: a Pokemon card prints '4/102' next to a
+        # Pokedex '#6', and '#' is now preferred, so check every candidate.
+        number_match = top1_number in ocr_numbers
 
     block = {
         "raw_text": raw_text,
         "name": top1.get("subject_name") if name_match else None,
         "number": ocr_number,
+        "numbers": ocr_numbers,
         "name_match": name_match,
         "number_match": number_match,
         "verdict": "unknown",
@@ -360,6 +357,18 @@ def resolve_all_set_ids() -> list:
     return fallback_ids
 
 
+def scan_scope(session_id: str):
+    """The set the user picked for this scan, or None for any set. Never
+    fails the scan: if the lookup is unavailable (migration not applied yet)
+    the scan runs over all sets, exactly as before."""
+    try:
+        v = rpc("get_scan_scope", {"p_session_id": session_id})
+    except Exception as e:
+        log.warning("get_scan_scope unavailable (%s); searching all sets", e)
+        return None
+    return v if isinstance(v, str) and v else None
+
+
 def redact(text: str) -> str:
     """Strip query strings (signed-link tokens) from error text."""
     return re.sub(r"\?[^\s'\"]+", "?<redacted>", text)
@@ -408,13 +417,23 @@ def process_session(model, preprocess, ocr_engine, session: dict, set_ids: list)
         if len(embedding) != 768:
             raise RuntimeError(f"embedding dim {len(embedding)} != 768")
 
-        rows = rpc(
-            "match_cards",
-            {
-                "p_embedding": "[" + ",".join(f"{x:.6f}" for x in embedding) + "]",
-                "p_set_ids": set_ids,
-            },
-        )
+        vec = "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
+        scope_id = scan_scope(session_id)
+        scope = {"set_id": scope_id, "applied": False}
+        rows = None
+        if scope_id:
+            # A picked set must actually narrow the photo match (exact scan
+            # inside that set). If the set has no embedded references yet,
+            # fall back to all sets and say so; the app then does not treat
+            # the result as an in-set answer.
+            rows = rpc("match_cards_scoped", {"p_embedding": vec, "p_set_ids": [scope_id]})
+            if rows:
+                scope["applied"] = True
+            else:
+                scope["reason"] = "no embedded references in the picked set"
+                log.info("session %s: picked set has no embeddings, searching all sets", session_id)
+        if not rows:
+            rows = rpc("match_cards", {"p_embedding": vec, "p_set_ids": set_ids})
         if not rows:
             raise RuntimeError("match_cards returned no candidates")
         top1 = rows[0]
@@ -446,6 +465,7 @@ def process_session(model, preprocess, ocr_engine, session: dict, set_ids: list)
             "auto_accept": auto_accept,
             "model": MODEL_LABEL,
             "ocr": ocr_block,
+            "scope": scope,
         }
         ok = rpc(
             "complete_scan",
@@ -459,7 +479,7 @@ def process_session(model, preprocess, ocr_engine, session: dict, set_ids: list)
             },
         )
         log.info(
-            "session %s done: top1=%s #%s %s sim=%.4f margin=%.4f auto_accept=%s ocr_verdict=%s complete_scan=%s",
+            "session %s done: top1=%s #%s %s sim=%.4f margin=%.4f auto_accept=%s ocr_verdict=%s scope=%s complete_scan=%s",
             session_id,
             top1["card_id"],
             top1["card_number"],
@@ -468,6 +488,7 @@ def process_session(model, preprocess, ocr_engine, session: dict, set_ids: list)
             float(margin),
             auto_accept,
             verdict,
+            "set" if scope["applied"] else "all",
             ok,
         )
     except Exception as e:

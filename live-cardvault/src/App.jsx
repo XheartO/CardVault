@@ -7,12 +7,15 @@ import {
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
-  secureWithEmail, linkWithGoogle, DEFAULT_AVATARS,
+  secureWithEmail, linkWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
   deleteCollectionItems, signScanPhotos, getUnreadCount,
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
+import { ProgressPanel, PublicProgress, UnlockToast, syncProgress } from './Progress'
 import ExploreView from './ExploreView'
+import HomeFeed from './HomeFeed'
+import { Shelf, CardGridPaged, useCategories } from './Browse'
 import MessagesView from './MessagesView'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
@@ -73,6 +76,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
               <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
             </div>
           </div>
+          <PublicProgress userId={profile.id} />
           {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
           <div className="stats">
             <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
@@ -126,7 +130,12 @@ export default function App() {
   const [openSet, setOpenSet] = useState(null) // { set, cards }
   const [setFilter, setSetFilter] = useState('')
   const [featuredSets, setFeaturedSets] = useState({})
-  const [homeFilter, setHomeFilter] = useState('All Items')
+  const [homeFilter, setHomeFilter] = useState('All Items') // 'All Items' or a category slug
+  const homeCats = useCategories()
+  const isPoke = (c) => `${c.category || ''} ${featuredSets[c.id] || ''}`.toLowerCase().includes('pok')
+  const pokeFeatured = featured.find(isPoke) || null
+  const sportsFeatured = featured.find((c) => !isPoke(c)) || null
+  const [exploreCategory, setExploreCategory] = useState(null)
   const [slide, setSlide] = useState(0)
   const [chatWith, setChatWith] = useState(null) // profile of the open chat
   const [unread, setUnread] = useState(0)
@@ -154,6 +163,11 @@ export default function App() {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [secureEmail, setSecureEmail] = useState('')
   const [secureMsg, setSecureMsg] = useState('')
+  // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
+  useEffect(() => {
+    const m = takeAuthRedirectError()
+    if (m) { setTab('profile'); setSecureMsg(m) }
+  }, [])
   const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
   const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
 
@@ -172,8 +186,23 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    ensureAuth().then((s) => setUid(s.user_id)).catch((e) => setAuthErr(e.message))
+    ensureAuth().then((s) => {
+      setUid(s.user_id)
+      syncProgress().catch(() => {}) // daily check-in; idempotent, server decides the day
+    }).catch((e) => setAuthErr(e.message))
   }, [])
+
+  // Coming back to the app (e.g. the next morning) checks in for the new local day.
+  useEffect(() => {
+    let last = Date.now()
+    const onVisible = () => {
+      if (document.hidden || !uid || Date.now() - last < 5 * 60 * 1000) return
+      last = Date.now()
+      syncProgress().catch(() => {})
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [uid])
 
   // Public profile hash routing: #/u/<username> is shareable.
   useEffect(() => {
@@ -273,9 +302,11 @@ export default function App() {
       }).catch(() => {}).finally(() => setFeaturedLoaded(true))
   }, [uid])
 
+  useEffect(() => { if (tab !== 'explore') setExploreCategory(null) }, [tab])
+
   // Promo carousel auto-advance
   useEffect(() => {
-    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    const t = setInterval(() => setSlide((s) => (s + 1) % 4), 5000)
     return () => clearInterval(t)
   }, [])
 
@@ -383,7 +414,7 @@ export default function App() {
           featured={detail.featured}
           collectionItem={detail.collectionItem}
           onBack={() => setDetail(null)}
-          onSaved={() => refreshCollection().catch(() => {})}
+          onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }}
           onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
         />
       </div>
@@ -418,6 +449,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <UnlockToast />
       <main className="main">
         {viewUser && (
           <PublicProfileView
@@ -434,10 +466,9 @@ export default function App() {
           <div className="home">
             {/* Top bar: filter dropdown left, icons right (CollX home layout) */}
             <div className="topbar">
-              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter items">
-                <option>All Items</option>
-                <option>Basketball</option>
-                <option>Pokémon</option>
+              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
+                <option value="All Items">All Items</option>
+                {(homeCats || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
               </select>
               <div className="top-icons">
                 <button onClick={() => setTab('collection')} aria-label="Saved cards" title="Saved cards"><Icon name="cards" /></button>
@@ -474,23 +505,39 @@ export default function App() {
                   <span className="slide-cta">Open scanner</span>
                 </button>
               )}
-              {slide === 1 && featured[0] && (
-                <button className="slide slide-featured" onClick={() => setDetail({ card: featured[0], featured: true })}>
-                  <CardThumb cardId={featured[0].id} className="slide-thumb" />
+              {slide === 1 && sportsFeatured && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: sportsFeatured, featured: true })}>
+                  <CardThumb cardId={sportsFeatured.id} className="slide-thumb" />
                   <span className="slide-text">
                     <span className="slide-big">Iconic<br />rookies</span>
-                    <span className="slide-sub">#{featured[0].card_number} {featured[0].subject_name || featured[0].name} and more — tap to view.</span>
+                    <span className="slide-sub">#{sportsFeatured.card_number} {sportsFeatured.subject_name || sportsFeatured.name} and more — tap to view.</span>
                   </span>
                 </button>
               )}
-              {slide === 1 && !featured[0] && (
+              {slide === 1 && !sportsFeatured && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">Browse every set in the catalog.</span>
                   <span className="slide-cta">Browse sets</span>
                 </button>
               )}
-              {slide === 2 && (
+              {slide === 2 && pokeFeatured && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: pokeFeatured, featured: true })}>
+                  <CardThumb cardId={pokeFeatured.id} className="slide-thumb" />
+                  <span className="slide-text">
+                    <span className="slide-big">Pokémon<br />favorites</span>
+                    <span className="slide-sub">#{pokeFeatured.card_number} {pokeFeatured.subject_name || pokeFeatured.name} and more — tap to view.</span>
+                  </span>
+                </button>
+              )}
+              {slide === 2 && !pokeFeatured && (
+                <button className="slide slide-catalog" onClick={() => { setTab('explore') }}>
+                  <span className="slide-big">{homeCats.length || '…'} categories</span>
+                  <span className="slide-sub">Sports and trading card games.</span>
+                  <span className="slide-cta">Explore</span>
+                </button>
+              )}
+              {slide === 3 && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
                   <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
@@ -498,7 +545,7 @@ export default function App() {
                 </button>
               )}
               <div className="dots">
-                {[0, 1, 2].map((i) => (
+                {[0, 1, 2, 3].map((i) => (
                   <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => setSlide(i)} aria-label={`Slide ${i + 1}`} />
                 ))}
               </div>
@@ -516,7 +563,9 @@ export default function App() {
               <h2>Spotlight</h2>
               <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>View all</button>
             </div>
-            {!featuredLoaded
+            {homeFilter !== 'All Items'
+              ? <CardGridPaged key={homeFilter} slug={homeFilter} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} />
+              : !featuredLoaded
               ? <p className="muted">Loading Spotlight…</p>
               : featured.length === 0
               ? <p className="muted">Spotlight cards unavailable right now.</p>
@@ -550,6 +599,20 @@ export default function App() {
                     </div>
                   )
                 })()}
+            {homeFilter === 'All Items' && (
+              <>
+                <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
+                <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
+                <HomeFeed
+                  filter="all"
+                  onDetail={(card) => setDetail({ card })}
+                  onOpenCategory={(slug) => { setExploreCategory(slug); goTab('explore') }}
+                  collectionCount={collection?.length || 0}
+                  onScan={() => setTab('scan')}
+                  onOpenCollection={() => setTab('collection')}
+                />
+              </>
+            )}
             <p className="muted small">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>
           </div>
         )}
@@ -559,6 +622,7 @@ export default function App() {
             onDetail={(card) => setDetail({ card })}
             onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
             onOpenProfile={openProfile}
+            initialCategory={exploreCategory}
           />
         )}
 
@@ -600,7 +664,7 @@ export default function App() {
 
         {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
-            <ScanView onSaved={() => refreshCollection().catch(() => {})} />
+            <ScanView onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
             <div className="manual">
               <h2>Manual lookup</h2>
               <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
@@ -782,6 +846,8 @@ export default function App() {
                 <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}</p>
               </div>
             </div>
+
+            <ProgressPanel uid={uid} refreshKey={collection?.length ?? 0} />
 
             <section className="panel">
             <h2>Username</h2>
