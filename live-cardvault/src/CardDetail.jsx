@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getCardImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
+  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, getVariantsForCard, imageUrl, displaySetName,
   saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
@@ -71,11 +71,21 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [editing, setEditing] = useState(false) // form is editing collectionItem
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [back, setBack] = useState(null) // url of the back, or null when none
+  const [side, setSide] = useState('front')
+  const [variants, setVariants] = useState([])
+
+  useEffect(() => {
+    let live = true
+    getVariantsForCard(card.id).then((rows) => { if (live) setVariants(rows) }).catch(() => {})
+    return () => { live = false }
+  }, [card.id])
 
   useEffect(() => {
     let live = true
     if (!set && card.set_id) getSetById(card.set_id).then((s) => live && setSet(s))
     if (!img) getCardImage(card.id).then((r) => live && r && setImg(imageUrl(r.storage_path)))
+    getCardBackImage(card.id).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
     if (!priceLoaded) getLatestPrice(card.id).then((p) => { if (live) { setLatest(p); setPriceLoaded(true) } })
     return () => { live = false }
   }, [card.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -105,7 +115,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   function openAdd() {
-    setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+    const defaultVariant = variants.find((v) => v.is_default) || variants[0]
+    setForm({ ...EMPTY_ITEM, variantId: defaultVariant?.id || '' })
+    setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
   }
 
   function openEdit() {
@@ -114,6 +126,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     setForm({
       holder,
       notes,
+      variantId: it.variant_id || '',
       gradeCompany: it.grade_company || '',
       grade: it.grade || '',
       cert: it.certification_number || '',
@@ -158,14 +171,23 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   const owned = collectionItem ? splitLegacyHolder(collectionItem) : null
+  const ownedVariant = collectionItem?.variant_id ? variants.find((v) => v.id === collectionItem.variant_id) : null
 
   return (
     <div className="detail">
       {/* Photo fills the top */}
       <div className="detail-photo">
-        {img
-          ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
-          : <div className="detail-photo-missing">No reference photo</div>}
+        {side === 'back' && back
+          ? <img src={back} alt={`Back of ${card.subject_name || card.name || 'card'}`} onError={() => { setBack(null); setSide('front') }} />
+          : img
+            ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
+            : <div className="detail-photo-missing">No reference photo</div>}
+        {back && (
+          <div className="flip-toggle" role="group" aria-label="Card side">
+            <button className={side === 'front' ? 'on' : ''} aria-label="Show front of card" aria-pressed={side === 'front'} onClick={() => setSide('front')}>Front</button>
+            <button className={side === 'back' ? 'on' : ''} aria-label="Show back of card" aria-pressed={side === 'back'} onClick={() => setSide('back')}>Back</button>
+          </div>
+        )}
         <button className="detail-back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
         <button className="detail-share" onClick={share} aria-label="Share"><Icon name="share" /></button>
       </div>
@@ -190,7 +212,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         <div className="detail-price">
           {priceLoaded
             ? latest
-              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded sale{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
+              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded price observation · {latest.is_verified ? 'verified' : 'unverified'}{latest.source ? ` · ${latest.source}` : ''}{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
               : 'No recent sale data'
             : 'Checking prices…'}
         </div>
@@ -226,7 +248,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
               : sales.map((s, i) => (
                 <div key={i} className="sale-row">
                   <span>{fmtPrice(s.sale_price)}{s.grade_company && s.grade ? ` · ${s.grade_company} ${s.grade}` : ''}</span>
-                  <span className="muted">{s.source || ''}{s.observed_at ? ` · ${fmtDate(s.observed_at)}` : ''}</span>
+                  <span className="muted">{s.source || 'Source not recorded'} · {s.is_verified ? 'verified' : 'unverified'}{s.observed_at ? ` · ${fmtDate(s.observed_at)}` : ''}</span>
                 </div>
               ))}
           </div>
@@ -252,6 +274,8 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           <div className="owned-note">
             ✓ In your collection{collectionItem.quantity > 1 ? ` · Qty ${collectionItem.quantity}` : ''}
             {collectionItem.grade_company && collectionItem.grade ? ` · ${collectionItem.grade_company} ${collectionItem.grade}` : ''}
+            {ownedVariant ? <div>Variant: {ownedVariant.variant_name || ownedVariant.parallel_color || ownedVariant.finish || 'Catalog variant'}</div> : null}
+            {ownedVariant ? <div className="muted small">Price history above is for the base card, not this specific variant.</div> : null}
             {collectionItem.certification_number ? <div>Cert {collectionItem.certification_number}</div> : null}
             {owned.holder ? <div>Holder: {owned.holder}</div> : null}
             {collectionItem.purchase_price != null ? <div>Paid {fmtPrice(collectionItem.purchase_price)}</div> : null}
@@ -260,7 +284,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
         {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
 
-        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
+        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} variants={variants} /></div>}
       </div>
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}
