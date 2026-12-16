@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
+  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, getVariantsForCard, imageUrl, displaySetName,
   saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
@@ -73,6 +73,13 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [failed, setFailed] = useState(false)
   const [back, setBack] = useState(null) // url of the back, or null when none
   const [side, setSide] = useState('front')
+  const [variants, setVariants] = useState([])
+
+  useEffect(() => {
+    let live = true
+    getVariantsForCard(card.id).then((rows) => { if (live) setVariants(rows) }).catch(() => {})
+    return () => { live = false }
+  }, [card.id])
 
   useEffect(() => {
     let live = true
@@ -108,7 +115,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   function openAdd() {
-    setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+    const defaultVariant = variants.find((v) => v.is_default) || variants[0]
+    setForm({ ...EMPTY_ITEM, variantId: defaultVariant?.id || '' })
+    setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
   }
 
   function openEdit() {
@@ -117,6 +126,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     setForm({
       holder,
       notes,
+      variantId: it.variant_id || '',
       gradeCompany: it.grade_company || '',
       grade: it.grade || '',
       cert: it.certification_number || '',
@@ -161,6 +171,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   const owned = collectionItem ? splitLegacyHolder(collectionItem) : null
+  const ownedVariant = collectionItem?.variant_id ? variants.find((v) => v.id === collectionItem.variant_id) : null
 
   return (
     <div className="detail">
@@ -263,6 +274,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           <div className="owned-note">
             ✓ In your collection{collectionItem.quantity > 1 ? ` · Qty ${collectionItem.quantity}` : ''}
             {collectionItem.grade_company && collectionItem.grade ? ` · ${collectionItem.grade_company} ${collectionItem.grade}` : ''}
+            {ownedVariant ? <div>Variant: {ownedVariant.variant_name || ownedVariant.parallel_color || ownedVariant.finish || 'Catalog variant'}</div> : null}
             {collectionItem.certification_number ? <div>Cert {collectionItem.certification_number}</div> : null}
             {owned.holder ? <div>Holder: {owned.holder}</div> : null}
             {collectionItem.purchase_price != null ? <div>Paid {fmtPrice(collectionItem.purchase_price)}</div> : null}
@@ -271,7 +283,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
         {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
 
-        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
+        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} variants={variants} /></div>}
       </div>
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}
