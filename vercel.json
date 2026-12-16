@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npx expo export --platform web",
-  "outputDirectory": "dist",
-  "installCommand": "npm install"
+  "installCommand": "cd live-cardvault && npm install",
+  "buildCommand": "cd live-cardvault && npm run build",
+  "outputDirectory": "live-cardvault/dist"
 }
