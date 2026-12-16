@@ -276,14 +276,14 @@ export async function findCard(manufacturer, seasonYear, cardNumber) {
 
 export async function getLatestPrice(cardId) {
   const { data } = await api(
-    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=1`,
+    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at,is_verified&card_id=eq.${cardId}&order=observed_at.desc&limit=1`,
   )
   return data?.[0] || null
 }
 
 export async function getSales(cardId, limit = 25) {
   const { data } = await api(
-    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=${limit}`,
+    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at,is_verified&card_id=eq.${cardId}&order=observed_at.desc&limit=${limit}`,
   )
   return data || []
 }
