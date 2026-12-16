@@ -20,6 +20,7 @@ export default function ItemForm({ form, setForm, variants = [] }) {
               return <option key={v.id} value={v.id}>{label || 'Unnamed variant'}</option>
             })}
           </select>
+          <span className="muted small">Price history above is for the base card, not necessarily this variant.</span>
         </label>
       )}
       <label>Holder <input value={form.holder} placeholder="e.g. Top loader, Slab, Binder" onChange={set('holder')} /></label>
