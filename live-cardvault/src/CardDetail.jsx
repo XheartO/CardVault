@@ -275,6 +275,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
             ✓ In your collection{collectionItem.quantity > 1 ? ` · Qty ${collectionItem.quantity}` : ''}
             {collectionItem.grade_company && collectionItem.grade ? ` · ${collectionItem.grade_company} ${collectionItem.grade}` : ''}
             {ownedVariant ? <div>Variant: {ownedVariant.variant_name || ownedVariant.parallel_color || ownedVariant.finish || 'Catalog variant'}</div> : null}
+            {ownedVariant ? <div className="muted small">Price history above is for the base card, not this specific variant.</div> : null}
             {collectionItem.certification_number ? <div>Cert {collectionItem.certification_number}</div> : null}
             {owned.holder ? <div>Holder: {owned.holder}</div> : null}
             {collectionItem.purchase_price != null ? <div>Paid {fmtPrice(collectionItem.purchase_price)}</div> : null}
