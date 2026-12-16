@@ -212,7 +212,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         <div className="detail-price">
           {priceLoaded
             ? latest
-              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded sale{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
+              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded price observation · {latest.is_verified ? 'verified' : 'unverified'}{latest.source ? ` · ${latest.source}` : ''}{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
               : 'No recent sale data'
             : 'Checking prices…'}
         </div>
@@ -248,7 +248,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
               : sales.map((s, i) => (
                 <div key={i} className="sale-row">
                   <span>{fmtPrice(s.sale_price)}{s.grade_company && s.grade ? ` · ${s.grade_company} ${s.grade}` : ''}</span>
-                  <span className="muted">{s.source || ''}{s.observed_at ? ` · ${fmtDate(s.observed_at)}` : ''}</span>
+                  <span className="muted">{s.source || 'Source not recorded'} · {s.is_verified ? 'verified' : 'unverified'}{s.observed_at ? ` · ${fmtDate(s.observed_at)}` : ''}</span>
                 </div>
               ))}
           </div>
