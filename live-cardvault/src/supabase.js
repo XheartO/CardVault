@@ -195,6 +195,14 @@ export async function getCardById(cardId) {
   return data?.[0] || null
 }
 
+/** Catalog variants for one base card, ordered with the default first. */
+export async function getVariantsForCard(cardId) {
+  const { data } = await api(
+    `/card_variants?select=id,card_id,variant_name,rarity,language,finish,serial_number,parallel_color,print_run,is_default&card_id=eq.${cardId}&order=is_default.desc&order=variant_name.asc&limit=100`,
+  )
+  return data || []
+}
+
 export async function getSetById(setId) {
   const { data } = await api(`/sets?select=*&id=eq.${setId}&limit=1`)
   return data?.[0] || null
@@ -337,7 +345,7 @@ export function splitLegacyHolder(item) {
 
 /** Validate form values and map them to collection_items columns. Throws a
  * readable message instead of silently dropping what the user typed. */
-export function itemFields({ holder, gradeCompany, grade, cert, condition, purchasePrice, notes, quantity }) {
+export function itemFields({ holder, gradeCompany, grade, cert, condition, purchasePrice, notes, quantity, variantId }) {
   const text = (v) => String(v ?? '').trim() || null
   const qty = Number(String(quantity ?? 1).trim())
   if (!Number.isInteger(qty) || qty < 1 || qty > 100000) throw new Error('Quantity must be a whole number, 1 or more.')
@@ -348,6 +356,7 @@ export function itemFields({ holder, gradeCompany, grade, cert, condition, purch
   if (!text(gradeCompany) && text(grade)) throw new Error('Choose the grade company for that grade.')
   return {
     holder: text(holder),
+    variant_id: text(variantId),
     quantity: qty,
     grade_company: text(gradeCompany),
     grade: text(grade),
