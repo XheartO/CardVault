@@ -421,13 +421,16 @@ export default function App() {
     )
   }
 
-  // Collection filtering / sorting over the user's real items. Unpriced
-  // items contribute nothing to the value and are counted, never $0-forced.
+  // Variant prices are not yet modeled separately, so never reuse a base-card
+  // observation as the value of a specific parallel/finish.
+  const collectionPriceFor = (it) => it.variant_id ? null : collPrices[it.card_id]
+  // Collection filtering / sorting over the user's real items. Only verified,
+  // applicable price observations contribute to the displayed collection value.
   const collFiltered = (collection || []).filter((it) => {
     const c = it.cards || {}
     const q = collSearch.trim().toLowerCase()
     if (q && !(`${c.card_number || ''} ${c.subject_name || ''} ${c.name || ''} ${c.set_name || ''}`.toLowerCase().includes(q))) return false
-    const p = collPrices[it.card_id]?.sale_price
+    const p = collectionPriceFor(it)?.sale_price
     if (collPriceFilter === 'Priced only' && !p) return false
     if (collPriceFilter === 'Unpriced only' && p) return false
     if (collType === 'Rookies only' && !c.is_rookie) return false
@@ -437,20 +440,21 @@ export default function App() {
     if (collType === 'Pokémon' && !/pok/i.test(`${c.category || ''} ${c.sport || ''} ${c.set_name || ''}`)) return false
     return true
   })
-  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collPrices[b.card_id]?.sale_price) || -1) - (Number(collPrices[a.card_id]?.sale_price) || -1))
-  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
+  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collectionPriceFor(b)?.is_verified === true ? collectionPriceFor(b)?.sale_price : null) || -1) - (Number(collectionPriceFor(a)?.is_verified === true ? collectionPriceFor(a)?.sale_price : null) || -1))
+  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collectionPriceFor(a)?.is_verified === true ? collectionPriceFor(a)?.sale_price : null) || Infinity) - (Number(collectionPriceFor(b)?.is_verified === true ? collectionPriceFor(b)?.sale_price : null) || Infinity))
   else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
   else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
   // Only explicitly verified observations contribute to the collection's verified value.
   const collFilteredValue = collFiltered.reduce((sum, it) => {
-    const price = collPrices[it.card_id]
+    const price = collectionPriceFor(it)
     return sum + (price?.is_verified === true ? (Number(price.sale_price) || 0) * (it.quantity || 1) : 0)
   }, 0)
   const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
   // Only what is visible can be removed, so a filter never hides a deletion.
   const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
-  const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
-  const collFilteredUnverified = collFiltered.filter((it) => collPrices[it.card_id]?.sale_price && collPrices[it.card_id]?.is_verified !== true).length
+  const collFilteredUnpriced = collFiltered.filter((it) => !collectionPriceFor(it)?.sale_price).length
+  const collFilteredUnverified = collFiltered.filter((it) => collectionPriceFor(it)?.sale_price && collectionPriceFor(it)?.is_verified !== true).length
+  const collFilteredVariantUnpriced = collFiltered.filter((it) => !!it.variant_id).length
 
   return (
     <div className="app">
@@ -716,6 +720,9 @@ export default function App() {
             </p>
             {collFilteredUnverified > 0 && (
               <p className="muted small">{collFilteredUnverified} item{collFilteredUnverified === 1 ? '' : 's'} have unverified price records and are excluded from the verified total.</p>
+            )}
+            {collFilteredVariantUnpriced > 0 && (
+              <p className="muted small">{collFilteredVariantUnpriced} variant item{collFilteredVariantUnpriced === 1 ? '' : 's'} are excluded because variant-specific pricing is not available yet.</p>
             )}
             {collFilteredUnpriced > 0 && (
               <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} have no recorded price data.</p>
