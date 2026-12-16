@@ -1,3 +1,39 @@
-node_modules
-dist
-__pycache__
+# Secrets and local-only state. Never commit credentials or local env files.
+.env
+.env.*
+worker/.env
+*.env
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local model weights, datasets, and Python environments.
+models/
+datasets/
+artifacts/
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Dependencies and generated build output.
+node_modules/
+dist/
+build/
+coverage/
+.next/
+out/
+
+# Local/editor/system files.
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs and temporary files.
+*.log
+tmp/
+temp/
