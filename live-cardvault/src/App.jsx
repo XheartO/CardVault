@@ -441,11 +441,16 @@ export default function App() {
   else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
   else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
   else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
-  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0) * (it.quantity || 1), 0)
+  // Only explicitly verified observations contribute to the collection's verified value.
+  const collFilteredValue = collFiltered.reduce((sum, it) => {
+    const price = collPrices[it.card_id]
+    return sum + (price?.is_verified === true ? (Number(price.sale_price) || 0) * (it.quantity || 1) : 0)
+  }, 0)
   const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
   // Only what is visible can be removed, so a filter never hides a deletion.
   const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
   const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
+  const collFilteredUnverified = collFiltered.filter((it) => collPrices[it.card_id]?.sale_price && collPrices[it.card_id]?.is_verified !== true).length
 
   return (
     <div className="app">
@@ -707,10 +712,13 @@ export default function App() {
                   <span>›</span>
                 </button>
                 <p className="filtered-line">
-              <b>{fmtPrice(collFilteredValue)}</b> <span>{collCount} card{collCount === 1 ? '' : 's'}</span>
+              <b>{fmtPrice(collFilteredValue)}</b> <span>verified value · {collCount} card{collCount === 1 ? '' : 's'}</span>
             </p>
+            {collFilteredUnverified > 0 && (
+              <p className="muted small">{collFilteredUnverified} item{collFilteredUnverified === 1 ? '' : 's'} have unverified price records and are excluded from the verified total.</p>
+            )}
             {collFilteredUnpriced > 0 && (
-              <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
+              <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} have no recorded price data.</p>
             )}
 
             {/* View toggle: grid / list / single / binder, active underlined */}
