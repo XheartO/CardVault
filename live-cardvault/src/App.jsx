@@ -452,7 +452,7 @@ export default function App() {
   const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
   // Only what is visible can be removed, so a filter never hides a deletion.
   const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
-  const collFilteredUnpriced = collFiltered.filter((it) => !collectionPriceFor(it)?.sale_price).length
+  const collFilteredUnpriced = collFiltered.filter((it) => !it.variant_id && !collectionPriceFor(it)?.sale_price).length
   const collFilteredUnverified = collFiltered.filter((it) => collectionPriceFor(it)?.sale_price && collectionPriceFor(it)?.is_verified !== true).length
   const collFilteredVariantUnpriced = collFiltered.filter((it) => !!it.variant_id).length
 
