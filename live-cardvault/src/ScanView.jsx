@@ -8,6 +8,8 @@ import Icon from './Icon'
 import SetMatches, { SetPicker, useSets } from './SetSearch'
 import { isIdentified, ocrNumber } from './scanRules'
 import { pickOcrCard, decideAnswer } from './ocrTieBreak'
+import { recordScanFeedback } from './features/scanfeedback/feedback'
+import { awardLocalXp } from './features/profile/leveling'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -26,6 +28,20 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [disagreeCard, setDisagreeCard] = useState(null)
   const [ocrCard, setOcrCard] = useState(null) // card named by the printed number + name
   const [picked, setPicked] = useState(null)
+  const feedbackSentRef = useRef(new Set())
+  function logFeedback(action, cardId, rank) {
+    if (!session?.id) return
+    const key = `${session.id}:${action}:${cardId ?? ''}`
+    if (feedbackSentRef.current.has(key)) return
+    feedbackSentRef.current.add(key)
+    recordScanFeedback({ sessionId: session.id, action, cardId, rank })
+    // Streak dates for engagement hub
+    try {
+      const k = 'iridesmint_scan_dates'; const today = new Date().toISOString().slice(0, 10)
+      const days = JSON.parse(localStorage.getItem(k) || '[]')
+      if (!days.includes(today)) localStorage.setItem(k, JSON.stringify([...days, today]))
+    } catch { /* local only */ }
+  }
   const sets = useSets()
   const [setId, setSetId] = useState('') // kept between scans
 
@@ -163,7 +179,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
     const identified = !!answer
     const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
     if (picked) {
-      return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} onBack={() => setPicked(null)} onSaved={onSaved} />
+      return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} scanSessionId={session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
     return (
       <div className="scan-result">
@@ -182,7 +198,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
         {cands.scope?.set_id && cands.scope.applied === false && (
           <p className="muted">That set has no photo references yet, so all sets were searched.</p>
         )}
-        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={setPicked} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); setPicked(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
           {ocr.verdict === 'disagree' && <span className="ocr warn">⚠ OCR disagrees with the top match — pick the right card</span>}
@@ -195,7 +211,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
             <h3>Which card is this?</h3>
             <p className="muted">OCR read a different card number than the top photo match. Tap the right one.</p>
             {[top1, conflict ? ocrCard : disagreeCard].filter(Boolean).map((c) => (
-              <button key={c.id} className="pick-card" onClick={() => setPicked(c)}>
+              <button key={c.id} className="pick-card" onClick={() => { if (c === top1) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, 2); awardLocalXp('verified_scan'); setPicked(c) }}>
                 <PickThumb cardId={c.id} />
                 <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
               </button>
@@ -205,7 +221,11 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
         {identified && !showPickTwo && (
           <div className="top-match">
-            <button className="pick-card" onClick={() => setPicked(answer)}>
+            <button className="pick-card" onClick={() => {
+              if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id)
+              else { const r = topCards.indexOf(answer); if (r >= 0) logFeedback('picked_candidate', answer.id, r + 1); else logFeedback('corrected_search', answer.id) }
+              awardLocalXp('verified_scan'); setPicked(answer)
+            }}>
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
@@ -217,7 +237,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <div className="top3">
             <h3>{identified ? 'Top matches' : 'Possible matches, none confirmed'}</h3>
             {topCards.map((c, i) => (
-              <button key={c.id} className="top3-row" onClick={() => setPicked(c)}>
+              <button key={c.id} className="top3-row" onClick={() => { if (i === 0 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, i + 1); awardLocalXp('verified_scan'); setPicked(c) }}>
                 <span>#{i + 1} {c.card_number} {c.subject_name || c.name}</span>
                 <span className="muted">{c.similarity != null ? `${Math.round(c.similarity * 100)}%` : ''}</span>
               </button>
@@ -229,6 +249,9 @@ export default function ScanView({ onOpenCard, onSaved }) {
         )}
 
         {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
+        {(topCards.length > 0 || showPickTwo) && (
+          <button className="btn-ghost" onClick={() => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>None of these</button>
+        )}
         <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
       </div>
     )

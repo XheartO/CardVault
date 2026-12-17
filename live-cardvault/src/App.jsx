@@ -16,6 +16,10 @@ import { ProgressPanel, PublicProgress, UnlockToast, syncProgress } from './Prog
 import ExploreView from './ExploreView'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
 import MessagesView from './MessagesView'
+import ProfileHub from './features/profile/ProfileHub'
+import CollectionHub from './features/collection/CollectionHub.jsx'
+import EngageHub from './features/engage/EngageHub.jsx'
+import { awardLocalXp } from './features/profile/leveling'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
 // number). Prices are always fetched live — never hardcoded.
@@ -410,7 +414,7 @@ export default function App() {
           featured={detail.featured}
           collectionItem={detail.collectionItem}
           onBack={() => setDetail(null)}
-          onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }}
+          onSaved={() => { awardLocalXp('collection_add'); refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }}
           onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
         />
       </div>
@@ -595,12 +599,15 @@ export default function App() {
         )}
 
         {!viewUser && tab === 'explore' && (
+          <>
           <ExploreView
             onDetail={(card) => setDetail({ card })}
             onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
             onOpenProfile={openProfile}
             initialCategory={exploreCategory}
           />
+          <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
+          </>
         )}
 
         {!viewUser && tab === 'collection' && collFolder === 'sets' && (
@@ -791,6 +798,7 @@ export default function App() {
             )}
               </>
             )}
+            <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />
           </div>
         )}
 
@@ -825,6 +833,7 @@ export default function App() {
             </div>
 
             <ProgressPanel uid={uid} refreshKey={collection?.length ?? 0} />
+            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} />
 
             <section className="panel">
             <h2>Username</h2>

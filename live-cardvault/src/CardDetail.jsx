@@ -6,6 +6,8 @@ import {
 } from './supabase'
 import Icon from './Icon'
 import ItemForm, { EMPTY_ITEM } from './ItemForm'
+import { ShareCardButton, GradingEstimator } from './features/engage/EngageHub.jsx'
+import { recordScanFeedback } from './features/scanfeedback/feedback'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -56,7 +58,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged, scanSessionId }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -136,6 +138,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         setSavedMsg('Changes saved.')
       } else {
         await saveToCollection({ cardId: card.id, ...form })
+        if (scanSessionId) recordScanFeedback({ sessionId: scanSessionId, action: 'saved_to_collection', cardId: card.id, slabbed: form.gradeCompany ? true : undefined })
         setSavedMsg('Saved to your collection.')
       }
       setSaveOpen(false)
@@ -211,6 +214,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
             {pills.map((p) => <span key={p} className="pill">{p}</span>)}
           </div>
         )}
+
+        <ShareCardButton card={card} price={latest} imageUrl={img} />
+        <GradingEstimator card={card} price={latest} />
 
         {/* Details */}
         <h2 className="details-h">Details</h2>
