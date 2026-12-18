@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   homeValueSummary, categoryChip, gridCells, dedupeBulkResults, bulkSummary,
   gradeMultiplier, gradedValueEstimate, wishlistDropAlertInputs,
-  heatTier, ringGeometry, heatMapGroups, tradeFairness,
+  heatTier, ringGeometry, heatMapGroups, tradeFairness, sanitizeSearchTerm, mergeSearchResults,
 } from '../src/features/dec18/dec18.js'
 
 const coll = [
@@ -128,4 +128,14 @@ test('trade fairness meter: shares, verdicts, unpriced honesty', () => {
   const unknown = tradeFairness([{ price: null }], [{ price: 10 }])
   assert.match(unknown.verdict, /unknown/)
   assert.equal(unknown.give.unpriced, 1)
+})
+
+test('home search: sanitize + merge ranks exact number/prefix, dedupes', () => {
+  assert.equal(sanitizeSearchTerm('  Jordan, (57)% '), 'Jordan 57')
+  const rows = mergeSearchResults([
+    [{ id: 1, card_number: '138', subject_name: 'Kobe Bryant' }, { id: 2, card_number: '57', subject_name: 'Michael Jordan' }],
+    [{ id: 2, card_number: '57', subject_name: 'Michael Jordan' }, { id: 3, card_number: '57', subject_name: 'Other' }],
+  ], '57')
+  assert.deepEqual(rows.map((r) => r.id), [2, 3, 1])
+  assert.deepEqual(mergeSearchResults([[{ id: 4, subject_name: 'Charizard' }]], 'char').map((r) => r.id), [4])
 })

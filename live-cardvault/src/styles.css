@@ -526,3 +526,10 @@ input:focus, select:focus { outline-color: #22d3ee; }
 @media (prefers-reduced-motion:reduce){
   .bottom-nav .scan-fab,.bottom-nav .scan-fab::after{animation:none}
 }
+
+/* Prominent Home catalog search (Dec 18): iridescent ring, icon, clear. */
+.home-search-top{position:relative;align-items:center;margin:12px 0 4px}
+.home-search-top .search-input.round{padding:14px 40px 14px 44px;font-size:16px;background:rgba(255,255,255,.05);border:1px solid transparent;background-image:linear-gradient(#0b0b10,#0b0b10),linear-gradient(120deg,#a855f7,#ec4899,#2dd4bf,#facc15);background-origin:border-box;background-clip:padding-box,border-box;color:#fff;outline:none}
+.home-search-top .search-input.round:focus{box-shadow:0 0 18px rgba(217,70,239,.45),0 0 28px rgba(45,212,191,.25)}
+.home-search-ic{position:absolute;left:15px;display:flex;color:#e9d5ff;pointer-events:none}
+.home-search-clear{position:absolute;right:8px;width:30px;height:30px;border:none;border-radius:50%;background:rgba(255,255,255,.1);color:#fff;font-size:18px;line-height:1;cursor:pointer}

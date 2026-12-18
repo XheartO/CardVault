@@ -3,7 +3,7 @@ import Icon from './Icon'
 import {
   ensureAuth, currentUserId, getSets, countCardsInSet, countAllCards, getCardsForSet,
   getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
-  getScanHistory, getCardById, getSetById, identifyCard, findCard, fmtPrice, fmtDate,
+  getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
@@ -390,16 +390,23 @@ export default function App() {
     setConfirmBulk(false); setRemoving(false)
   }
 
-  async function doSearch(q) {
+  const searchTimer = useRef(null)
+  const searchSeq = useRef(0)
+  function doSearch(q) {
     setSearch(q)
-    if (q.trim().length < 2) { setSearchResults(null); return }
+    const seq = ++searchSeq.current
+    clearTimeout(searchTimer.current)
+    if (q.trim().length < 2) { setSearchResults(null); setSearching(false); return }
     setSearching(true)
-    try {
-      const rows = await identifyCard({ player: q.trim() })
-      rows.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
-      setSearchResults(rows.slice(0, 12))
-    } catch { setSearchResults([]) }
-    setSearching(false)
+    // Debounced catalog search by name, set, or card number; stale
+    // responses are dropped so fast typing never shows old results.
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const rows = await searchCards(q.trim())
+        if (searchSeq.current === seq) setSearchResults(rows)
+      } catch { if (searchSeq.current === seq) setSearchResults([]) }
+      if (searchSeq.current === seq) setSearching(false)
+    }, 250)
   }
 
   async function openSetDetail(set) {
@@ -488,20 +495,25 @@ export default function App() {
                 <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
               </div>
             </div>
-            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
+            <div className="search-row home-search home-search-top">
+              <span className="home-search-ic"><Icon name="search" size={20} /></span>
+              <input className="search-input round" type="search" placeholder="Search cards, players, sets, numbers…" aria-label="Search the catalog" value={search} onChange={(e) => doSearch(e.target.value)} />
+              {search && <button className="home-search-clear" aria-label="Clear search" onClick={() => doSearch('')}>×</button>}
+            </div>
             {searching && <p className="muted">Searching…</p>}
             {searchResults && (
               <div className="results">
-                {searchResults.length === 0 && <p className="muted">No matches for “{search}”.</p>}
-                {searchResults.map((r) => (
-                  <button key={r.card_id} className="result-row" onClick={async () => { const c = await getCardById(r.card_id); if (c) setDetail({ card: c }) }}>
-                    <CardThumb cardId={r.card_id} className="result-thumb" />
-                    <span>#{r.card_number} {r.subject_name}</span>
-                    <span className="muted">{Math.round((r.confidence ?? 0) * 100)}%</span>
+                {searchResults.length === 0 && !searching && <p className="muted">No matches for “{search}”.</p>}
+                {searchResults.map((c) => (
+                  <button key={c.id} className="result-row" onClick={() => setDetail({ card: c })}>
+                    <CardThumb cardId={c.id} className="result-thumb" />
+                    <span><b>#{c.card_number} {c.subject_name || c.name}</b><br /><span className="muted">{c.set_name || ''}</span></span>
+                    <span className="cta-chev">›</span>
                   </button>
                 ))}
               </div>
             )}
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
             {/* Promo carousel — real CardVault content only, no discount claims */}
@@ -563,9 +575,6 @@ export default function App() {
                 <option value="All Items">All Items</option>
                 {(homeCats || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
               </select>
-            </div>
-            <div className="search-row home-search">
-              <input className="search-input round" placeholder="Search players and cards" aria-label="Search" value={search} onChange={(e) => doSearch(e.target.value)} />
             </div>
             {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
             <button className="cta-banner" onClick={() => setTab('scan')}>
@@ -636,17 +645,7 @@ export default function App() {
             onOpenProfile={openProfile}
             initialCategory={exploreCategory}
           />
-          <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
           </>
-        )}
-
-        {!viewUser && tab === 'portfolio' && (
-          <div className="portfolio">
-            <h1>Portfolio</h1>
-            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
-            <CollectionHub collection={collection} collPrices={collPrices} sets={sets} setCounts={setCounts} onDetail={(card) => setDetail({ card })} onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }} onScan={() => setTab('scan')} />
-            <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
-          </div>
         )}
         {!viewUser && tab === 'collection' && collFolder === 'sets' && (
           <div className="sets">
@@ -843,7 +842,11 @@ export default function App() {
             )}
               </>
             )}
+            {/* Merged Collection + Portfolio: value header + grid above,
+                portfolio sections (value graph, heat map, alerts) and
+                engage sections (daily pack, wishlist, trade) below. */}
             <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />
+            <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
           </div>
         )}
 
@@ -994,9 +997,9 @@ export default function App() {
 
       {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
         <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
-        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
+        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
         <button className={'scan-fab' + (!viewUser && tab === 'scan' ? ' active' : '')} onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={30} /><span>Scan</span></button>
-        <button className={!viewUser && tab === 'portfolio' ? 'active' : ''} onClick={() => goTab('portfolio')}><Icon name="chart" size={24} /><span>Portfolio</span></button>
+        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
         <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
       </nav>}
     </div>

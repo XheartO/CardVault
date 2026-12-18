@@ -276,3 +276,28 @@ export function tradeFairness(giveItems, getItems) {
   else verdict = diff > 0 ? 'Heavily in your favor' : 'Heavily in their favor — add a sweetener'
   return { give, get, diff, diffPct, giveShare, getShare: 100 - giveShare, verdict }
 }
+
+// ---- Home catalog search ----
+/** Strip PostgREST or()/ilike syntax characters from a search term. */
+export function sanitizeSearchTerm(q) {
+  return String(q || '').replace(/[%_,()*\\"]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+/** Merge name/number/set search groups: dedupe by id, exact card-number
+ * and name-prefix matches first, then the rest in group order. */
+export function mergeSearchResults(groups, term, limit = 24) {
+  const t = sanitizeSearchTerm(term).toLowerCase()
+  const seen = new Set(); const rows = []
+  for (const g of groups || []) for (const r of g || []) {
+    if (!r?.id || seen.has(r.id)) continue
+    seen.add(r.id); rows.push(r)
+  }
+  const rank = (r) => {
+    if (t && String(r.card_number || '').toLowerCase() === t) return 0
+    const name = String(r.subject_name || r.name || '').toLowerCase()
+    if (t && name.startsWith(t)) return 1
+    if (t && name.includes(t)) return 2
+    return 3
+  }
+  return rows.map((r, i) => [rank(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map((x) => x[2])
+}
