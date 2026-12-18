@@ -38,6 +38,9 @@ export function ocrNumber(rawText) {
   const t = cleanOcr(rawText)
   const m = t.match(/#\s*0*(\d{1,4})\b(?!\s*\/)|\bNo\.?\s*0*(\d{1,4})\b(?!\s*\/)/i)
   if (m) return m[1] || m[2]
+  // Pokémon promo stamp: "MEP EN 042" / OCR-glued "MEPEN 042" (Dec 18 Piplup).
+  const p = t.match(/\b[A-Z]{2,4}\s*EN\s*0*(\d{1,4})\b/i)
+  if (p) return String(Number(p[1]))
   const f = t.match(/\b0*(\d{1,4})\s*\/\s*0*(\d{1,4})\b/)
   if (f) {
     const n = Number(f[1]); const total = Number(f[2])
