@@ -20,7 +20,7 @@ import ProfileHub from './features/profile/ProfileHub'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import { awardLocalXp } from './features/profile/leveling'
-import { HomeValueHeader } from './features/dec18/Dec18.jsx'
+import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
 // number). Prices are always fetched live — never hardcoded.
@@ -724,7 +724,6 @@ export default function App() {
             {collFolder !== 'sets' && (
               <>
                 <HomeValueHeader collection={collection} prices={collPrices} />
-                <SetHeatMap collection={collection} sets={sets} setCounts={setCounts} onOpenSet={async (set) => { await openSetDetail(set); setCollFolder('sets') }} />
                 <div className="chip-row" role="tablist" aria-label="Collection filters">
                   {[['All', 'All types'], ['Rookies', 'Rookies only'], ['Graded', 'Graded only'], ['Ungraded', 'Ungraded only']].map(([label, val]) => (
                     <button key={val} className={'chip' + (collType === val ? ' on' : '')} onClick={() => setCollType(val)}>{label}</button>
