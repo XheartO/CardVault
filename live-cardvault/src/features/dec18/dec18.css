@@ -3,7 +3,7 @@
 /* 1. Center scan button glow (nav structure already centered it) */
 .bottom-nav .scan-btn {
   width: 64px; height: 64px; min-height: 64px; margin-top: -26px;
-  background: radial-gradient(circle at 35% 30%, #c4b5fd, var(--accent, #8b5cf6) 62%, #6d28d9) !important;
+  background: conic-gradient(from 210deg, #7c3aed, #d946ef, #22d3ee, #34d399, #a78bfa, #7c3aed) !important;
   box-shadow: 0 0 0 4px rgba(139, 92, 246, .22), 0 6px 22px rgba(139, 92, 246, .55);
   transition: box-shadow .25s ease, transform .15s ease;
 }
@@ -16,7 +16,7 @@
 /* 2. Home value header */
 .d18-value {
   display: block; width: 100%; text-align: left; cursor: pointer;
-  background: linear-gradient(135deg, #1c1430, var(--surface, #16161f) 65%);
+  background: linear-gradient(125deg, rgba(124,58,237,.28), rgba(217,70,239,.14) 40%, rgba(34,211,238,.16) 75%, rgba(52,211,153,.10)), var(--surface, #101016);
   border: 1px solid rgba(139, 92, 246, .45); border-radius: 16px;
   padding: 14px 16px; margin: 12px 0 4px; color: var(--text, #f2f2f7);
 }
@@ -37,7 +37,7 @@
 }
 .d18-chip b { font-weight: 700; }
 .d18-chip span { color: var(--accent2, #a78bfa); font-weight: 700; font-size: 13px; }
-.d18-chip.on { border-color: var(--accent, #8b5cf6); background: rgba(139, 92, 246, .16); }
+.d18-chip.on { border-color: transparent; background: linear-gradient(115deg, rgba(124,58,237,.5), rgba(217,70,239,.35), rgba(34,211,238,.4)); }
 
 /* 4. Bulk scan */
 .d18-bulk { margin: 14px 0; background: var(--surface, #16161f); border: 1px solid var(--border, #2a2a38); border-radius: 16px; padding: 16px; }
@@ -71,8 +71,8 @@
 .d18-ring-track { fill: none; stroke: var(--surface2, #1f1f2b); stroke-width: 7; }
 .d18-ring-arc { fill: none; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .4s ease; }
 .d18-ring-complete .d18-ring-arc { stroke: var(--green, #22c55e); }
-.d18-ring-hot .d18-ring-arc { stroke: #c084fc; }
-.d18-ring-warm .d18-ring-arc { stroke: var(--accent, #8b5cf6); }
+.d18-ring-hot .d18-ring-arc { stroke: #e879f9; }
+.d18-ring-warm .d18-ring-arc { stroke: #22d3ee; }
 .d18-ring-cool .d18-ring-arc { stroke: #5b4a8a; }
 .d18-ring-cold .d18-ring-arc, .d18-ring-unknown .d18-ring-arc { stroke: var(--border, #2a2a38); }
 .d18-ring-wrap { position: relative; width: 64px; height: 64px; }

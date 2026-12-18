@@ -396,3 +396,73 @@ input, select { font-size: 16px; }
 .cat-acc-body { padding: 0 10px 10px; }
 .cat-selects { display: flex; gap: 8px; margin-bottom: 8px; }
 .cat-selects select { flex: 1 1 0; min-width: 0; margin: 0; }
+
+/* ---- Black iridescent theme (Dec 18, Travis) ----
+   Black base, holographic purple/teal/pink sheen like the leaf logo.
+   Replaces flat purple accents; text stays near-white for contrast. */
+:root {
+  --bg: #050507;
+  --surface: #101016;
+  --surface2: #17171f;
+  --border: #26262f;
+  --accent: #8b5cf6;
+  --accent2: #c4b5fd;
+  --iridescent: linear-gradient(115deg, #7c3aed 0%, #d946ef 28%, #22d3ee 55%, #34d399 78%, #a78bfa 100%);
+  --iridescent-soft: linear-gradient(115deg, rgba(124,58,237,.55), rgba(217,70,239,.4), rgba(34,211,238,.45), rgba(52,211,153,.35));
+}
+html, body {
+  background:
+    radial-gradient(1100px 500px at 85% -10%, rgba(217,70,239,.10), transparent 60%),
+    radial-gradient(900px 520px at -10% 0%, rgba(34,211,238,.09), transparent 55%),
+    radial-gradient(800px 600px at 50% 115%, rgba(124,58,237,.12), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.app { background: transparent; }
+h1, .detail-name, .grade-num {
+  background: var(--iridescent);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+}
+.btn-primary {
+  background: var(--iridescent); background-size: 160% 160%;
+  box-shadow: 0 4px 18px rgba(139,92,246,.35), 0 2px 10px rgba(34,211,238,.18);
+}
+.btn-primary:active { filter: brightness(1.12); }
+.bottom-nav {
+  background: rgba(5,5,7,.96);
+  border-top: 1px solid transparent;
+  border-image: var(--iridescent) 1;
+  box-shadow: 0 -6px 24px rgba(124,58,237,.18);
+}
+.bottom-nav button.active { color: #e9d5ff; text-shadow: 0 0 12px rgba(217,70,239,.55); }
+.bottom-nav .scan-btn {
+  background: conic-gradient(from 210deg, #7c3aed, #d946ef, #22d3ee, #34d399, #a78bfa, #7c3aed) !important;
+  box-shadow: 0 0 0 4px rgba(139,92,246,.22), 0 6px 24px rgba(217,70,239,.45), 0 2px 14px rgba(34,211,238,.35);
+}
+.bottom-nav .scan-btn.active {
+  box-shadow: 0 0 0 5px rgba(196,181,253,.45), 0 6px 30px rgba(217,70,239,.7), 0 2px 18px rgba(34,211,238,.5);
+}
+.slide-scan { background: linear-gradient(125deg, #160b2e, #4c1d95 42%, #831843 72%, #164e63); }
+.slide-catalog { background: linear-gradient(125deg, #0b1026, #312e81 45%, #155e75 80%, #064e3b); }
+.slide-featured { background: linear-gradient(125deg, #0a0a12, #3b0764 55%, #701a3d 85%); }
+.cta-banner { background: var(--iridescent-soft), var(--surface); border: 1px solid rgba(196,181,253,.35); }
+.dot.on { background: var(--iridescent); }
+.spot-tile, .cat-tile, .coll-tile, .set-row, .folder-row, .result-row, .panel, .stats > div {
+  background: linear-gradient(160deg, rgba(255,255,255,.025), transparent 45%), var(--surface);
+}
+.spot-tile:hover, .cat-tile:hover, .coll-tile:hover { border-color: rgba(196,181,253,.55); box-shadow: 0 4px 18px rgba(124,58,237,.22); }
+.spot-price, .coll-price, .featured-price { color: #67e8f9; }
+.coll-price { border-color: rgba(103,232,249,.45); }
+.pill { border-color: rgba(196,181,253,.5); color: #e9d5ff; background: linear-gradient(115deg, rgba(124,58,237,.22), rgba(34,211,238,.14)); }
+.card-guide {
+  border: 3px solid transparent;
+  border-image: var(--iridescent) 1;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,.45), 0 0 22px rgba(217,70,239,.35);
+}
+.capture-btn { background: var(--iridescent); box-shadow: 0 4px 20px rgba(217,70,239,.5); }
+.spinner { border-top-color: #d946ef; border-right-color: #22d3ee; }
+input:focus, select:focus { outline-color: #22d3ee; }
+.chip.on { background: var(--iridescent); border-color: transparent; }
+.avatar-ph, .badge { background: var(--iridescent); }
+.detail-photo { background: radial-gradient(ellipse at 50% 45%, rgba(124,58,237,.20), transparent 62%), radial-gradient(ellipse at 80% 20%, rgba(34,211,238,.10), transparent 55%), var(--bg); }
