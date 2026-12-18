@@ -95,9 +95,24 @@ export async function api(path, opts = {}) {
 
 // ---- Catalog ----
 
-export async function getSets() {
-  const { data } = await api('/sets?select=*&order=season_start_year.asc.nullsfirst&order=name.asc')
-  return data || []
+let setsCache = null
+export function getSets() {
+  // One shared request: Home, Explore, category browse and featured lookup
+  // all need the set list, and each used to fetch it separately on load.
+  if (!setsCache) {
+    setsCache = api('/sets?select=*&order=season_start_year.asc.nullsfirst&order=name.asc')
+      .then(({ data }) => data || [])
+      .catch((e) => { setsCache = null; throw e })
+  }
+  return setsCache
+}
+
+/** Total catalog size in one count query (never count per set on load:
+ * hundreds of exact-count requests flood the browser and starve the
+ * queries that actually populate Home). */
+export async function countAllCards() {
+  const { count } = await api('/cards?select=id&limit=1', { prefer: 'count=exact' })
+  return count ?? 0
 }
 
 /** Catalog categories (sports + trading card games), straight from the table. */

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon'
 import {
-  ensureAuth, currentUserId, getSets, countCardsInSet, getCardsForSet,
+  ensureAuth, currentUserId, getSets, countCardsInSet, countAllCards, getCardsForSet,
   getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
   getScanHistory, getCardById, getSetById, identifyCard, findCard, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
@@ -116,6 +116,7 @@ export default function App() {
   const [detail, setDetail] = useState(null) // { card, featured?, collectionItem? }
   const [sets, setSets] = useState(null)
   const [setCounts, setSetCounts] = useState({})
+  const [catalogTotal, setCatalogTotal] = useState(null)
   const [ownedBySet, setOwnedBySet] = useState({})
   const [collection, setCollection] = useState(null)
   const [collPrices, setCollPrices] = useState({})
@@ -264,16 +265,28 @@ export default function App() {
     }).catch((e) => setPublicErr(`Could not load this profile: ${e.message}`))
   }, [viewUser, uid])
 
-  // Load sets + counts once signed in
+  // Load sets + catalog total once signed in. Per-set counts are NOT
+  // fetched here: with hundreds of sets that flood starved every other
+  // Home query and the page never populated. Owned-set counts load
+  // lazily below; other set counts load where a set list is opened.
   useEffect(() => {
     if (!uid) return
-    getSets().then(async (rows) => {
-      setSets(rows)
-      const counts = {}
-      await Promise.all(rows.map(async (s) => { counts[s.id] = await countCardsInSet(s.id) }))
-      setSetCounts(counts)
-    }).catch(() => {})
+    getSets().then(setSets).catch(() => {})
+    countAllCards().then(setCatalogTotal).catch(() => {})
   }, [uid])
+
+  // Counts only for sets the user owns (heat map / completion rings).
+  useEffect(() => {
+    const missing = Object.keys(ownedBySet).filter((id) => setCounts[id] === undefined)
+    if (!missing.length) return
+    let live = true
+    Promise.all(missing.map(async (id) => [id, await countCardsInSet(id).catch(() => null)]))
+      .then((pairs) => {
+        if (!live) return
+        setSetCounts((m) => ({ ...m, ...Object.fromEntries(pairs.filter(([, n]) => n !== null)) }))
+      })
+    return () => { live = false }
+  }, [ownedBySet]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Featured row: live lookup + live prices + live set titles
   useEffect(() => {
@@ -518,7 +531,7 @@ export default function App() {
               {slide === 2 && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
-                  <span className="slide-sub">{Object.values(setCounts).reduce((a, b) => a + b, 0).toLocaleString()} cards and growing — browse every set in the catalog.</span>
+                  <span className="slide-sub">{catalogTotal === null ? '…' : catalogTotal.toLocaleString()} cards and growing — browse every set in the catalog.</span>
                   <span className="slide-cta">Browse sets</span>
                 </button>
               )}
