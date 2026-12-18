@@ -466,3 +466,25 @@ input:focus, select:focus { outline-color: #22d3ee; }
 .chip.on { background: var(--iridescent); border-color: transparent; }
 .avatar-ph, .badge { background: var(--iridescent); }
 .detail-photo { background: radial-gradient(ellipse at 50% 45%, rgba(124,58,237,.20), transparent 62%), radial-gradient(ellipse at 80% 20%, rgba(34,211,238,.10), transparent 55%), var(--bg); }
+
+/* Mockup layout (Dec 18): brand head, trending, chips, scan */
+.brand-head{display:flex;align-items:center;gap:12px;padding:6px 0 14px}
+.brand-leaf{width:52px;height:52px;filter:drop-shadow(0 0 14px rgba(168,85,247,.55))}
+.brand-word{display:flex;flex-wrap:wrap;align-items:baseline;flex:1;line-height:1}
+.brand-irides{font-size:30px;font-weight:800;color:#fff}
+.brand-mint{font-size:30px;font-weight:800;background:var(--iridescent);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand-tag{flex-basis:100%;font-size:10px;letter-spacing:.32em;color:var(--muted);margin-top:4px}
+.trend-list{display:flex;flex-direction:column;gap:8px}
+.trend-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:8px 12px;color:var(--text);cursor:pointer}
+.trend-row:hover{border-color:rgba(168,85,247,.6)}
+.trend-thumb{width:38px;height:53px;object-fit:cover;border-radius:5px}
+.trend-main{flex:1;display:flex;flex-direction:column;min-width:0}
+.trend-price{color:#22d3ee;font-weight:700}
+.chip-row{display:flex;gap:8px;overflow-x:auto;padding:10px 0;scrollbar-width:none}
+.chip{white-space:nowrap;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:7px 14px;cursor:pointer}
+.chip.on{background:var(--iridescent);color:#fff;border-color:transparent;font-weight:700}
+.scan-head h1{margin:4px 0 0;font-size:26px}
+.scan-head p{margin:2px 0 12px}
+.detected-pill{display:inline-block;background:rgba(34,211,238,.14);border:1px solid rgba(34,211,238,.55);color:#67e8f9;border-radius:999px;padding:6px 14px;font-weight:700}
+.add-collection-btn{width:100%;padding:15px;font-size:17px;border-radius:14px;margin-top:10px}
+.viewfinder{border-radius:22px;border:2px solid transparent;background:linear-gradient(#000,#000) padding-box,var(--iridescent) border-box}

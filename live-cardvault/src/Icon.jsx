@@ -14,6 +14,7 @@ const PATHS = {
   back: <path d="M15 5l-7 7 7 7" />,
   share: <><path d="M12 15V4M8 8l4-4 4 4" /><path d="M6 12H5v8h14v-8h-1" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
+  chart: <path d="M4 20V10M10 20V4M16 20v-8M22 20H2" />,
   photo: <><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M4 17l5-5 4 4 3-3 4 4" /><circle cx="15.5" cy="9.5" r="1" /></>,
 }
 

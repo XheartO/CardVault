@@ -222,6 +222,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
         {identified && !showPickTwo && (
           <div className="top-match">
+            <p className="detected-pill">Card detected ✓</p>
             <button className="pick-card" onClick={() => {
               if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id)
               else { const r = topCards.indexOf(answer); if (r >= 0) logFeedback('picked_candidate', answer.id, r + 1); else logFeedback('corrected_search', answer.id) }
@@ -230,7 +231,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
-            <p className="muted">Tap the card to see details and save it to your collection.</p>
+            <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
+            <p className="muted">Opens details to confirm grade and save — nothing is added until you confirm.</p>
           </div>
         )}
 
@@ -282,6 +284,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
   return (
     <div className="scanner">
+      <div className="scan-head"><div><h1>Scan Card</h1><p className="muted">Align card in frame</p></div></div>
       <div className="viewfinder">
         {camError ? (
           <div className="cam-error">

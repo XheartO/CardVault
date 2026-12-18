@@ -465,23 +465,14 @@ export default function App() {
         )}
         {!viewUser && tab === 'home' && (
           <div className="home">
-            {/* Top bar: filter dropdown left, icons right (CollX home layout) */}
-            <div className="topbar">
-              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
-                <option value="All Items">All Items</option>
-                {(homeCats || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-              </select>
+            {/* Mockup brand header: leaf + IridesMint wordmark */}
+            <div className="brand-head">
+              <svg className="brand-leaf" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="leafg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#22d3ee"/><stop offset=".5" stopColor="#a855f7"/><stop offset="1" stopColor="#ec4899"/></linearGradient></defs><path d="M82 18C45 20 20 45 18 82c37-2 62-27 64-64Z" fill="url(#leafg)"/><path d="M24 76C40 52 58 36 78 24" stroke="#050507" strokeWidth="4" fill="none" strokeLinecap="round"/></svg>
+              <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
-                <button onClick={() => setTab('collection')} aria-label="Saved cards" title="Saved cards"><Icon name="cards" /></button>
-                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
+                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
               </div>
-            </div>
-            <div className="search-row home-search">
-              <input
-                className="search-input round" placeholder="Search players and cards" aria-label="Search"
-                value={search} onChange={(e) => doSearch(e.target.value)}
-              />
             </div>
             <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
             {searching && <p className="muted">Searching…</p>}
@@ -498,6 +489,7 @@ export default function App() {
               </div>
             )}
 
+            <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
             {/* Promo carousel — real CardVault content only, no discount claims */}
             <div className="carousel">
               {slide === 0 && (
@@ -537,6 +529,30 @@ export default function App() {
               </div>
             </div>
 
+            <h2>Browse Categories</h2>
+            <CategoryChips cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
+            <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
+            {featuredLoaded && featured.length > 0 ? (
+              <div className="trend-list">
+                {featured.slice(0, 5).map((c) => (
+                  <button key={c.id} className="trend-row" onClick={() => setDetail({ card: c, featured: true })}>
+                    <CardThumb cardId={c.id} className="trend-thumb" />
+                    <span className="trend-main"><b>#{c.card_number} {c.subject_name || c.name}</b><span className="muted">{featuredSets[c.id] || c.set_name || 'Spotlight card'}</span></span>
+                    <span className="trend-price">{featuredPrices[c.id]?.sale_price ? fmtPrice(featuredPrices[c.id].sale_price) : '—'}</span>
+                    <span className="cta-chev">›</span>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="muted">{featuredLoaded ? 'No trending scans yet — scan a card to start the list.' : 'Loading trending scans…'}</p>}
+            <div className="topbar">
+              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
+                <option value="All Items">All Items</option>
+                {(homeCats || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="search-row home-search">
+              <input className="search-input round" placeholder="Search players and cards" aria-label="Search" value={search} onChange={(e) => doSearch(e.target.value)} />
+            </div>
             {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
             <button className="cta-banner" onClick={() => setTab('scan')}>
               <span className="cta-ic"><Icon name="scan" size={30} /></span>
@@ -587,8 +603,6 @@ export default function App() {
                 })()}
             {homeFilter === 'All Items' && (
               <>
-                <h2>Browse categories</h2>
-                <CategoryTiles onPick={(c) => { setHomeFilter(c.slug); window.scrollTo?.({ top: 0 }) }} />
                 <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
                 <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
                 {(homeCats || []).slice(0, 6).map((c) => (
@@ -612,6 +626,14 @@ export default function App() {
           </>
         )}
 
+        {!viewUser && tab === 'portfolio' && (
+          <div className="portfolio">
+            <h1>Portfolio</h1>
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
+            <CollectionHub collection={collection} collPrices={collPrices} sets={sets} setCounts={setCounts} onDetail={(card) => setDetail({ card })} onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }} onScan={() => setTab('scan')} />
+            <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
+          </div>
+        )}
         {!viewUser && tab === 'collection' && collFolder === 'sets' && (
           <div className="sets">
             <button className="btn-ghost" onClick={() => setCollFolder(null)}>‹ My Collection</button>
@@ -688,6 +710,14 @@ export default function App() {
             )}
             {collFolder !== 'sets' && (
               <>
+                <HomeValueHeader collection={collection} prices={collPrices} />
+                <SetHeatMap collection={collection} sets={sets} setCounts={setCounts} onOpenSet={async (set) => { await openSetDetail(set); setCollFolder('sets') }} />
+                <div className="chip-row" role="tablist" aria-label="Collection filters">
+                  {[['All', 'All types'], ['Rookies', 'Rookies only'], ['Graded', 'Graded only'], ['Ungraded', 'Ungraded only']].map(([label, val]) => (
+                    <button key={val} className={'chip' + (collType === val ? ' on' : '')} onClick={() => setCollType(val)}>{label}</button>
+                  ))}
+                  <button className={'chip' + (collSort === 'Value: high to low' ? ' on' : '')} onClick={() => setCollSort(collSort === 'Value: high to low' ? 'Newest' : 'Value: high to low')}>Sort: Value</button>
+                </div>
                 <button className="folder-row" onClick={() => setCollFolder('sets')}>
                   <span><b>Browse sets</b><br /><span className="muted">{sets ? `${sets.length} set${sets.length === 1 ? '' : 's'} in the catalog` : 'Browse every set'}</span></span>
                   <span>›</span>
@@ -951,9 +981,9 @@ export default function App() {
 
       {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
         <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
-        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
-        <button className={`scan-btn${!viewUser && tab === 'scan' ? ' active' : ''}`} onClick={() => goTab('scan')} aria-label="Scan" aria-current={!viewUser && tab === 'scan' ? 'page' : undefined}><Icon name="scan" size={28} /><span>Scan</span></button>
         <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
+        <button className={'scan-fab' + (!viewUser && tab === 'scan' ? ' active' : '')} onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={30} /><span>Scan</span></button>
+        <button className={!viewUser && tab === 'portfolio' ? 'active' : ''} onClick={() => goTab('portfolio')}><Icon name="chart" size={24} /><span>Portfolio</span></button>
         <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
       </nav>}
     </div>
