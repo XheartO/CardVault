@@ -286,6 +286,18 @@ export async function getLatestPrices(cardIds) {
   return out
 }
 
+/** Daily price_history points (migration 0015, public read) for many cards,
+ * newest first. Empty when history has not accumulated yet — callers must
+ * treat that as "no change basis", never as $0 movement. */
+export async function getPriceHistoryForCards(cardIds, limit = 2000) {
+  const ids = [...new Set((cardIds || []).filter((id) => id != null))]
+  if (!ids.length) return []
+  const { data } = await api(
+    `/price_history?select=card_id,price,captured_on,condition_kind&card_id=in.(${ids.join(',')})&condition_kind=eq.raw&order=captured_on.desc&limit=${limit}`,
+  )
+  return data || []
+}
+
 // ---- Collection ----
 
 export async function getCollection() {

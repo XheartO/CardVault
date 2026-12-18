@@ -8,6 +8,7 @@ import Icon from './Icon'
 import ItemForm, { EMPTY_ITEM } from './ItemForm'
 import { ShareCardButton, GradingEstimator } from './features/engage/EngageHub.jsx'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
+import { GradedValueSlider } from './features/dec18/Dec18.jsx'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -217,6 +218,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
 
         <ShareCardButton card={card} price={latest} imageUrl={img} />
         <GradingEstimator card={card} price={latest} />
+        <GradedValueSlider card={card} price={latest} />
 
         {/* Details */}
         <h2 className="details-h">Details</h2>

@@ -20,6 +20,7 @@ import ProfileHub from './features/profile/ProfileHub'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import { awardLocalXp } from './features/profile/leveling'
+import { HomeValueHeader } from './features/dec18/Dec18.jsx'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
 // number). Prices are always fetched live — never hardcoded.
@@ -335,7 +336,7 @@ export default function App() {
     // A photo that can't be re-signed is dropped so the reference image shows.
     setScanPhotos(Object.fromEntries(Object.entries(photos).filter(([, u]) => fresh[u]).map(([id, u]) => [id, fresh[u]])))
   }
-  useEffect(() => { if (uid && (tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (uid && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (uid && tab === 'profile') {
@@ -482,6 +483,7 @@ export default function App() {
                 value={search} onChange={(e) => doSearch(e.target.value)}
               />
             </div>
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
             {searching && <p className="muted">Searching…</p>}
             {searchResults && (
               <div className="results">
@@ -950,7 +952,7 @@ export default function App() {
       {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
         <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
         <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
-        <button className="scan-btn" onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={28} /><span>Scan</span></button>
+        <button className={`scan-btn${!viewUser && tab === 'scan' ? ' active' : ''}`} onClick={() => goTab('scan')} aria-label="Scan" aria-current={!viewUser && tab === 'scan' ? 'page' : undefined}><Icon name="scan" size={28} /><span>Scan</span></button>
         <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
         <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
       </nav>}

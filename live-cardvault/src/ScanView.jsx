@@ -10,6 +10,7 @@ import { isIdentified, ocrNumber } from './scanRules'
 import { pickOcrCard, decideAnswer } from './ocrTieBreak'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
 import { awardLocalXp } from './features/profile/leveling'
+import BulkScan from './features/dec18/BulkScan.jsx'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -298,6 +299,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
       {status && <p className="scan-status">{status}</p>}
+      <BulkScan setId={setId} onSaved={onSaved} />
     </div>
   )
 }

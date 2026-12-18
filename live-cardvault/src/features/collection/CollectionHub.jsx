@@ -17,6 +17,8 @@ import {
   getPriceAlerts, addPriceAlert, removePriceAlert, evaluatePriceAlerts,
 } from './intelligence.js'
 import './collection.css'
+import { SetHeatMap } from '../dec18/Dec18.jsx'
+import { wishlistDropAlertInputs } from '../dec18/dec18.js'
 
 const GRID_CAP = 300 // render cap for huge sets; counts stay exact
 const MOVERS_CARDS = 12 // sales lookups are one request per card — keep it bounded
@@ -214,6 +216,25 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
     }
   }
 
+  const [watchMsg, setWatchMsg] = useState('')
+  async function watchWishlistDrops() {
+    setWatchMsg('')
+    try {
+      const ids = wishlist.map((w) => w.cardId)
+      const fetched = ids.length ? await getLatestPrices(ids).catch(() => ({})) : {}
+      const allPrices = { ...fetched, ...mergedPrices }
+      setAlertPrices((prev) => ({ ...prev, ...fetched }))
+      const { inputs, skippedNoPrice } = wishlistDropAlertInputs(wishlist, alerts, allPrices, 10)
+      for (const input of inputs) addPriceAlert(input)
+      setAlerts(getPriceAlerts())
+      setWatchMsg(inputs.length
+        ? `Watching ${inputs.length} wishlist card${inputs.length === 1 ? '' : 's'} for a 10% drop (in-app only, checked when you open IridesMint).${skippedNoPrice.length ? ` ${skippedNoPrice.length} skipped — no sale price yet.` : ''}`
+        : skippedNoPrice.length
+          ? 'No wishlist card has a recorded sale price yet, so there is no honest baseline to watch from.'
+          : 'Every wishlist card is already being watched.')
+    } catch (e) { setWatchMsg(`Could not set up wishlist alerts: ${e.message}`) }
+  }
+
   const chart = chartPoints(snapshots, { width: 320, height: 120, padding: 10 })
   const firstSnap = snapshots[0]
   const lastSnap = snapshots.at(-1)
@@ -319,6 +340,7 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
         <div className="ch-head"><h2>Set completion</h2></div>
         {setsErr && <p className="err small">{setsErr}</p>}
         {groups.length === 0 && <p className="muted small">No saved cards yet — sets you collect will show their completion here.</p>}
+        <SetHeatMap groups={groups} onPick={(g) => toggleSet(g)} />
         {groups.map((group) => {
           const open = openSetId === group.setId
           const rows = group.setId != null ? setCards[group.setId] : null
@@ -402,7 +424,11 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
                 <button type="button" className="ch-btn" onClick={() => setWishlist(removeFromWishlist(w.cardId))}>Remove</button>
               </p>
             ))}
-            <p className="muted small">Saved on this device only.</p>
+            <button type="button" className="ch-btn ch-btn-primary" onClick={watchWishlistDrops}>
+              Watch wishlist for 10% price drops
+            </button>
+            {watchMsg && <p className="muted small" role="status">{watchMsg}</p>}
+            <p className="muted small">Saved on this device only. Drop alerts are in-app only — no push notifications yet; they are checked when you open IridesMint.</p>
           </div>
         )}
       </section>

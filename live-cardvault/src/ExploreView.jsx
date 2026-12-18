@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
 import CategoryBrowser from './CategoryBrowser'
+import { CategoryChips } from './features/dec18/Dec18.jsx'
 import {
   getSets, countCardsInSet,
   getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
@@ -263,6 +264,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   return (
     <div className="explore">
       <h1>Explore</h1>
+      <CategoryChips cats={cats} active={view?.kind === 'category' ? view.cat.slug : null} onPick={(cat) => setView({ kind: 'category', cat })} />
 
       <div className="search-row home-search">
         <input

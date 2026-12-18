@@ -17,6 +17,7 @@ import {
   cardDisplayName, shareFileName,
 } from './engage.js'
 import './engage.css'
+import { TradeFairnessMeter, TradeFairnessBuilder } from '../dec18/Dec18.jsx'
 
 const priceNum = (p) => {
   const n = Number(typeof p === 'object' && p !== null ? p.sale_price : p)
@@ -393,8 +394,12 @@ export function TradeMatching({ collection, wishlist, onDetail }) {
             <b>{cardDisplayName(s.get.card)}</b>
             <span>{s.getValue ? fmtPrice(s.getValue) : 'No recent sale'}</span>
           </button>
+          {s.giveValue != null && s.getValue != null && (
+            <TradeFairnessMeter giveItems={[{ price: s.giveValue }]} getItems={[{ price: s.getValue }]} />
+          )}
         </div>
       ))}
+      <TradeFairnessBuilder duplicates={duplicates} wants={wants} nameOf={cardDisplayName} />
       {duplicates.length > 0 && wants.length > 0 && suggestions.length === 0 && (
         <p className="eng-muted">No value-balanced swaps right now — your duplicates and wishlist are too far apart in price. A multi-card bundle could bridge it once live trading opens.</p>
       )}
