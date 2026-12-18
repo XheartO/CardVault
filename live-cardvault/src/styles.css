@@ -469,7 +469,7 @@ input:focus, select:focus { outline-color: #22d3ee; }
 
 /* Mockup layout (Dec 18): brand head, trending, chips, scan */
 .brand-head{display:flex;align-items:center;gap:12px;padding:6px 0 14px}
-.brand-leaf{width:52px;height:52px;filter:drop-shadow(0 0 14px rgba(168,85,247,.55))}
+.brand-leaf{width:41px;height:54px;flex:none;object-fit:contain;filter:drop-shadow(0 0 12px rgba(168,85,247,.55)) drop-shadow(0 0 6px rgba(34,211,238,.35))}
 .brand-word{display:flex;flex-wrap:wrap;align-items:baseline;flex:1;line-height:1}
 .brand-irides{font-size:30px;font-weight:800;color:#fff}
 .brand-mint{font-size:30px;font-weight:800;background:var(--iridescent);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -488,3 +488,41 @@ input:focus, select:focus { outline-color: #22d3ee; }
 .detected-pill{display:inline-block;background:rgba(34,211,238,.14);border:1px solid rgba(34,211,238,.55);color:#67e8f9;border-radius:999px;padding:6px 14px;font-weight:700}
 .add-collection-btn{width:100%;padding:15px;font-size:17px;border-radius:14px;margin-top:10px}
 .viewfinder{border-radius:22px;border:2px solid transparent;background:linear-gradient(#000,#000) padding-box,var(--iridescent) border-box}
+
+/* Glowing center scan button (Dec 18): the nav button is .scan-fab — earlier
+   glow rules targeted .scan-btn, so it never glowed. Raised iridescent
+   circle with a pulsing halo, matching the black-iridescent mockup. */
+.bottom-nav{overflow:visible}
+.bottom-nav .scan-fab{
+  position:relative;flex:0 0 68px;width:68px;height:68px;min-height:68px;
+  margin:-30px 6px 0;border-radius:50%;color:#fff;z-index:1;
+  background:conic-gradient(from 210deg,#7c3aed,#d946ef,#22d3ee,#34d399,#facc15,#a78bfa,#7c3aed);
+  border:3px solid #050507;
+  box-shadow:0 0 0 4px rgba(139,92,246,.28),0 8px 28px rgba(217,70,239,.55),0 2px 18px rgba(34,211,238,.45);
+  animation:scan-glow 2.4s ease-in-out infinite alternate;
+  transition:transform .15s ease;
+}
+.bottom-nav .scan-fab span{font-size:10px;font-weight:800;letter-spacing:.06em;text-shadow:0 1px 6px rgba(0,0,0,.65)}
+.bottom-nav .scan-fab svg{filter:drop-shadow(0 1px 5px rgba(0,0,0,.6))}
+.bottom-nav .scan-fab::after{
+  content:'';position:absolute;inset:-9px;border-radius:50%;pointer-events:none;
+  border:2px solid rgba(217,70,239,.55);
+  animation:scan-halo 2.4s ease-out infinite;
+}
+.bottom-nav .scan-fab:active{transform:scale(.94)}
+.bottom-nav .scan-fab.active{
+  color:#fff;
+  box-shadow:0 0 0 5px rgba(196,181,253,.5),0 8px 36px rgba(217,70,239,.8),0 2px 24px rgba(34,211,238,.6);
+}
+@keyframes scan-glow{
+  from{box-shadow:0 0 0 4px rgba(139,92,246,.25),0 8px 24px rgba(217,70,239,.45),0 2px 14px rgba(34,211,238,.35)}
+  to{box-shadow:0 0 0 6px rgba(139,92,246,.38),0 8px 36px rgba(217,70,239,.75),0 2px 24px rgba(34,211,238,.6)}
+}
+@keyframes scan-halo{
+  0%{transform:scale(.86);opacity:.85}
+  70%{transform:scale(1.14);opacity:0}
+  100%{transform:scale(1.14);opacity:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .bottom-nav .scan-fab,.bottom-nav .scan-fab::after{animation:none}
+}

@@ -21,6 +21,7 @@ import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import { awardLocalXp } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
+import { brandLeaf } from './brandLeaf'
 
 // Featured icons: looked up live (set by manufacturer+season, then card
 // number). Prices are always fetched live — never hardcoded.
@@ -480,7 +481,7 @@ export default function App() {
           <div className="home">
             {/* Mockup brand header: leaf + IridesMint wordmark */}
             <div className="brand-head">
-              <svg className="brand-leaf" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="leafg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor="#22d3ee"/><stop offset=".5" stopColor="#a855f7"/><stop offset="1" stopColor="#ec4899"/></linearGradient></defs><path d="M82 18C45 20 20 45 18 82c37-2 62-27 64-64Z" fill="url(#leafg)"/><path d="M24 76C40 52 58 36 78 24" stroke="#050507" strokeWidth="4" fill="none" strokeLinecap="round"/></svg>
+              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
               <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>

@@ -1,14 +1,14 @@
 /* Dec 18 features — d18-* prefixed, rides app theme vars. */
 
 /* 1. Center scan button glow (nav structure already centered it) */
-.bottom-nav .scan-btn {
-  width: 64px; height: 64px; min-height: 64px; margin-top: -26px;
+.bottom-nav .scan-fab {
+  width: 68px; height: 68px; min-height: 68px; margin-top: -30px;
   background: conic-gradient(from 210deg, #7c3aed, #d946ef, #22d3ee, #34d399, #a78bfa, #7c3aed) !important;
   box-shadow: 0 0 0 4px rgba(139, 92, 246, .22), 0 6px 22px rgba(139, 92, 246, .55);
   transition: box-shadow .25s ease, transform .15s ease;
 }
-.bottom-nav .scan-btn:active { transform: scale(.94); }
-.bottom-nav .scan-btn.active {
+.bottom-nav .scan-fab:active { transform: scale(.94); }
+.bottom-nav .scan-fab.active {
   box-shadow: 0 0 0 5px rgba(167, 139, 250, .4), 0 6px 28px rgba(167, 139, 250, .85);
   color: #fff !important;
 }
