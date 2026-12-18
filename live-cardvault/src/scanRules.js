@@ -36,6 +36,12 @@ export function cleanOcr(rawText) {
  * without leading zeros. */
 export function ocrNumber(rawText) {
   const t = cleanOcr(rawText)
+  // Promo stamp split across OCR lines ("MEPEN" ... "042", HP misread "#70"):
+  // stamp anywhere + zero-padded 3-digit number anywhere outranks '#'.
+  if (/\b[A-Z]{2,4}\s*EN\b/i.test(t)) {
+    const z = t.match(/\b0(\d{2})\b/)
+    if (z) return String(Number(z[1]))
+  }
   const m = t.match(/#\s*0*(\d{1,4})\b(?!\s*\/)|\bNo\.?\s*0*(\d{1,4})\b(?!\s*\/)/i)
   if (m) return m[1] || m[2]
   // Pokémon promo stamp: "MEP EN 042" / OCR-glued "MEPEN 042" (Dec 18 Piplup).

@@ -7,6 +7,7 @@ import CardDetail from './CardDetail'
 import Icon from './Icon'
 import SetMatches, { SetPicker, useSets } from './SetSearch'
 import { isIdentified, ocrNumber } from './scanRules'
+import { didYouMeanCandidates, ocrReadHint, showDidYouMean } from './scanCandidates'
 import { pickOcrCard, decideAnswer } from './ocrTieBreak'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
 import { awardLocalXp } from './features/profile/leveling'
@@ -179,6 +180,19 @@ export default function ScanView({ onOpenCard, onSaved }) {
     })
     const identified = !!answer
     const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
+    // Not auto-accepted but the photo match has candidates: offer them as
+    // tappable "Did you mean?" cards instead of a "Not identified" dead-end.
+    const showCandidates = showDidYouMean({ identified, showPickTwo, topCards })
+    const candidates = showCandidates ? didYouMeanCandidates(topCards, sets) : []
+    const hint = ocrReadHint(ocr, topCards)
+    const hintLine = hint && (
+      <p className="ocr-hint">
+        OCR read{hint.name ? <> <strong>{hint.name}</strong></> : null}
+        {hint.name && hint.number ? ' · ' : hint.number ? ' ' : ''}
+        {hint.number ? <>#{hint.number}</> : null}
+      </p>
+    )
+    const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }
     if (picked) {
       return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} scanSessionId={session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
@@ -186,12 +200,38 @@ export default function ScanView({ onOpenCard, onSaved }) {
       <div className="scan-result">
         <h2>Scan result</h2>
         {session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
-        {!identified && !showPickTwo && (
+        {showCandidates ? (
+          <section className="did-you-mean" aria-label="Possible matches">
+            <h3>Did you mean?</h3>
+            <p className="muted">We couldn&apos;t auto-confirm this one — tap the card that matches yours.</p>
+            {hintLine}
+            {candidates.map(({ card: c, rank, name, number, setName, similarityPct }) => (
+              <button
+                key={c.id}
+                className="candidate-card"
+                onClick={() => { logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}
+                aria-label={`Pick ${name}${number ? ` number ${number}` : ''}${setName ? ` from ${setName}` : ''}${similarityPct != null ? `, ${similarityPct}% match` : ''}`}
+              >
+                <PickThumb cardId={c.id} />
+                <span className="candidate-main">
+                  <span className="candidate-name"><span className="candidate-rank">#{rank}</span> {name}</span>
+                  {(number || setName) && (
+                    <span className="candidate-meta">{[number ? `#${number}` : '', setName].filter(Boolean).join(' · ')}</span>
+                  )}
+                </span>
+                {similarityPct != null && <span className="candidate-sim">{similarityPct}% match</span>}
+              </button>
+            ))}
+            <button className="btn-ghost" onClick={rejectNone}>None of these</button>
+          </section>
+        ) : !identified && !showPickTwo && (
           <div className="not-identified" role="status">
             <h3>Not identified</h3>
+            {hintLine}
             <p>We couldn&apos;t tell for sure which card this is. {setId ? 'Pick it from the set below, or retake the photo.' : 'Choose its set below, or retake the photo flat, without glare.'}</p>
           </div>
         )}
+        {(identified || showPickTwo) && hintLine}
         <SetPicker sets={sets} value={setId} onChange={setSetId} />
         {setId && !identified && session.photo_url && !(cands.scope?.applied === true && cands.scope.set_id === setId) && (
           <button className="btn-primary" onClick={rescanInSet}>Search this set with my photo</button>
@@ -236,13 +276,19 @@ export default function ScanView({ onOpenCard, onSaved }) {
           </div>
         )}
 
-        {topCards.length > 0 && (!identified || topCards.length > 1) && (
+        {/* When not identified, the "Did you mean?" cards above replace this
+            list; it remains for the identified / pick-two flows. */}
+        {topCards.length > 0 && (identified || showPickTwo) && (!identified || topCards.length > 1) && (
           <div className="top3">
-            <h3>{identified ? 'Top matches' : 'Possible matches, none confirmed'}</h3>
-            {topCards.map((c, i) => (
-              <button key={c.id} className="top3-row" onClick={() => { if (i === 0 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, i + 1); awardLocalXp('verified_scan'); setPicked(c) }}>
-                <span>#{i + 1} {c.card_number} {c.subject_name || c.name}</span>
-                <span className="muted">{c.similarity != null ? `${Math.round(c.similarity * 100)}%` : ''}</span>
+            <h3>Top matches</h3>
+            {didYouMeanCandidates(topCards, sets).map(({ card: c, rank, name, number, setName, similarityPct }) => (
+              <button key={c.id} className="top3-row" onClick={() => { if (rank === 1 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}>
+                <PickThumb cardId={c.id} />
+                <span className="candidate-main">
+                  <span className="candidate-name">#{rank} {number ? `#${number} ` : ''}{name}</span>
+                  {setName && <span className="candidate-meta">{setName}</span>}
+                </span>
+                <span className="muted">{similarityPct != null ? `${similarityPct}%` : ''}</span>
               </button>
             ))}
             {identified && cands.margin != null && topCards.length >= 2 && (
@@ -252,8 +298,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
         )}
 
         {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
-        {(topCards.length > 0 || showPickTwo) && (
-          <button className="btn-ghost" onClick={() => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>None of these</button>
+        {!showCandidates && (topCards.length > 0 || showPickTwo) && (
+          <button className="btn-ghost" onClick={rejectNone}>None of these</button>
         )}
         <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
       </div>
