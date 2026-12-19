@@ -104,6 +104,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
             <div>
               <h1>{name}</h1>
               <p className="muted">@{profile.username}</p>
+              {(profile.is_og || profile.is_beta_tester) && <p className="og-row">{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
               <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
             </div>
           </div>
@@ -999,6 +1000,7 @@ export default function App() {
               <div>
                 <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
                 <p className="muted">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
+                {(myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row">{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
                 <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
               </div>
             </div>

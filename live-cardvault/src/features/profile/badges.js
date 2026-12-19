@@ -68,7 +68,8 @@ export const BADGE_DEFS = [
   { id: 'profile-complete', category: 'community', name: 'Identity Minted', icon: '🪪', rarity: 'common', metric: 'profileComplete', threshold: 1, description: 'Fill in your bio, favorite, and GOAT pick.' },
   { id: 'showcase-curator', category: 'community', name: 'Showcase Curator', icon: '🖼️', rarity: 'common', metric: 'showcaseCount', threshold: 3, description: 'Pin 3 cards to your showcase shelf.' },
   { id: 'helpful-reviewer', category: 'community', name: 'Helpful Reviewer', icon: '💬', rarity: 'rare', metric: 'helpfulReviews', threshold: 10, description: '10 reviews marked helpful by other collectors.' },
-  { id: 'beta-tester', category: 'community', name: 'Beta Tester', icon: '🧪', rarity: 'epic', metric: 'betaTester', threshold: 1, description: 'Helped test IridesMint before launch.' },
+  { id: 'founding-og', category: 'community', name: 'Founding OG', icon: '🍃', rarity: 'legendary', metric: 'foundingOg', threshold: 1, description: 'Started in season zero — here from the beginning.' },
+  { id: 'beta-tester', category: 'community', name: 'Beta Insignia', icon: '🧪', rarity: 'epic', metric: 'betaTester', threshold: 1, description: 'Closed-beta tester who helped test IridesMint before launch.' },
 
   // Seasonal / hidden — dated, limited-time, or secret.
   { id: 'launch-season', category: 'seasonal', name: 'Launch Season', icon: '🍃', rarity: 'rare', metric: 'launchSeason', threshold: 1, description: 'Collected during the IridesMint launch season.' },
@@ -140,7 +141,8 @@ export function deriveBadgeStats({ collection = [], progress = null, seller = nu
     profileComplete,
     showcaseCount: (customization?.showcaseIds || []).length,
     helpfulReviews: 0, // no reviews backend yet
-    betaTester: 0, // granted server-side when beta flags exist
+    foundingOg: profile?.is_og ? 1 : 0, // server-granted season-zero flag (0018)
+    betaTester: profile?.is_beta_tester ? 1 : 0, // server-granted closed-beta flag (0018)
     mintFestival: 0, // no seasonal events have run yet
     nightScans: 0, // hidden; needs scan timestamps from the server
   }

@@ -685,3 +685,8 @@ input:focus,select:focus,textarea:focus,.search-input:focus{
 .profile-setup h2{margin:0 0 4px}
 .profile-setup .settings-sub{border-top:1px solid rgba(196,181,253,.22)}
 .profile-setup-done{margin:10px 0 0;padding:10px 12px;border-radius:12px;border:1px solid transparent;background-image:linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-origin:border-box;background-clip:padding-box,border-box;overflow-wrap:anywhere}
+
+/* Founding OG + Beta insignia (Dec 19): permanent pinned accolades */
+.og-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
+.og-badge,.beta-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;letter-spacing:.04em;color:#fff;border-radius:999px;padding:5px 11px;border:1px solid transparent;background-image:linear-gradient(rgba(5,5,7,.55),rgba(5,5,7,.55)),var(--iridescent);background-origin:border-box;background-clip:padding-box,border-box;box-shadow:0 0 14px rgba(217,70,239,.35),0 0 18px rgba(34,211,238,.22)}
+.beta-badge{background-image:linear-gradient(rgba(5,5,7,.65),rgba(5,5,7,.65)),linear-gradient(115deg,#22d3ee,#34d399,#a78bfa)}

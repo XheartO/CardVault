@@ -35,3 +35,16 @@ test('Profile setup (claim + secure) comes before stats/XP, no duplicates', () =
   assert.strictEqual((app.match(/Claim username</g) || []).length, 1)
   assert.strictEqual((app.match(/Send secure link to my email</g) || []).length, 1)
 })
+
+test('Founding OG + Beta insignia are distinct permanent accolades', async () => {
+  const { deriveBadgeStats, evaluateBadges } = await import('../src/features/profile/badges.js')
+  const stats = deriveBadgeStats({ profile: { is_og: true, is_beta_tester: true } })
+  const badges = evaluateBadges(stats, [])
+  assert.ok(badges.find((b) => b.id === 'founding-og')?.unlocked)
+  assert.ok(badges.find((b) => b.id === 'beta-tester')?.unlocked)
+  const none = evaluateBadges(deriveBadgeStats({ profile: {} }), [])
+  assert.ok(!none.find((b) => b.id === 'founding-og')?.unlocked)
+  assert.ok(!none.find((b) => b.id === 'beta-tester')?.unlocked)
+  assert.match(app, /og-badge/)
+  assert.match(app, /beta-badge/)
+})

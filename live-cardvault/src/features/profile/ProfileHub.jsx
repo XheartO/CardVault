@@ -133,7 +133,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   )
   const badges = useMemo(() => evaluateBadges(stats, collector.badges), [stats, collector.badges])
   const summary = useMemo(() => badgeSummary(badges), [badges])
-  const pinnedBadges = badges.filter((b) => custom.pinnedBadgeIds.includes(b.id) && b.unlocked)
+  const pinnedBadges = badges.filter((b) => custom.pinnedBadgeIds.includes(b.id) && b.unlocked && b.id !== 'founding-og' && b.id !== 'beta-tester')
   const visibleBadges = badgeCat === 'all' ? badges : badges.filter((b) => b.category === badgeCat)
 
   const accent = accentById(custom.accent)
@@ -243,6 +243,9 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             {collector.flair || collector.rank?.flair || '🃏'} {collector.rank?.name || 'Collector'}
             <small>Collector Lv {collector.level}</small>
           </span>
+          {/* Founding OG + Beta insignia: permanent, always pinned, never hideable. */}
+          {profile?.is_og && <span className="ph-rank-badge og-badge" title="Founding OG — started in season zero">🍃 Founding OG<small>Season zero</small></span>}
+          {profile?.is_beta_tester && <span className="ph-rank-badge beta-badge" title="Closed-beta tester">🧪 Beta<small>Closed-beta tester</small></span>}
           {/* Seller trust badge: always shown, never hideable (profile brief). */}
           <span className="ph-rank-badge ph-seller" title="Seller trust badge — always visible once you sell">
             {seller.rank?.flair || '🌱'} {seller.rank?.name || 'Sprout Seller'}
