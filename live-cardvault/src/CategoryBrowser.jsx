@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getCategories, getSets, countCardsInCategory, countCardsInSet } from './supabase'
+import { getCategories, getSets, countCardsInSet } from './supabase'
+import { useLiveCatalog } from './Browse'
+import { LiveCount, LiveDot } from './LiveCount.jsx'
 import { groupCategories, manufacturersOf, seasonsOf, filterSets, categoriesForFilter } from './categories'
 
 // Explore › Browse by category. Every set sits under its own category
@@ -35,7 +37,7 @@ function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
     <div className={`cat-acc${open ? ' open' : ''}`}>
       <button className="cat-acc-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
         <span><b>{cat.name}</b><br />
-          <span className="muted">{cat.sets.length} set{cat.sets.length === 1 ? '' : 's'}{cardCount != null ? ` · ${cardCount.toLocaleString()} cards` : ''}</span></span>
+          <span className="muted">{cat.sets.length} set{cat.sets.length === 1 ? '' : 's'}{cardCount != null ? <> · <LiveCount value={cardCount} /> cards</> : ''}</span></span>
         <span className="cat-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -73,7 +75,8 @@ function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
 export default function CategoryBrowser({ focus, onOpenSet }) {
   const [categories, setCategories] = useState(null)
   const [sets, setSets] = useState(null)
-  const [counts, setCounts] = useState({})
+  const liveCatalog = useLiveCatalog()
+  const counts = Object.fromEntries((liveCatalog.cats || []).map((c) => [c.slug, c.count]))
   const [filter, setFilter] = useState('all')
   const [openSlugs, setOpenSlugs] = useState({})
 
@@ -82,7 +85,6 @@ export default function CategoryBrowser({ focus, onOpenSet }) {
     Promise.all([getCategories(), getSets()]).then(([c, s]) => {
       if (!live) return
       setCategories(c); setSets(s)
-      c.forEach((cat) => countCardsInCategory(cat.slug).then((n) => { if (live) setCounts((m) => ({ ...m, [cat.slug]: n })) }).catch(() => {}))
     }).catch(() => { if (live) { setCategories([]); setSets([]) } })
     return () => { live = false }
   }, [])

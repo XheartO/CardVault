@@ -10,6 +10,7 @@ import {
   heatTier, ringGeometry, heatMapGroups, tradeFairness,
 } from './dec18.js'
 import './dec18.css'
+import { LiveCount, LiveDot } from '../../LiveCount.jsx'
 
 // ---- 2. Home collection value header ----
 export function HomeValueHeader({ collection, prices, onOpenCollection }) {
@@ -71,10 +72,11 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
 }
 
 // ---- 3. Explore category chips with real live counts ----
-export function CategoryChips({ cats, active, onPick }) {
+export function CategoryChips({ cats, active, onPick, live }) {
   if (!cats?.length) return null
   return (
     <div className="d18-chips" role="list" aria-label="Categories by card count">
+      {live && <span className="d18-chip-live"><LiveDot live={live} /></span>}
       {cats.map((cat) => {
         const chip = categoryChip(cat)
         return (
@@ -83,7 +85,7 @@ export function CategoryChips({ cats, active, onPick }) {
             className={`d18-chip${active === chip.slug ? ' on' : ''}`}
             onClick={() => onPick(cat)}
           >
-            <b>{chip.name}</b><span>{chip.label}</span>
+            <b>{chip.name}</b><span><LiveCount value={chip.count} /></span>
           </button>
         )
       })}

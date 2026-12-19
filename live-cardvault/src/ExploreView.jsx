@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
+import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import CategoryBrowser from './CategoryBrowser'
 import { CategoryChips } from './features/dec18/Dec18.jsx'
 import {
@@ -237,6 +237,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
   const cats = useCategories()
+  const liveCatalog = useLiveCatalog()
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
   const startedRef = useRef(false)
 
@@ -264,7 +265,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   return (
     <div className="explore">
       <h1>Explore</h1>
-      <CategoryChips cats={cats} active={view?.kind === 'category' ? view.cat.slug : null} onPick={(cat) => setView({ kind: 'category', cat })} />
+      <CategoryChips live={liveCatalog.live} cats={cats} active={view?.kind === 'category' ? view.cat.slug : null} onPick={(cat) => setView({ kind: 'category', cat })} />
 
       <div className="search-row home-search">
         <input

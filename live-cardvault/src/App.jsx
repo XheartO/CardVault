@@ -14,7 +14,8 @@ import CardDetail from './CardDetail'
 import ScanView from './ScanView'
 import { PublicProgress, UnlockToast, syncProgress } from './Progress'
 import ExploreView from './ExploreView'
-import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
+import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
+import { LiveCount, LiveDot } from './LiveCount.jsx'
 import MessagesView from './MessagesView'
 import ProfileHub from './features/profile/ProfileHub'
 import CollectionHub from './features/collection/CollectionHub.jsx'
@@ -135,6 +136,8 @@ export default function App() {
   const [featuredSets, setFeaturedSets] = useState({})
   const [homeFilter, setHomeFilter] = useState('All Items') // 'All Items' or a category slug
   const homeCats = useCategories()
+  const liveCatalog = useLiveCatalog()
+  const catalogTotalLive = liveCatalog.total ?? catalogTotal
   const [exploreCategory, setExploreCategory] = useState(null)
   const [slide, setSlide] = useState(0)
   const [chatWith, setChatWith] = useState(null) // profile of the open chat
@@ -518,6 +521,11 @@ export default function App() {
               </div>
             )}
             <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
+            <div className="live-catalog" aria-label="Live catalog size">
+              <span className="live-catalog-label">Catalog <LiveDot live={liveCatalog.live} /></span>
+              <span className="live-catalog-total"><LiveCount value={catalogTotalLive} countFromZero /></span>
+              <span className="live-catalog-sub">cards across {homeCats?.length ?? '…'} categories — updating live as new sets land</span>
+            </div>
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
@@ -548,7 +556,7 @@ export default function App() {
               {slide === 2 && (
                 <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
                   <span className="slide-big">{sets ? sets.length : '…'} sets</span>
-                  <span className="slide-sub">{catalogTotal === null ? '…' : catalogTotal.toLocaleString()} cards and growing — browse every set in the catalog.</span>
+                  <span className="slide-sub"><LiveCount value={catalogTotalLive} /> cards and growing — browse every set in the catalog.</span>
                   <span className="slide-cta">Browse sets</span>
                 </button>
               )}
@@ -559,8 +567,8 @@ export default function App() {
               </div>
             </div>
 
-            <h2>Browse Categories</h2>
-            <CategoryChips cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
+            <div className="spot-head"><h2>Browse Categories</h2><LiveDot live={liveCatalog.live} /></div>
+            <CategoryChips live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
             <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
             {featuredLoaded && featured.length > 0 ? (
               <div className="trend-list">

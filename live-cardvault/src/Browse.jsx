@@ -1,29 +1,98 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  getCategories, countCardsInCategory, getCardsByCategory, getFrontImages,
+  getCategories, countCardsInCategory, countAllCards, getCardsByCategory, getFrontImages,
   getLatestPrices, fmtPrice,
 } from './supabase'
+import { LIVE_POLL_MS, LIVE_CONCURRENCY, mergeCategoryCounts } from './liveCounts'
+import { LiveCount } from './LiveCount.jsx'
 
 // Shared browsing pieces for Home and Explore. Everything shown is a live row:
 // category names and counts, cards and photos, recorded sales. Nothing is invented.
 
-let categoriesCache = null
+// ---- Shared live catalog counter store ----
+// One poller for the whole app (Home chips, Explore chips/tiles, category
+// browser, Home total) so surfaces never disagree and never double-query.
+// Every LIVE_POLL_MS it re-reads exact counts: total + one per category,
+// staggered LIVE_CONCURRENCY at a time (no query flood under ingest load).
+// Pauses while the tab is hidden, refreshes immediately on return, and a
+// failed count keeps its last known value instead of blanking.
+let liveState = { cats: null, total: null, live: false, updatedAt: null }
+const liveSubs = new Set()
+let pollTimer = null
+let polling = false
+let started = false
 
-/** Categories with live card counts, biggest first. */
-export function useCategories() {
-  const [cats, setCats] = useState(categoriesCache)
+function emitLive() { liveSubs.forEach((fn) => fn(liveState)) }
+
+async function staggeredCounts(slugs) {
+  const out = {}
+  let i = 0
+  async function worker() {
+    while (i < slugs.length) {
+      const slug = slugs[i++]
+      out[slug] = await countCardsInCategory(slug).catch(() => null)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(LIVE_CONCURRENCY, slugs.length) }, worker))
+  return out
+}
+
+async function refreshLiveCounts() {
+  if (polling || (typeof document !== 'undefined' && document.hidden)) return
+  polling = true
+  try {
+    if (!liveState.cats) {
+      const rows = await getCategories()
+      liveState = { ...liveState, cats: rows.map((c) => ({ ...c, count: null })) }
+      emitLive()
+    }
+    const slugs = liveState.cats.map((c) => c.slug)
+    const [fresh, total] = await Promise.all([
+      staggeredCounts(slugs),
+      countAllCards().catch(() => null),
+    ])
+    const anyOk = total != null || Object.values(fresh).some((n) => n != null)
+    liveState = {
+      cats: mergeCategoryCounts(liveState.cats, fresh).filter((c) => c.count == null || c.count > 0),
+      total: total ?? liveState.total,
+      live: anyOk,
+      updatedAt: anyOk ? Date.now() : liveState.updatedAt,
+    }
+    emitLive()
+  } catch {
+    liveState = { ...liveState, live: false }
+    emitLive()
+  } finally { polling = false }
+}
+
+function ensureLivePoller() {
+  if (started) return
+  started = true
+  refreshLiveCounts()
+  pollTimer = setInterval(refreshLiveCounts, LIVE_POLL_MS)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshLiveCounts()
+      else if (liveState.live) { liveState = { ...liveState, live: false }; emitLive() }
+    })
+  }
+}
+
+/** Whole live catalog state: { cats, total, live, updatedAt }. */
+export function useLiveCatalog() {
+  const [state, setState] = useState(liveState)
   useEffect(() => {
-    if (categoriesCache) return
-    let live = true
-    getCategories().then(async (rows) => {
-      const withCounts = await Promise.all(rows.map(async (c) => ({ ...c, count: await countCardsInCategory(c.slug).catch(() => 0) })))
-      withCounts.sort((a, b) => b.count - a.count)
-      categoriesCache = withCounts.filter((c) => c.count > 0)
-      if (live) setCats(categoriesCache)
-    }).catch(() => { if (live) setCats([]) })
-    return () => { live = false }
+    ensureLivePoller()
+    liveSubs.add(setState)
+    setState(liveState)
+    return () => { liveSubs.delete(setState) }
   }, [])
-  return cats
+  return state
+}
+
+/** Categories with live card counts, biggest first (null while loading). */
+export function useCategories() {
+  return useLiveCatalog().cats
 }
 
 /** Load a list of cards plus their photos and latest sales. Cards that have a
@@ -109,7 +178,7 @@ export function CategoryTiles({ onPick, active }) {
       {cats.map((c) => (
         <button key={c.slug} className={`cat-tile${active === c.slug ? ' on' : ''}`} onClick={() => onPick(c)}>
           <b>{c.name}</b>
-          <span className="muted">{c.count.toLocaleString()} cards</span>
+          <span className="muted"><LiveCount value={c.count} /> cards</span>
         </button>
       ))}
     </div>
