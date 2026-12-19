@@ -22,17 +22,10 @@ import EngageHub from './features/engage/EngageHub.jsx'
 import { awardLocalXp } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
+import { todaysSpotlight } from './spotlight'
 
-// Featured icons: looked up live (set by manufacturer+season, then card
-// number). Prices are always fetched live — never hardcoded.
-const FEATURED = [
-  { manufacturer: 'Fleer', seasonYear: 1986, number: '57', label: 'Michael Jordan rookie' },
-  { manufacturer: 'Topps Chrome', seasonYear: 1996, number: '138', label: 'Kobe Bryant rookie' },
-  { manufacturer: 'Panini Prizm', seasonYear: 2012, number: '130', label: 'LeBron James' },
-  { manufacturer: 'Topps', seasonYear: 1996, number: '138', label: 'Kobe Bryant rookie' },
-  { player: 'Charizard', label: 'Charizard' },
-]
-
+// Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
+// pick resolves live (set lookup or player identify), prices fetched live.
 // Tag pills from a card's own real data only — same rules as CardDetail.
 function spotPills(card) {
   const pills = []
@@ -293,13 +286,19 @@ export default function App() {
   // Featured row: live lookup + live prices + live set titles
   useEffect(() => {
     if (!uid) return
-    Promise.all(FEATURED.map(async (f) => {
+    Promise.all(todaysSpotlight().map(async (f) => {
       let row = null
       if (f.player) {
         const rows = await identifyCard({ player: f.player }).catch(() => [])
-        row = rows[0] || null
+        // First row that actually belongs to the entry's category.
+        for (const r of rows.slice(0, 5)) {
+          if (!r?.card_id) continue
+          const full = await getCardById(r.card_id).catch(() => null)
+          if (full && (!f.category || full.category === f.category)) { row = r; break }
+        }
+        if (!row) row = rows[0] || null
       } else {
-        row = await findCard(f.manufacturer, f.seasonYear, f.number).catch(() => null)
+        row = await findCard(f.manufacturer, f.seasonYear, f.number, f.setName).catch(() => null)
       }
       // Resolve to the full card row (category, rookie/auto flags, metadata)
       return row?.card_id ? await getCardById(row.card_id).catch(() => null) : null
@@ -489,7 +488,7 @@ export default function App() {
           <div className="home">
             {/* Mockup brand header: leaf + IridesMint wordmark */}
             <div className="brand-head">
-              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
+              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="40" height="59" />
               <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
@@ -517,7 +516,7 @@ export default function App() {
             <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
-            {/* Promo carousel — real CardVault content only, no discount claims */}
+            {/* Promo carousel — real IridesMint content only, no discount claims */}
             <div className="carousel">
               {slide === 0 && (
                 <button className="slide slide-scan" onClick={() => setTab('scan')}>

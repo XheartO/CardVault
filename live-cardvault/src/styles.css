@@ -469,7 +469,7 @@ input:focus, select:focus { outline-color: #22d3ee; }
 
 /* Mockup layout (Dec 18): brand head, trending, chips, scan */
 .brand-head{display:flex;align-items:center;gap:12px;padding:6px 0 14px}
-.brand-leaf{width:41px;height:54px;flex:none;object-fit:contain;filter:drop-shadow(0 0 12px rgba(168,85,247,.55)) drop-shadow(0 0 6px rgba(34,211,238,.35))}
+.brand-leaf{width:40px;height:59px;flex:none;object-fit:contain;filter:drop-shadow(0 0 12px rgba(168,85,247,.55)) drop-shadow(0 0 6px rgba(34,211,238,.35))}
 .brand-word{display:flex;flex-wrap:wrap;align-items:baseline;flex:1;line-height:1}
 .brand-irides{font-size:30px;font-weight:800;color:#fff}
 .brand-mint{font-size:30px;font-weight:800;background:var(--iridescent);-webkit-background-clip:text;background-clip:text;color:transparent}

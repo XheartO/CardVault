@@ -295,9 +295,10 @@ export async function searchCards(query, limit = 24) {
 }
 
 /** Find one card by set lookup (manufacturer + season year) and card number. */
-export async function findCard(manufacturer, seasonYear, cardNumber) {
+export async function findCard(manufacturer, seasonYear, cardNumber, setName) {
   const sets = await getSets()
-  const set = sets.find((x) => x.manufacturer === manufacturer && x.season_start_year === seasonYear)
+  const set = sets.find((x) => x.manufacturer === manufacturer && x.season_start_year === seasonYear
+    && (!setName || x.name === setName))
   if (!set) return null
   const rows = await identifyCard({ setId: set.id, cardNumber })
   return rows[0] || null
