@@ -50,3 +50,14 @@ test('UI labels no purchase / no real-world value and odds', async () => {
   assert.match(jsx, /Show pull odds/)
   assert.match(jsx, /guaranteed Holo or better/)
 })
+
+test('detailed art URL for every creature and pack rip UI present', async () => {
+  const jsx = await readFile(new URL('../src/features/engage/SeasonZeroPacks.jsx', import.meta.url), 'utf8')
+  assert.match(jsx, /season-zero\/\$\{code\}\.jpg/)
+  for (const c of SEASON_ZERO_SET) assert.ok(c.code && c.name, c.code)
+  assert.match(jsx, /Drag to tear/)
+  assert.match(jsx, /press & hold/)
+  assert.match(jsx, /Something is glowing/)
+  assert.match(jsx, /Pack summary — added to your binder/)
+  assert.match(jsx, /loading="lazy"/)
+})
