@@ -4,7 +4,7 @@
 // poll until the worker fills in candidates / OCR. All reads via PostgREST
 // with the anon key + the user's JWT. No data is ever invented here.
 
-import { parseAuthRedirect, stripAuthParams } from './authRedirect.js'
+import { parseAuthRedirect, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
 import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
 
 export const BASE = import.meta.env.VITE_SUPABASE_URL
@@ -747,13 +747,17 @@ export async function getAuthSettings() {
  * the user_id (and profile/collection) is preserved. */
 export async function secureWithEmail(email) {
   const s = await ensureAuth()
-  const res = await fetch(`${BASE}/auth/v1/user`, {
+  // redirect_to: the confirmation click must come back to THIS app
+  // (Preview during beta), not the project's default Site URL.
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(`${BASE}/auth/v1/user?redirect_to=${encodeURIComponent(redirectTo)}`, {
     method: 'PUT',
     headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: String(email).trim() }),
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.msg || data?.message || `Email link failed (${res.status})`)
+  sstore.set(LINK_PENDING_KEY, '1')
   return data
 }
 
@@ -778,7 +782,7 @@ function consumeAuthRedirect() {
   sstore.del(LINK_PENDING_KEY)
   if (r.error) {
     if (pending) sstore.set(LINK_ERROR_KEY, r.error)
-  } else if (r.session && pending) {
+  } else if (r.session && shouldAdoptAuthSession({ pending, storedAccessToken: loadSession()?.access_token })) {
     storeSession(sessionFromAuth({
       access_token: r.session.access_token,
       refresh_token: r.session.refresh_token,
@@ -821,6 +825,44 @@ export async function linkWithGoogle() {
   if (!data?.url) throw new Error('Google link failed: no sign-in address returned')
   sstore.set(LINK_PENDING_KEY, '1')
   return data.url
+}
+
+/** Returning sign-in by email magic link. create_user:false so a typo'd
+ * address never creates a second empty account; GoTrue answers
+ * otp_disabled when no account exists for that email, which we surface
+ * plainly. The link returns to this app with a session in the URL,
+ * adopted by consumeAuthRedirect (guest sessions are replaced). */
+export async function signInWithEmailLink(email) {
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(`${BASE}/auth/v1/otp`, {
+    method: 'POST',
+    headers: { apikey: ANON, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: String(email).trim(),
+      create_user: false,
+      options: { email_redirect_to: redirectTo },
+    }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (data?.error_code === 'otp_disabled' || /signups not allowed/i.test(data?.msg || '')) {
+      throw new Error('No IridesMint account uses that email yet. Use the email you secured your account with, or secure this guest account above instead.')
+    }
+    throw new Error(data?.msg || data?.message || `Sign-in link failed (${res.status})`)
+  }
+  sstore.set(LINK_PENDING_KEY, '1')
+  return data
+}
+
+/** Returning sign-in with Google (not linking): the standard authorize
+ * redirect. Returns the URL the app must navigate to. Throws
+ * 'google-not-enabled' when the provider is off. */
+export async function signInWithGoogle() {
+  const settings = await getAuthSettings()
+  if (!settings?.external?.google) throw new Error('google-not-enabled')
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  sstore.set(LINK_PENDING_KEY, '1')
+  return `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`
 }
 
 // ---- Messages (rules are enforced in the database, see

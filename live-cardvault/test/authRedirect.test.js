@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAuthRedirect, stripAuthParams, friendlyAuthError } from '../src/authRedirect.js'
+import { parseAuthRedirect, stripAuthParams, friendlyAuthError, shouldAdoptAuthSession } from '../src/authRedirect.js'
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const jwt = (sub) => `${b64({ alg: 'HS256' })}.${b64({ sub, is_anonymous: false })}.sig`
@@ -25,12 +25,12 @@ test('successful return: session read from the hash', () => {
 test('failed link: identity already linked elsewhere gets a plain message', () => {
   const r = parseAuthRedirect('#error=server_error&error_code=identity_already_exists&error_description=Identity+is+already+linked+to+another+user', '')
   assert.equal(r.session, null)
-  assert.match(r.error, /already linked to another CardVault account/)
+  assert.match(r.error, /already linked to another IridesMint account/)
 })
 
 test('error can arrive in the query string', () => {
   const r = parseAuthRedirect('', '?error=access_denied&error_description=User+denied')
-  assert.equal(r.error, 'Google sign-in was cancelled.')
+  assert.equal(r.error, 'Sign-in was cancelled.')
 })
 
 test('a token that is not a JWT is rejected, not adopted', () => {
@@ -50,6 +50,20 @@ test('stripAuthParams removes only auth keys', () => {
 })
 
 test('friendlyAuthError falls back to the raw description', () => {
-  assert.equal(friendlyAuthError('x', 'boom'), 'Google sign-in failed: boom')
+  assert.equal(friendlyAuthError('x', 'boom'), 'Sign-in failed: boom')
   assert.match(friendlyAuthError(undefined, undefined), /try again/)
+})
+
+test('returned session replaces a guest / empty device (email link in mail app)', () => {
+  const guest = `${b64({ alg: 'HS256' })}.${b64({ sub: UID, is_anonymous: true })}.sig`
+  assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: guest }), true)
+  assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: null }), true)
+  assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: undefined }), true)
+})
+
+test('returned session never silently replaces a secured account', () => {
+  const secured = jwt(UID) // is_anonymous: false
+  assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: secured }), false)
+  assert.equal(shouldAdoptAuthSession({ pending: true, storedAccessToken: secured }), true)
+  assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: 'not-a-jwt' }), false)
 })

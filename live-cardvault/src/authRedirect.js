@@ -19,10 +19,10 @@ function jwtSubject(token) {
 
 export function friendlyAuthError(code, description) {
   if (code === 'identity_already_exists' || /already (been )?linked|already exists/i.test(description || '')) {
-    return 'That Google account is already linked to another CardVault account, so it can’t be added to this one.'
+    return 'That Google account is already linked to another IridesMint account, so it can’t be added to this one.'
   }
-  if (code === 'access_denied' || /access_denied/i.test(description || '')) return 'Google sign-in was cancelled.'
-  return description ? `Google sign-in failed: ${description}` : 'Google sign-in failed. Please try again.'
+  if (code === 'access_denied' || /access_denied/i.test(description || '')) return 'Sign-in was cancelled.'
+  return description ? `Sign-in failed: ${description}` : 'Sign-in failed. Please try again.'
 }
 
 /** { present, error, session } for a returning OAuth redirect. present is false
@@ -37,7 +37,7 @@ export function parseAuthRedirect(hash = '', search = '') {
   if (error) return { present: true, error: friendlyAuthError(get('error_code') || get('error'), get('error_description')), session: null }
   const refresh = get('refresh_token')
   const userId = jwtSubject(accessToken)
-  if (!refresh || !userId) return { present: true, error: 'Google sign-in returned an unreadable session. Please try again.', session: null }
+  if (!refresh || !userId) return { present: true, error: 'Sign-in returned an unreadable session. Please try again.', session: null }
   const expiresIn = Number(get('expires_in')) || 3600
   return {
     present: true,
@@ -52,4 +52,32 @@ export function stripAuthParams(search = '') {
   for (const k of AUTH_KEYS) q.delete(k)
   const s = q.toString()
   return s ? `?${s}` : ''
+}
+
+/** Claims of a JWT payload, or null. Signature is the server's job; this
+ * only reads is_anonymous/sub to decide whether a returned session may
+ * replace the one already stored on this device. */
+export function jwtClaims(token) {
+  try {
+    const part = String(token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const json = decodeURIComponent(atob(part).split('').map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')).join(''))
+    const claims = JSON.parse(json)
+    return claims && typeof claims === 'object' ? claims : null
+  } catch { return null }
+}
+
+/** May a session arriving in the URL (Google return, email magic link,
+ * email-confirmation click) replace the stored session?
+ * - Yes when this tab started the flow (pending flag).
+ * - Yes when there is no stored session, or the stored one is an
+ *   anonymous guest: email links usually open in a mail app / new tab
+ *   where the pending flag does not exist, and replacing a guest with
+ *   the secured account is exactly what the user asked for.
+ * - No when a secured (non-anonymous) account is already signed in and
+ *   this tab did not start a flow: a crafted link must not silently
+ *   swap someone out of their real account. */
+export function shouldAdoptAuthSession({ pending, storedAccessToken } = {}) {
+  if (pending) return true
+  if (!storedAccessToken) return true
+  return jwtClaims(storedAccessToken)?.is_anonymous === true
 }

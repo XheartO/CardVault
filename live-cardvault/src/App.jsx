@@ -7,7 +7,7 @@ import {
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
-  secureWithEmail, linkWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
+  secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
   deleteCollectionItems, signScanPhotos, getUnreadCount,
 } from './supabase'
 import CardDetail from './CardDetail'
@@ -166,6 +166,8 @@ export default function App() {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [showAllScans, setShowAllScans] = useState(false)
   const [secureEmail, setSecureEmail] = useState('')
+  const [signInEmail, setSignInEmail] = useState('')
+  const [signInMsg, setSignInMsg] = useState('')
   const [secureMsg, setSecureMsg] = useState('')
   // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
   useEffect(() => {
@@ -189,12 +191,14 @@ export default function App() {
     return () => window.removeEventListener('click', remember, true)
   }, [])
 
-  useEffect(() => {
+  function startAuth() {
+    setAuthErr('')
     ensureAuth().then((s) => {
       setUid(s.user_id)
       syncProgress().catch(() => {}) // daily check-in; idempotent, server decides the day
-    }).catch((e) => setAuthErr(e.message))
-  }, [])
+    }).catch((e) => setAuthErr(e.message || 'Could not start a guest session.'))
+  }
+  useEffect(startAuth, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coming back to the app (e.g. the next morning) checks in for the new local day.
   useEffect(() => {
@@ -307,8 +311,24 @@ export default function App() {
       } else {
         row = await findCard(f.manufacturer, f.seasonYear, f.number, f.setName).catch(() => null)
       }
+      if (!row?.card_id) {
+        // identify_card returns nothing for some pool names (accented or
+        // variant subject names, e.g. Luka Doncic / Umbreon / Exodia on
+        // Dec 19 2026) — fall back to catalog search, category-matched.
+        const label = f.label || f.player || ''
+        // Full label first, then first word (accented surnames like
+        // Doncic/Doncic-with-caron never ilike-match the plain label).
+        for (const q of [label, label.split(/\s+/)[0]]) {
+          if (!q || q.length < 2) continue
+          const hits = await searchCards(q).catch(() => [])
+          const inCat = hits.filter((c) => !f.category || c.category === f.category)
+          const named = inCat.find((c) => (c.subject_name || c.name || '').toLowerCase().includes(q.split(/\s+/)[0].toLowerCase()))
+          if (named || inCat[0]) return named || inCat[0]
+        }
+        return null
+      }
       // Resolve to the full card row (category, rookie/auto flags, metadata)
-      return row?.card_id ? await getCardById(row.card_id).catch(() => null) : null
+      return await getCardById(row.card_id).catch(() => null)
     }))
       .then(async (cards) => {
         const found = cards.filter(Boolean)
@@ -480,6 +500,13 @@ export default function App() {
     <div className="app">
       <UnlockToast />
       <main className="main">
+        {authErr && !uid && (
+          <p className="secure-warning" role="alert">
+            Couldn’t sign you in as a guest, so your collection and the catalog can’t load yet. Check your connection and try again.
+            {' '}<button className="view-all" onClick={startAuth}>Retry</button>
+            <span className="muted small"> ({authErr})</span>
+          </p>
+        )}
         {viewUser && (
           <PublicProfileView
             username={viewUser}
@@ -719,7 +746,7 @@ export default function App() {
           </div>
         )}
 
-        {!viewUser && tab === 'collection' && (
+        {!viewUser && tab === 'collection' && collFolder !== 'sets' && (
           <div className="collection">
             {/* Header: title + add. Select mode sits under the filters. */}
             <div className="coll-head">
@@ -979,7 +1006,8 @@ export default function App() {
                     try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
                     catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
                   }}>Send secure link to my email</button>
-                  <button className="btn-ghost" onClick={async () => {
+                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
+                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
                     setSecureMsg('')
                     try {
                       const url = await linkWithGoogle()
@@ -989,10 +1017,32 @@ export default function App() {
                       if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
                       else setSecureMsg(`Google link failed: ${e.message}`)
                     }
-                  }}>Continue with Google</button>
+                  }}>Continue with Google</button>}
                   {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
                 </>
               )}
+              </div>
+                <div className="settings-sub">
+              <h3>Already have an account?</h3>
+              <p className="muted small">Secured your account on another device or browser? Sign back in here to get your profile and collection. Signing in replaces the guest account on this device — cards saved only as a guest here are not merged.</p>
+              <input className="search-input" type="email" placeholder="you@example.com" aria-label="Sign-in email" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} />
+              <button className="btn-primary" onClick={async () => {
+                setSignInMsg('')
+                if (!/^\S+@\S+\.\S+$/.test(signInEmail.trim())) { setSignInMsg('Enter a valid email address.'); return }
+                try { await signInWithEmailLink(signInEmail.trim()); setSignInMsg('Check your email — we sent a sign-in link. Click it to sign in on this device.') }
+                catch (e) { setSignInMsg(e.message) }
+              }}>Email me a sign-in link</button>
+              {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
+                setSignInMsg('')
+                try {
+                  const url = await signInWithGoogle()
+                  if (url) window.location.href = url
+                } catch (e) {
+                  if (e.message === 'google-not-enabled') setSignInMsg('Google sign-in isn’t available yet. Use email instead.')
+                  else setSignInMsg(`Google sign-in failed: ${e.message}`)
+                }
+              }}>Sign in with Google</button>}
+              {signInMsg && <p className={signInMsg.startsWith('Check your email') ? 'ok' : 'err'}>{signInMsg}</p>}
               </div>
             </details>
 
