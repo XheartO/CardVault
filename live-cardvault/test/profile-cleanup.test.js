@@ -37,5 +37,6 @@ test('profile copy says IridesMint, not CardVault', () => {
 test('seller preview cannot award fake marketplace XP or display a trust badge', () => {
   assert.doesNotMatch(hub, /Demo: list a card|Demo: complete a sale|Demo: ship fast|Demo: 5★ rating|Reset preview/)
   assert.doesNotMatch(hub, /Sprout Seller|Seller trust badge — always visible/)
-  assert.match(hub, /No seller XP can be earned or claimed in this build/)
+  assert.match(hub, /Unlocks when the marketplace launches/)
+  assert.doesNotMatch(hub, /demoAward|readLocalXpState|Reset preview/)
 })
