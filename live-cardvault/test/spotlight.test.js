@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SPOTLIGHT_POOL, todaysSpotlight } from '../src/spotlight.js'
+import { SPOTLIGHT_POOL, todaysSpotlight, phoenixDateKey } from '../src/spotlight.js'
 
 test('spotlight pool is large and cross-category', () => {
   assert.ok(SPOTLIGHT_POOL.length >= 30)
@@ -15,6 +15,15 @@ test('daily rotation is stable within a day and changes across days', () => {
   assert.deepEqual(a, b)
   assert.equal(a.length, 8)
   assert.notDeepEqual(a, c)
+})
+
+test('seed date is America/Phoenix, not UTC or viewer-local', () => {
+  // 2026-12-19T04:30Z is still Dec 18, 9:30pm in Phoenix.
+  assert.equal(phoenixDateKey(new Date('2026-12-19T04:30:00Z')), '2026-12-18')
+  assert.equal(phoenixDateKey(new Date('2026-12-19T08:00:00Z')), '2026-12-19')
+  const evening = todaysSpotlight(new Date('2026-12-19T04:30:00Z')).map((e) => e.label)
+  const sameDay = todaysSpotlight(new Date('2026-12-18T17:00:00Z')).map((e) => e.label)
+  assert.deepEqual(evening, sameDay)
 })
 
 test('rotation is category-diverse (max 3 per category)', () => {

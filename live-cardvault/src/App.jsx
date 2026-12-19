@@ -44,10 +44,14 @@ function CardThumb({ cardId, className }) {
   const [src, setSrc] = useState(null)
   useEffect(() => {
     let live = true
+    setSrc(null)
     getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
     return () => { live = false }
   }, [cardId])
-  return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+  // onError: a front-image row can point at a missing storage object
+  // (e.g. Lorcana fronts, Dec 18 2026) — show "No photo", never the
+  // browser's broken-image placeholder.
+  return src ? <img className={className} src={src} alt="" loading="lazy" onError={() => setSrc(null)} /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
 }
 
 /** Read-only public profile: header + stats + the owner's public
@@ -583,17 +587,17 @@ export default function App() {
               <span className="cta-chev">›</span>
             </button>
 
-            {/* Spotlight */}
+            {/* Today's Spotlight (daily rotation grid; carousel above keeps "Spotlight") */}
             <div className="spot-head">
-              <h2>Spotlight</h2>
+              <h2>Today's Spotlight</h2>
               <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>View all</button>
             </div>
             {homeFilter !== 'All Items'
               ? <CardGridPaged key={homeFilter} slug={homeFilter} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} />
               : !featuredLoaded
-              ? <p className="muted">Loading Spotlight…</p>
+              ? <p className="muted">Loading Today's Spotlight…</p>
               : featured.length === 0
-              ? <p className="muted">Spotlight cards unavailable right now.</p>
+              ? <p className="muted">Today's Spotlight cards unavailable right now.</p>
               : (() => {
                   const visible = featured.filter((c) => {
                     if (homeFilter === 'All Items') return true

@@ -1,5 +1,12 @@
 // Spotlight pool — curated icons across the catalog, verified present in the
 // live catalog Dec 18, 2026 (name search per entry; zero-result names dropped).
+// Evening audit Dec 18: every entry's resolved front image checked live.
+// Elsa (Lorcana) dropped — all Lorcana front-image rows point at missing
+// storage objects (404), so no Lorcana entry can show a photo until those
+// objects are uploaded; replaced with Exodia. Agumon pinned to the Gaia Red
+// starter set (player lookup landed on BT1-010, which has no front image).
+// Ragavan/Sheoldred/Luffy player strings made exact — the short forms
+// fuzzy-matched Rashmi and Ragavan / Sheoldred's Edict / Luffy-Tarou.
 // Entries resolve live at load (set lookup or player identify); prices are
 // always fetched live, never hardcoded. Only today's rotation is resolved,
 // so Home never fires lookups for the whole pool.
@@ -28,11 +35,11 @@ export const SPOTLIGHT_POOL = [
   // Magic
   { player: 'Black Lotus', label: 'Black Lotus', category: 'magic' },
   { player: 'Lightning Bolt', label: 'Lightning Bolt', category: 'magic' },
-  { player: 'Ragavan', label: 'Ragavan, Nimble Pilferer', category: 'magic' },
-  { player: 'Sheoldred', label: 'Sheoldred, the Apocalypse', category: 'magic' },
+  { player: 'Ragavan, Nimble Pilferer', label: 'Ragavan, Nimble Pilferer', category: 'magic' },
+  { player: 'Sheoldred, the Apocalypse', label: 'Sheoldred, the Apocalypse', category: 'magic' },
   { player: 'The One Ring', label: 'The One Ring', category: 'magic' },
   // One Piece
-  { player: 'Luffy', label: 'Monkey.D.Luffy', category: 'onepiece' },
+  { player: 'Monkey.D.Luffy', label: 'Monkey.D.Luffy', category: 'onepiece' },
   { player: 'Roronoa Zoro', label: 'Roronoa Zoro', category: 'onepiece' },
   { player: 'Nami', label: 'Nami', category: 'onepiece' },
   { player: 'Shanks', label: 'Shanks', category: 'onepiece' },
@@ -43,8 +50,8 @@ export const SPOTLIGHT_POOL = [
   // Other categories in catalog
   { player: 'Dark Magician', label: 'Dark Magician', category: 'yugioh' },
   { player: 'Blue-Eyes White Dragon', label: 'Blue-Eyes White Dragon', category: 'yugioh' },
-  { player: 'Agumon', label: 'Agumon', category: 'digimon' },
-  { player: 'Elsa', label: 'Elsa', category: 'lorcana' },
+  { manufacturer: 'Bandai', setName: 'Gaia Red', seasonYear: 2020, number: 'ST1-03', label: 'Agumon', category: 'digimon' },
+  { player: 'Exodia the Forbidden One', label: 'Exodia the Forbidden One', category: 'yugioh' },
   { player: 'Wayne Gretzky', label: 'Wayne Gretzky', category: 'hockey' },
   { player: 'Lionel Messi', label: 'Lionel Messi', category: 'soccer' },
   { player: 'Cristiano Ronaldo', label: 'Cristiano Ronaldo', category: 'soccer' },
@@ -66,10 +73,22 @@ function mulberry32(seed) {
   }
 }
 
+/** Calendar date (YYYY-MM-DD) in America/Phoenix for an instant, so
+ * "today" is Travis's day regardless of the viewer's device timezone
+ * (a UTC/browser-local seed flipped the lineup at 5pm MST). */
+export function phoenixDateKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Phoenix', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date)
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}`
+}
+
 /** Today's Spotlight: date-seeded shuffle (stable within the day, changes
- * day to day), category-diverse — at most 3 per category in the pick. */
+ * day to day), category-diverse — at most 3 per category in the pick.
+ * Seeded by the America/Phoenix calendar date. */
 export function todaysSpotlight(date = new Date(), count = 8, pool = SPOTLIGHT_POOL) {
-  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const key = phoenixDateKey(date)
   const rand = mulberry32(hashSeed(`iridesmint-spotlight-${key}`))
   const shuffled = [...pool]
   for (let i = shuffled.length - 1; i > 0; i--) {
