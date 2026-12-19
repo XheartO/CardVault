@@ -581,3 +581,101 @@ input:focus, select:focus { outline-color: #22d3ee; }
 @keyframes live-count-pulse{0%{color:#22d3ee;text-shadow:0 0 14px rgba(34,211,238,.95),0 0 22px rgba(217,70,239,.6);transform:scale(1.12)}100%{text-shadow:none;transform:scale(1)}}
 .d18-chip-live{display:inline-flex;align-items:center;padding:0 2px;flex:none}
 @media (prefers-reduced-motion:reduce){.live-dot,.live-pulse{animation:none}}
+
+/* ---- Radiating iridescent outlines (Dec 19, Travis) ----
+   Every category/subcategory/panel/row/chip outline subtly radiates
+   iridescent light: 1px gradient border (padding-box/border-box layering)
+   + soft outer glow. Gentle hue drift via background-position on the
+   border layer only; reduced-motion turns animation off. Surfaces stay
+   near-black so text contrast is unchanged. */
+:root{
+  --iridescent-line:linear-gradient(115deg,rgba(124,58,237,.75),rgba(217,70,239,.55) 28%,rgba(34,211,238,.6) 55%,rgba(52,211,153,.45) 78%,rgba(167,139,250,.7));
+  --iridescent-glow:0 0 0 1px rgba(139,92,246,.10),0 2px 14px rgba(124,58,237,.14),0 1px 8px rgba(34,211,238,.08);
+  --iridescent-glow-strong:0 0 0 1px rgba(196,181,253,.22),0 4px 22px rgba(217,70,239,.22),0 2px 14px rgba(34,211,238,.16);
+}
+.panel,.spot-tile,.cat-tile,.coll-tile,.set-row,.folder-row,.result-row,.trend-row,
+.featured-card,.grade-tile,.brand-tile,.row-tile,.browse-row,.pick-card,.top3-row,
+.match-banner,.db-match-card,.sales-list,.save-form,.not-identified,.add-menu,
+.coll-total,.stats>div,.cat-acc,.ch-panel,.ch-tile,.ch-set-row,.ch-mover,.ch-wishlist,
+.ph-card,.ph-banner,.ph-badge,.ph-shelf-item,.eng-card,.eng-pack-card,.eng-row,.eng-trade-side,
+.d18-value,.d18-bulk,.d18-graded,.d18-heat,.d18-trade-builder,.candidate-card,
+.profile-hero,.live-catalog,.cta-banner,.slide,.pub-head,.unlock-toast,.secure-warning{
+  border:1px solid transparent;
+  background-image:linear-gradient(160deg,rgba(255,255,255,.03),transparent 45%),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);
+  background-origin:border-box;
+  background-clip:padding-box,padding-box,border-box;
+  background-size:auto,auto,220% 220%;
+  box-shadow:var(--iridescent-glow);
+  animation:iridescent-drift 9s ease-in-out infinite alternate;
+}
+.chip,.d18-chip,.cat-chip,.ph-chip,.filter-pill,.pill,.btn-ghost,.cam-btn,.beta,
+.seg-toggle button,.view-all,.detected-pill,.ocr-hint,.spot-pill,.featured-pill,
+input,select,textarea,.search-input,.filter-select,.set-picker select,.cat-selects select{
+  border:1px solid transparent;
+  background-image:linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);
+  background-origin:border-box;
+  background-clip:padding-box,border-box;
+  background-size:auto,220% 220%;
+  box-shadow:0 1px 10px rgba(124,58,237,.12),0 1px 6px rgba(34,211,238,.07);
+  animation:iridescent-drift 9s ease-in-out infinite alternate;
+}
+.chip.on,.d18-chip.on,.cat-chip.on{background:var(--iridescent);color:#fff;box-shadow:var(--iridescent-glow-strong)}
+input:focus,select:focus,textarea:focus,.search-input:focus{
+  outline:none;box-shadow:0 0 16px rgba(217,70,239,.4),0 0 24px rgba(34,211,238,.22);
+}
+.spot-tile:hover,.cat-tile:hover,.coll-tile:hover,.trend-row:hover,.result-row:hover,
+.set-row:hover,.folder-row:hover,.featured-card:hover,.grade-tile:hover,.brand-tile:hover,
+.chip:hover,.btn-ghost:hover{box-shadow:var(--iridescent-glow-strong)}
+.bottom-nav,.detail-sticky,.composer{
+  border-top:1px solid transparent;
+  background-image:linear-gradient(rgba(5,5,7,.97),rgba(5,5,7,.97)),var(--iridescent-line);
+  background-origin:border-box;background-clip:padding-box,border-box;background-size:auto,220% 220%;
+  box-shadow:0 -6px 28px rgba(124,58,237,.2),0 -2px 14px rgba(34,211,238,.1);
+  animation:iridescent-drift 9s ease-in-out infinite alternate;
+}
+.chat-head{border-bottom:1px solid transparent;background-image:linear-gradient(var(--bg),var(--bg)),var(--iridescent-line);background-origin:border-box;background-clip:padding-box,border-box;background-size:auto,220% 220%}
+.bubble{border:1px solid transparent;background-image:linear-gradient(var(--surface2),var(--surface2)),var(--iridescent-line);background-origin:border-box;background-clip:padding-box,border-box;background-size:auto,220% 220%;box-shadow:var(--iridescent-glow)}
+.avatar{box-shadow:0 0 0 1px rgba(196,181,253,.35),0 0 12px rgba(217,70,239,.25)}
+.spot-img,.coll-img,.featured-img,.brand-img,.trend-thumb,.result-thumb,.candidate-card img{
+  box-shadow:0 0 0 1px rgba(196,181,253,.22),0 3px 14px rgba(124,58,237,.18);
+}
+@keyframes iridescent-drift{
+  from{background-position:0 0,0 0,0% 50%}
+  to{background-position:0 0,0 0,100% 50%}
+}
+@media (prefers-reduced-motion:reduce){
+  .panel,.spot-tile,.cat-tile,.coll-tile,.set-row,.folder-row,.result-row,.trend-row,
+  .featured-card,.grade-tile,.brand-tile,.chip,.d18-chip,.cat-chip,.filter-pill,.pill,
+  .btn-ghost,input,select,textarea,.bottom-nav,.detail-sticky,.composer,.bubble,
+  .marketplace-soon{animation:none}
+}
+
+/* Marketplace coming soon (Dec 19): honest teaser, no listings */
+.marketplace-soon{
+  margin:18px 0 6px;padding:16px;border-radius:18px;border:1px solid transparent;
+  background-image:linear-gradient(135deg,rgba(124,58,237,.18),rgba(34,211,238,.08) 55%,rgba(217,70,239,.14)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);
+  background-origin:border-box;background-clip:padding-box,padding-box,border-box;background-size:auto,auto,220% 220%;
+  box-shadow:var(--iridescent-glow-strong);
+  animation:iridescent-drift 9s ease-in-out infinite alternate;
+}
+.marketplace-soon-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.marketplace-soon-head h2{margin:0}
+.marketplace-soon-badge{flex:none;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#67e8f9;border:1px solid rgba(34,211,238,.55);background:rgba(34,211,238,.12);border-radius:999px;padding:5px 10px}
+.marketplace-soon p{margin:8px 0 12px;color:var(--muted);line-height:1.5;font-size:14px}
+.marketplace-notify{
+  border:1px solid transparent;border-radius:999px;padding:10px 16px;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:700;color:#fff;
+  background-image:linear-gradient(var(--surface2),var(--surface2)),var(--iridescent-line);
+  background-origin:border-box;background-clip:padding-box,border-box;
+  box-shadow:var(--iridescent-glow);
+}
+.marketplace-notify.on{background:var(--iridescent);box-shadow:var(--iridescent-glow-strong)}
+.marketplace-soon-note{display:block;margin-top:8px;font-size:11px;color:var(--muted)}
+/* Preserve hero gradients under the radiating outline */
+.slide-scan{background-image:linear-gradient(125deg,#160b2e,#4c1d95 42%,#831843 72%,#164e63),var(--iridescent-line);background-clip:padding-box,border-box}
+.slide-catalog{background-image:linear-gradient(125deg,#0b1026,#312e81 45%,#155e75 80%,#064e3b),var(--iridescent-line);background-clip:padding-box,border-box}
+.slide-featured{background-image:linear-gradient(125deg,#0a0a12,#3b0764 55%,#701a3d 85%),var(--iridescent-line);background-clip:padding-box,border-box}
+.profile-hero{background-image:linear-gradient(135deg,rgba(34,211,238,.16),rgba(168,85,247,.22),rgba(236,72,153,.16)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
+.live-catalog{background-image:linear-gradient(135deg,rgba(124,58,237,.16),rgba(34,211,238,.08) 55%,rgba(217,70,239,.12)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
+.cta-banner{background-image:var(--iridescent-soft),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
+.secure-warning{background-image:linear-gradient(rgba(245,158,11,.12),rgba(245,158,11,.12)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}

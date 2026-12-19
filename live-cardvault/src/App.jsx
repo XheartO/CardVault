@@ -41,6 +41,34 @@ function spotPills(card) {
   return [...new Set(pills)]
 }
 
+/** Marketplace teaser (Dec 19): honest stub — not live, no listings.
+ * Notify interest is a local-only toggle on this device; it does not
+ * send anything or sign the user up for messages. */
+function MarketplaceComingSoon() {
+  const [interested, setInterested] = useState(() => {
+    try { return localStorage.getItem('iridesmint_marketplace_interest') === '1' } catch { return false }
+  })
+  function toggle() {
+    setInterested((v) => {
+      try { localStorage.setItem('iridesmint_marketplace_interest', v ? '0' : '1') } catch { /* private mode */ }
+      return !v
+    })
+  }
+  return (
+    <section className="marketplace-soon" aria-label="Marketplace coming soon">
+      <div className="marketplace-soon-head">
+        <h2>Marketplace</h2>
+        <span className="marketplace-soon-badge">Coming soon</span>
+      </div>
+      <p>Buy, sell, and trade right inside IridesMint — with seller XP and trust badges earned from real deals. Not live yet; your collection is getting ready first.</p>
+      <button type="button" className={interested ? 'marketplace-notify on' : 'marketplace-notify'} aria-pressed={interested} onClick={toggle}>
+        {interested ? '✓ You’re on the list on this device' : 'Notify me when it lands'}
+      </button>
+      <span className="marketplace-soon-note">Saved on this device only — no messages sent.</span>
+    </section>
+  )
+}
+
 function CardThumb({ cardId, className }) {
   const [src, setSrc] = useState(null)
   useEffect(() => {
@@ -609,6 +637,7 @@ export default function App() {
                 ))}
               </div>
             ) : <p className="muted">{featuredLoaded ? 'No trending scans yet — scan a card to start the list.' : 'Loading trending scans…'}</p>}
+            <MarketplaceComingSoon />
             <div className="topbar">
               <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
                 <option value="All Items">All Items</option>
