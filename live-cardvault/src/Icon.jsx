@@ -15,6 +15,9 @@ const PATHS = {
   share: <><path d="M12 15V4M8 8l4-4 4 4" /><path d="M6 12H5v8h14v-8h-1" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-8M22 20H2" />,
+  bolt: <path d="M13 2L4 14h6l-1 8 9-12h-6z" />,
+  refresh: <><path d="M20 12a8 8 0 11-2.3-5.6" /><path d="M20 3v5h-5" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.5" /></>,
   photo: <><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M4 17l5-5 4 4 3-3 4 4" /><circle cx="15.5" cy="9.5" r="1" /></>,
 }
 

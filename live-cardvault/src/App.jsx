@@ -672,7 +672,7 @@ export default function App() {
                   })
                   if (visible.length === 0) return <p className="muted">No {homeFilter} cards in Spotlight yet — try All Items.</p>
                   return (
-                    <div className="spot-grid">
+                    <div className="spot-grid spot-carousel">
                       {visible.map((c) => (
                         <button key={c.id} className="spot-tile" onClick={() => setDetail({ card: c, featured: true })}>
                           <span className="spot-img-wrap">
@@ -780,7 +780,7 @@ export default function App() {
           <div className="collection">
             {/* Header: title + add. Select mode sits under the filters. */}
             <div className="coll-head">
-              <h1>My Collection</h1>
+              <div><h1>My Collection</h1><p className="muted coll-count">{collection ? `${collection.length} card${collection.length===1?'':'s'}` : 'Loading…'}</p></div>
               <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card"><Icon name="plus" size={26} /></button>
             </div>
             {addMenu && (

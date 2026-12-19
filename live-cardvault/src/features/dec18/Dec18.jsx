@@ -46,7 +46,7 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
   const change = summary.change
   return (
     <button type="button" className="d18-value" onClick={onOpenCollection} aria-label="Your collection value — open collection">
-      <span className="d18-value-label">Your collection</span>
+      <span className="d18-value-label">Total collection value</span>
       <span className="d18-value-total">{summary.pricedCount ? fmtPrice(summary.total) : '—'}</span>
       {change != null ? (
         <span className={`d18-value-change ${change >= 0 ? 'd18-up' : 'd18-down'}`}>
@@ -85,7 +85,7 @@ export function CategoryChips({ cats, active, onPick, live }) {
             className={`d18-chip${active === chip.slug ? ' on' : ''}`}
             onClick={() => onPick(cat)}
           >
-            <b>{chip.name}</b><span><LiveCount value={chip.count} /></span>
+            <span className="d18-chip-ic" aria-hidden="true">◈</span><b>{chip.name}</b><span><LiveCount value={chip.count} /></span>
           </button>
         )
       })}

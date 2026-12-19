@@ -30,6 +30,13 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [disagreeCard, setDisagreeCard] = useState(null)
   const [ocrCard, setOcrCard] = useState(null) // card named by the printed number + name
   const [picked, setPicked] = useState(null)
+  const [flashOn, setFlashOn] = useState(false)
+  async function toggleFlash() {
+    const track = streamRef.current?.getVideoTracks?.()[0]
+    if (!track?.applyConstraints) { setStatus('Flash is not available on this camera.'); return }
+    try { await track.applyConstraints({ advanced: [{ torch: !flashOn }] }); setFlashOn(!flashOn) }
+    catch { setStatus('Flash is not available on this camera.') }
+  }
   const feedbackSentRef = useRef(new Set())
   function logFeedback(action, cardId, rank) {
     if (!session?.id) return
@@ -262,7 +269,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
         {identified && !showPickTwo && (
           <div className="top-match">
-            <p className="detected-pill">Card detected ✓</p>
+            <p className="detected-pill">Card detected ✓</p><div className="scan-result-pills"><span className="scan-pill">◆ Identified</span>{session.confidence != null && <span className="scan-pill">⚡ {Math.round(session.confidence * 100)}% match</span>}</div>
             <button className="pick-card" onClick={() => {
               if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id)
               else { const r = topCards.indexOf(answer); if (r >= 0) logFeedback('picked_candidate', answer.id, r + 1); else logFeedback('corrected_search', answer.id) }
@@ -272,6 +279,11 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
             <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
+            <div className="scan-action-row">
+              <button className="scan-action" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}><Icon name="refresh" size={17} /> Rescan</button>
+              <button className="scan-action" onClick={() => setPicked(answer)}><Icon name="info" size={17} /> Details</button>
+              <button className="scan-action" onClick={toggleFlash} aria-pressed={flashOn}><Icon name="bolt" size={17} /> Flash</button>
+            </div>
             <p className="muted">Opens details to confirm grade and save — nothing is added until you confirm.</p>
           </div>
         )}
@@ -330,7 +342,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
   return (
     <div className="scanner">
-      <div className="scan-head"><div><h1>Scan Card</h1><p className="muted">Align card in frame</p></div></div>
+      <div className="scan-head"><div><h1>Scan Card</h1><p className="muted">Align card in frame</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
       <div className="viewfinder">
         {camError ? (
           <div className="cam-error">
@@ -340,7 +352,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
         ) : (
           <video ref={videoRef} autoPlay playsInline muted />
         )}
-        <div className="card-guide" />
+        <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
         <div className="scan-set"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
         <p className="guide-hint">Line the card up inside the frame</p>
         <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /></button>
