@@ -492,7 +492,7 @@ export default function App() {
           <div className="home">
             {/* Mockup brand header: leaf + IridesMint wordmark */}
             <div className="brand-head">
-              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="40" height="59" />
+              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
               <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
