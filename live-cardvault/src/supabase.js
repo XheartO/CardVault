@@ -957,3 +957,7 @@ export const getMyProgress = () => rpcJson('get_my_progress')
 export const setFlair = (code) => rpcJson('set_flair', { p_code: code })
 /** Rank, flair and unlocked badges for another collector's profile. */
 export const getPublicProgress = (userId) => rpcJson('get_public_progress', { p_user_id: userId })
+
+// ---- Season Zero exclusive packs (0019; server-rolled, earned only) ----
+export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
+export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })
