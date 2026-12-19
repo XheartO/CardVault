@@ -933,6 +933,65 @@ export default function App() {
         {!viewUser && tab === 'profile' && (
           <div className="profile">
             <h1>Profile</h1>
+            {/* Account setup first (Dec 19): claim + secure before stats/XP/showcase.
+                Done users get a compact status, no nagging, no duplicate fields. */}
+            {myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous) && (
+              <section className="panel profile-setup" aria-label="Finish setting up your account">
+                <h2>Finish setting up</h2>
+                <p className="muted small">Two quick steps so other collectors can find you — and so you never lose your collection.</p>
+                {myProfile.username
+                  ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>1. Claim your username</h3>
+                <>
+                  <p className="muted small">Claim a username to get a public profile other collectors can visit and share.</p>
+                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setUsernameMsg('')
+                    const r = await claimUsername(usernameInput)
+                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
+                    else setUsernameMsg(r.error)
+                  }}>Claim username</button>
+                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+                </>
+              </div>
+                    </>)}
+                {!secureUser.is_anonymous
+                  ? <p className="ok">✓ Account secured{secureUser.email ? ` with ${secureUser.email}` : ''}</p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>2. Secure your account</h3>
+              <p className="muted small">Link an email or Google so you never lose your profile and collection — right now they live only in this browser, and a clear or new device would wipe them. Your cards stay exactly where they are.</p>
+                <>
+                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setSecureMsg('')
+                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
+                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
+                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
+                  }}>Send secure link to my email</button>
+                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
+                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
+                    setSecureMsg('')
+                    try {
+                      const url = await linkWithGoogle()
+                      if (url) window.location.href = url
+                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
+                    } catch (e) {
+                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
+                      else setSecureMsg(`Google link failed: ${e.message}`)
+                    }
+                  }}>Continue with Google</button>}
+                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
+                </>
+              </div>
+                    </>)}
+              </section>
+            )}
+            {myProfile?.username && secureUser && !secureUser.is_anonymous && (
+              <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+            )}
             <div className="pub-head profile-hero">
               {myProfile?.avatar_url
                 ? <img className="avatar avatar-lg" src={myProfile.avatar_url} alt="" />
@@ -952,31 +1011,10 @@ export default function App() {
               <div><b>{Object.keys(ownedBySet).length}</b><span>sets started</span></div>
               <div><b>{history?.length ?? '…'}</b><span>scans</span></div>
             </div>
-            {secureUser?.is_anonymous && (
-              <p className="secure-warning" role="status">⚠️ Anonymous account — secure it in Edit profile / Settings below so your profile and collection survive a browser clear or new device.{secureMsg ? ` ${secureMsg}` : ''}</p>
-            )}
             <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} />
 
             <details className="panel profile-settings">
-              <summary><b>Edit profile / Settings</b><span className="muted small">Username, display name, avatar, visibility, account security</span></summary>
-                <div className="settings-sub">
-              <h3>Username</h3>
-              {myProfile?.username ? (
-                <p className="muted">Your public profile is <b>@{myProfile.username}</b> — share it as <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
-              ) : (
-                <>
-                  <p className="muted small">Claim a username to get a public profile other collectors can visit.</p>
-                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
-                  <button className="btn-primary" onClick={async () => {
-                    setUsernameMsg('')
-                    const r = await claimUsername(usernameInput)
-                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
-                    else setUsernameMsg(r.error)
-                  }}>Claim username</button>
-                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
-                </>
-              )}
-              </div>
+              <summary><b>Edit profile / Settings</b><span className="muted small">Display name, avatar, visibility, sign-in</span></summary>
                 <div className="settings-sub">
               <h3>Display name</h3>
               <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
@@ -1020,36 +1058,6 @@ export default function App() {
                 <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
                 <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
               </div>
-              </div>
-                <div className="settings-sub">
-              <h3>Secure your account</h3>
-              <p className="muted small">Right now your account lives only in this browser. If you clear your browser data or switch devices, your profile and collection are gone. Add an email or Google to keep them — your cards stay exactly where they are.</p>
-              {secureUser && !secureUser.is_anonymous ? (
-                <p className="ok">Your account is secured{secureUser.email ? ` with ${secureUser.email}` : ''}.</p>
-              ) : (
-                <>
-                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
-                  <button className="btn-primary" onClick={async () => {
-                    setSecureMsg('')
-                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
-                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
-                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
-                  }}>Send secure link to my email</button>
-                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
-                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
-                    setSecureMsg('')
-                    try {
-                      const url = await linkWithGoogle()
-                      if (url) window.location.href = url
-                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
-                    } catch (e) {
-                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
-                      else setSecureMsg(`Google link failed: ${e.message}`)
-                    }
-                  }}>Continue with Google</button>}
-                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
-                </>
-              )}
               </div>
                 <div className="settings-sub">
               <h3>Already have an account?</h3>

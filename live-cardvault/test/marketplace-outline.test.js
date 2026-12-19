@@ -23,3 +23,15 @@ test('radiating iridescent outlines cover categories and surfaces', () => {
   assert.match(css, /background-clip:padding-box,padding-box,border-box/)
   assert.match(css, /prefers-reduced-motion:reduce/)
 })
+
+test('Profile setup (claim + secure) comes before stats/XP, no duplicates', () => {
+  const setup = app.indexOf('Finish setting up')
+  const stats = app.indexOf('className="stats"', setup)
+  const hub = app.indexOf('<ProfileHub', setup)
+  assert.ok(setup > 0 && setup < stats && setup < hub)
+  assert.match(app, /1\. Claim your username/)
+  assert.match(app, /2\. Secure your account/)
+  assert.match(app, /profile-setup-done/)
+  assert.strictEqual((app.match(/Claim username</g) || []).length, 1)
+  assert.strictEqual((app.match(/Send secure link to my email</g) || []).length, 1)
+})

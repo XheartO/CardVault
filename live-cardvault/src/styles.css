@@ -679,3 +679,9 @@ input:focus,select:focus,textarea:focus,.search-input:focus{
 .live-catalog{background-image:linear-gradient(135deg,rgba(124,58,237,.16),rgba(34,211,238,.08) 55%,rgba(217,70,239,.12)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
 .cta-banner{background-image:var(--iridescent-soft),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
 .secure-warning{background-image:linear-gradient(rgba(245,158,11,.12),rgba(245,158,11,.12)),linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-clip:padding-box,padding-box,border-box}
+
+/* Profile setup first (Dec 19): claim username + secure account up top */
+.profile-setup{margin:12px 0;padding:16px;border-radius:18px;box-shadow:var(--iridescent-glow-strong)}
+.profile-setup h2{margin:0 0 4px}
+.profile-setup .settings-sub{border-top:1px solid rgba(196,181,253,.22)}
+.profile-setup-done{margin:10px 0 0;padding:10px 12px;border-radius:12px;border:1px solid transparent;background-image:linear-gradient(var(--surface),var(--surface)),var(--iridescent-line);background-origin:border-box;background-clip:padding-box,border-box;overflow-wrap:anywhere}
