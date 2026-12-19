@@ -79,3 +79,23 @@ test('daily pack + scan streak tied into Season Zero, binder dropdown, packs top
   const grid = app.indexOf('coll-grid', coll)
   assert.ok(coll > -1 && packs > coll && packs < grid, 'pack pulling above collection grid')
 })
+
+test('binder compact tiles rows of 5, tap to enlarge overlay', async () => {
+  const jsx = await readFile(new URL('../src/features/engage/SeasonZeroPacks.jsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/features/engage/season-zero.css', import.meta.url), 'utf8')
+  assert.match(jsx, /SeasonZeroBinderTile/)
+  assert.match(jsx, /onSelect=\{setSelected\}/)
+  assert.match(jsx, /Tap a card to enlarge it/)
+  assert.match(jsx, /SeasonZeroCardDetail/)
+  assert.match(jsx, /sz-detail-backdrop/)
+  assert.match(jsx, /Back to binder/)
+  assert.match(jsx, /Not pulled yet/)
+  assert.match(jsx, /Escape/)
+  // binder grid no longer renders full-size cards
+  const binder = jsx.slice(jsx.indexOf('className="sz-binder"'))
+  assert.doesNotMatch(binder, /<SeasonZeroCard /)
+  assert.match(css, /\.sz-binder\{display:grid;grid-template-columns:repeat\(5,1fr\)/)
+  assert.match(css, /@media\(max-width:359px\)\{\.sz-binder\{grid-template-columns:repeat\(4,1fr\)\}\}/)
+  assert.match(css, /\.sz-tile-name/)
+  assert.match(css, /\.sz-detail-backdrop\{position:fixed/)
+})

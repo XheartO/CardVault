@@ -32,6 +32,56 @@ export function SeasonZeroCard({ card, variant = 'standard', owned = true, copie
   )
 }
 
+// Compact binder tile — small grid card, tap to enlarge in the detail overlay.
+export function SeasonZeroBinderTile({ card, row, onSelect }) {
+  const owned = Boolean(row)
+  const variant = row?.variant || 'standard'
+  return (
+    <button type="button" className={`sz-tile rarity-${card.rarity.toLowerCase()} variant-${variant} ${owned ? '' : 'missing'}`}
+      onClick={() => onSelect?.({ card, row })}
+      aria-label={owned ? `Enlarge ${card.name}, ${card.rarity}` : `Undiscovered ${card.rarity} creature ${card.number}`}>
+      <CreatureArt card={card} silhouette={!owned} />
+      {variant !== 'standard' && <span className="sz-tile-stamp">{variant === 'og' ? '🍃 OG' : '🧪 Beta'}</span>}
+      {row?.copies > 1 && <span className="sz-tile-copies">×{row.copies}</span>}
+      <span className="sz-tile-name">{owned ? card.name : '???'}</span>
+      <span className="sz-tile-rarity">{card.rarity}</span>
+    </button>
+  )
+}
+
+// Enlarged card overlay — big art, rarity, variant stamp, owned count, lore.
+export function SeasonZeroCardDetail({ selection, onClose }) {
+  useEffect(() => {
+    if (!selection) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selection, onClose])
+  if (!selection) return null
+  const { card, row } = selection
+  const owned = Boolean(row)
+  return (
+    <div className="sz-detail-backdrop" onClick={onClose} role="presentation">
+      <div className="sz-detail" role="dialog" aria-modal="true"
+        aria-label={owned ? `${card.name} detail` : 'Undiscovered creature detail'}
+        onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="sz-detail-close" onClick={onClose} aria-label="Close enlarged card">✕</button>
+        <SeasonZeroCard card={card} owned={owned} variant={row?.variant || 'standard'} copies={row?.copies} />
+        <dl className="sz-detail-meta">
+          <div><dt>Rarity</dt><dd>{card.rarity}</dd></div>
+          <div><dt>Variant</dt><dd>{owned ? variantLabel(row.variant) : '—'}</dd></div>
+          <div><dt>Owned</dt><dd>{owned ? `×${row.copies || 1} pulled` : 'Not pulled yet'}</dd></div>
+          <div><dt>Set</dt><dd>{card.setCode} · {card.number}</dd></div>
+        </dl>
+        {owned
+          ? <p className="sz-detail-lore">{card.lore}</p>
+          : <p className="sz-detail-lore">Still hiding in a Season Zero pack. Pull it to reveal its name and lore.</p>}
+        <button type="button" className="eng-btn eng-btn-primary sz-detail-back" onClick={onClose}>← Back to binder</button>
+      </div>
+    </div>
+  )
+}
+
 export default function SeasonZeroPacks() {
   const [state, setState] = useState(null)
   const [err, setErr] = useState('')
@@ -48,6 +98,7 @@ export default function SeasonZeroPacks() {
   const dragRef = useMemo(() => ({ x: null, t: 0, timer: null, sx: null }), [])
   const [filter, setFilter] = useState('All')
   const [binderOpen, setBinderOpen] = useState(false)
+  const [selected, setSelected] = useState(null)
   const today = dayKey()
   const [checkins, setCheckins] = useState(() => loadJSON(KEYS.checkins, []))
   const scanDates = loadJSON(KEYS.scanDates, [])
@@ -220,18 +271,23 @@ export default function SeasonZeroPacks() {
         {binderOpen && (
           <div className="sz-binder-panel">
             {showcase && (
-              <div className="sz-showcase"><h4>Showcase pull</h4><SeasonZeroCard card={showcase.card} variant={showcase.row.variant} copies={showcase.row.copies} /></div>
+              <button type="button" className="sz-showcase-row" onClick={() => setSelected({ card: showcase.card, row: showcase.row })}
+                aria-label={`Enlarge showcase pull ${showcase.card.name}`}>
+                <span className="sz-showcase-thumb"><CreatureArt card={showcase.card} /></span>
+                <span><small>✨ Showcase pull</small><b>{showcase.card.name}</b><small>{showcase.card.rarity} · {variantLabel(showcase.row.variant)}{showcase.row.copies > 1 ? ` · ×${showcase.row.copies}` : ''} — tap to enlarge</small></span>
+              </button>
             )}
             <div className="sz-binder-head"><h4>Pulled creatures</h4><div>{['All', ...Object.keys(RARITY_ODDS)].map((r) => <button key={r} className={filter === r ? 'active' : ''} onClick={() => setFilter(r)}>{r}</button>)}</div></div>
+            <p className="eng-muted sz-binder-hint">Tap a card to enlarge it.</p>
             <div className="sz-binder">
-              {SEASON_ZERO_SET.filter((c) => filter === 'All' || c.rarity === filter).map((card) => {
-                const row = ownedByCode[card.code]
-                return <SeasonZeroCard key={card.code} card={card} owned={Boolean(row)} variant={row?.variant || 'standard'} copies={row?.copies} />
-              })}
+              {SEASON_ZERO_SET.filter((c) => filter === 'All' || c.rarity === filter).map((card) => (
+                <SeasonZeroBinderTile key={card.code} card={card} row={ownedByCode[card.code]} onSelect={setSelected} />
+              ))}
             </div>
           </div>
         )}
       </div>
+      <SeasonZeroCardDetail selection={selected} onClose={() => setSelected(null)} />
     </section>
   )
 }
