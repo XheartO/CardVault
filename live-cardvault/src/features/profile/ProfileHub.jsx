@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getMyProfile, getMyProgress, updateProfile, setFlair, getFrontImages, fmtDate } from '../../supabase'
+import { getMyProfile, getMyProgress, updateProfile, setFlair, getFrontImages } from '../../supabase'
 import {
   XP_TABLE, SELLER_RANKS, PROFILE_ACCENTS, PROFILE_BANNERS, SHOWCASE_MAX, PINNED_BADGES_MAX,
   normalizeCollectorProgress, sellerSummary, awardLocalXp, readLocalXpState, resetLocalXp,
@@ -85,13 +85,13 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   const [progressErr, setProgressErr] = useState('')
   const [custom, setCustom] = useState(() => readCustomization())
   const [draft, setDraft] = useState(null) // customization form draft; null = not editing values yet
-  const [displayName, setDisplayName] = useState('')
   const [saveMsg, setSaveMsg] = useState('')
   const [saving, setSaving] = useState(false)
   const [localXp, setLocalXp] = useState(() => readLocalXpState())
   const [demoMsg, setDemoMsg] = useState('')
   const [badgeCat, setBadgeCat] = useState('all')
   const [showGuide, setShowGuide] = useState(false)
+  const [xpOpen, setXpOpen] = useState(false)
   const [showPinPicker, setShowPinPicker] = useState(false)
   const [shelfImgs, setShelfImgs] = useState({})
   const [flairMsg, setFlairMsg] = useState('')
@@ -107,7 +107,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     if (profileProp) return
     let live = true
     getMyProfile()
-      .then((p) => { if (live && p) { setProfile(p); setDisplayName(p.display_name || '') } })
+      .then((p) => { if (live && p) setProfile(p) })
       .catch(() => {})
     return () => { live = false }
   }, [profileProp])
@@ -188,14 +188,11 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     const notes = []
     // Real server fields first: display name + collection visibility.
     try {
-      const updated = await updateProfile({
-        ...(displayName.trim() ? { display_name: displayName.trim() } : {}),
-        collection_public: clean.visibility.collection,
-      })
+      const updated = await updateProfile({ collection_public: clean.visibility.collection })
       if (updated) setProfile(updated)
-      notes.push('Display name & collection visibility saved to your profile.')
+      notes.push('Collection visibility saved to your profile.')
     } catch {
-      notes.push('Could not reach the server for display name / visibility.')
+      notes.push('Could not reach the server for collection visibility.')
     }
     // Extended fields: attempt the write so this lights up automatically
     // once the profile columns land; until then localStorage is the store.
@@ -236,22 +233,26 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
       : `Demo: no XP awarded (${res.reason.replaceAll('_', ' ')}).`)
   }
 
-  const name = profile?.display_name || (profile?.username ? `@${profile.username}` : 'Your profile')
-  const initial = (profile?.display_name || profile?.username || '?').slice(0, 1).toUpperCase()
 
   return (
     <div className="ph-hub" style={{ '--ph-accent': accent.color }}>
-      {/* ---- Header ---- */}
-      <section className="ph-banner" style={{ background: banner.css }} aria-label="Profile header">
-        <div className="ph-head">
-          {profile?.avatar_url
-            ? <img className="ph-avatar" src={profile.avatar_url} alt="" />
-            : <span className="ph-avatar" aria-hidden="true">{initial}</span>}
-          <div>
-            <p className="ph-name">{collector.flair ? `${collector.flair} ` : ''}{name}</p>
-            {profile?.username && <p className="ph-username">@{profile.username}</p>}
-            {profile?.created_at && <p className="ph-username">Member since {fmtDate(profile.created_at)}</p>}
-          </div>
+      {/* ---- Identity strip (single header lives in App) ---- */}
+      <section className="ph-identity-strip" style={{ background: banner.css }} aria-label="Collector identity">
+        <div className="ph-rank-badges">
+          <span className="ph-rank-badge">
+            {collector.flair || collector.rank?.flair || '🃏'} {collector.rank?.name || 'Collector'}
+            <small>Collector Lv {collector.level}</small>
+          </span>
+          {/* Seller trust badge: always shown, never hideable (profile brief). */}
+          <span className="ph-rank-badge ph-seller" title="Seller trust badge — always visible once you sell">
+            {seller.rank?.flair || '🌱'} {seller.rank?.name || 'Sprout Seller'}
+            <small>Seller Lv {seller.level} · pre-marketplace</small>
+          </span>
+          {pinnedBadges.length > 0 && (
+            <span className="ph-pinned-badges" aria-label="Pinned badges">
+              {pinnedBadges.map((b) => <span key={b.id} title={`${b.name} (${RARITIES[b.rarity].name})`}>{b.icon}</span>)}
+            </span>
+          )}
         </div>
         {custom.bio && <p className="ph-bio">{custom.bio}</p>}
         {(custom.favorite || custom.goat) && (
@@ -260,24 +261,26 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             {custom.goat && <span>🐐 GOAT: <b>{custom.goat}</b></span>}
           </div>
         )}
-        <div className="ph-rank-badges">
-          <span className="ph-rank-badge">
-            {collector.rank?.flair || '🃏'} {collector.rank?.name || 'Collector'}
-            <small>Collector Lv {collector.level}</small>
-          </span>
-          {/* Seller trust badge: always shown, never hideable (profile brief). */}
-          <span className="ph-rank-badge ph-seller" title="Seller trust badge — always visible once you sell">
-            {seller.rank?.flair || '🌱'} {seller.rank?.name || 'Sprout Seller'}
-            <small>Seller Lv {seller.level} · pre-marketplace</small>
-          </span>
-        </div>
-        {pinnedBadges.length > 0 && (
-          <div className="ph-pinned-badges" aria-label="Pinned badges">
-            {pinnedBadges.map((b) => <span key={b.id} title={`${b.name} (${RARITIES[b.rarity].name})`}>{b.icon}</span>)}
-          </div>
-        )}
       </section>
 
+      {/* ---- XP + badges dropdown (collapsed by default) ---- */}
+      <section className="ph-card ph-xp-dropdown" aria-label="XP and badges">
+        <button type="button" className="ph-xp-summary" aria-expanded={xpOpen}
+          aria-controls="ph-xp-expanded" onClick={() => setXpOpen((v) => !v)}>
+          <span className="ph-xp-summary-main">
+            <b>⚡ Lv {collector.level} · {collector.rank?.name || 'Collector'}</b>
+            <span className="ph-muted ph-small">
+              {nf(collector.xp)} XP{collector.next ? ` · ${nf(collector.xpToNext)} to ${collector.next.name}` : ' · Top rank 👑'}
+              {collector.streak > 0 ? ` · 🔥 ${nf(collector.streak)}-day streak` : ''}
+              {` · 🏅 ${summary.unlocked}/${summary.total} badges`}
+            </span>
+            <progress className="ph-bar ph-bar-mini" max="100" value={collector.pct}
+              aria-label={`Collector progress${collector.next ? ` to ${collector.next.name}` : ''}`} />
+          </span>
+          <span className="ph-xp-chevron" aria-hidden="true">{xpOpen ? '▾' : '▸'}</span>
+        </button>
+        {xpOpen && (
+          <div id="ph-xp-expanded" className="ph-xp-expanded">
       {/* ---- Dual leveling ---- */}
       <div className="ph-tracks">
         <TrackCard kind="collector" title="Collector" prog={collector} ladder={collector.ladder}>
@@ -337,55 +340,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
         </TrackCard>
       </div>
 
-      {/* ---- Showcase shelf ---- */}
-      <section className="ph-card" aria-label="Showcase shelf">
-        <h2>🖼️ Showcase shelf</h2>
-        <p className="ph-muted ph-small" style={{ margin: 0 }}>
-          Pin up to {SHOWCASE_MAX} favorite cards from your collection. {showcaseItems.length}/{SHOWCASE_MAX} pinned.
-        </p>
-        {showcaseItems.length > 0 ? (
-          <div className="ph-shelf">
-            {showcaseItems.map((it) => (
-              <button key={itemId(it)} type="button" className="ph-shelf-item"
-                onClick={() => onDetail && onDetail({ card: it.cards || it, collectionItem: it })}>
-                {shelfImgs[it.card_id]
-                  ? <img className="ph-shelf-img" src={shelfImgs[it.card_id]} alt="" />
-                  : <span className="ph-shelf-img" aria-hidden="true">🃏</span>}
-                <span className="ph-shelf-name">{itemName(it)}
-                  {it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="ph-note">{items.length ? 'Nothing pinned yet — pick your grails below.' : 'Save cards to your collection, then pin your favorites here.'}</p>
-        )}
-        {items.length > 0 && (
-          <>
-            <button type="button" className="ph-toggle-btn" aria-expanded={showPinPicker}
-              onClick={() => setShowPinPicker((v) => !v)}>
-              {showPinPicker ? 'Done pinning' : 'Pin cards from your collection'}
-            </button>
-            {showPinPicker && (
-              <div className="ph-pin-list">
-                {items.slice(0, 60).map((it) => {
-                  const pinned = custom.showcaseIds.includes(itemId(it))
-                  return (
-                    <div key={itemId(it)} className="ph-pin-row">
-                      <span>{itemName(it)}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}</span>
-                      <button type="button" className={pinned ? 'ph-on' : ''} aria-pressed={pinned}
-                        onClick={() => toggleShowcase(it)}>
-                        {pinned ? '📌 Pinned' : 'Pin'}
-                      </button>
-                    </div>
-                  )
-                })}
-                {items.length > 60 && <p className="ph-note">Showing your 60 most recent cards.</p>}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
       {/* ---- Badge wall ---- */}
       <section className="ph-card" aria-label="Badge wall">
         <h2>🏅 Accolades · {summary.unlocked}/{summary.total}</h2>
@@ -438,14 +392,62 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
         </div>
       </section>
 
+          </div>
+        )}
+      </section>
+
+      {/* ---- Showcase shelf ---- */}
+      <section className="ph-card" aria-label="Showcase shelf">
+        <h2>🖼️ Showcase shelf</h2>
+        <p className="ph-muted ph-small" style={{ margin: 0 }}>
+          Pin up to {SHOWCASE_MAX} favorite cards from your collection. {showcaseItems.length}/{SHOWCASE_MAX} pinned.
+        </p>
+        {showcaseItems.length > 0 ? (
+          <div className="ph-shelf">
+            {showcaseItems.map((it) => (
+              <button key={itemId(it)} type="button" className="ph-shelf-item"
+                onClick={() => onDetail && onDetail({ card: it.cards || it, collectionItem: it })}>
+                {shelfImgs[it.card_id]
+                  ? <img className="ph-shelf-img" src={shelfImgs[it.card_id]} alt="" />
+                  : <span className="ph-shelf-img" aria-hidden="true">🃏</span>}
+                <span className="ph-shelf-name">{itemName(it)}
+                  {it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="ph-note">{items.length ? 'Nothing pinned yet — pick your grails below.' : 'Save cards to your collection, then pin your favorites here.'}</p>
+        )}
+        {items.length > 0 && (
+          <>
+            <button type="button" className="ph-toggle-btn" aria-expanded={showPinPicker}
+              onClick={() => setShowPinPicker((v) => !v)}>
+              {showPinPicker ? 'Done pinning' : 'Pin cards from your collection'}
+            </button>
+            {showPinPicker && (
+              <div className="ph-pin-list">
+                {items.slice(0, 60).map((it) => {
+                  const pinned = custom.showcaseIds.includes(itemId(it))
+                  return (
+                    <div key={itemId(it)} className="ph-pin-row">
+                      <span>{itemName(it)}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}</span>
+                      <button type="button" className={pinned ? 'ph-on' : ''} aria-pressed={pinned}
+                        onClick={() => toggleShowcase(it)}>
+                        {pinned ? '📌 Pinned' : 'Pin'}
+                      </button>
+                    </div>
+                  )
+                })}
+                {items.length > 60 && <p className="ph-note">Showing your 60 most recent cards.</p>}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
       {/* ---- Customization ---- */}
-      <section className="ph-card" aria-label="Customize profile">
-        <h2>🎨 Customize your profile</h2>
-        <label className="ph-field">
-          Display name
-          <input value={displayName} maxLength={40} placeholder="How collectors see you"
-            onChange={(e) => setDisplayName(e.target.value)} />
-        </label>
+      <details className="ph-card ph-details">
+        <summary><b>🎨 Customize your profile</b><span className="ph-muted ph-small">Bio, favorite, GOAT, accent, banner, visibility</span></summary>
         <label className="ph-field">
           Bio
           <textarea value={form.bio} maxLength={160} placeholder="Collector of… hunter of…"
@@ -507,7 +509,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
           {saving ? 'Saving…' : 'Save profile'}
         </button>
         {saveMsg && <p className="ph-note" role="status">{saveMsg}</p>}
-      </section>
+      </details>
 
       {/* ---- XP earning guide ---- */}
       <section className="ph-card" aria-label="How XP works">

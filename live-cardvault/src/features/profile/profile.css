@@ -155,3 +155,19 @@
 .ph-xp-table th { color: var(--muted, #9a9aad); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
 .ph-xp-amt { font-weight: 800; color: var(--ph-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ph-xp-amt.ph-neg { color: #f87171; }
+
+/* Profile cleanup (Dec 18, 2026): identity strip + XP/badges dropdown */
+.ph-identity-strip { border-radius: 16px; padding: 14px 16px; border: 1px solid var(--border, #2a2a38); }
+.ph-identity-strip .ph-rank-badges { margin-top: 0; align-items: center; }
+.ph-xp-summary { display: flex; align-items: center; gap: 12px; width: 100%; background: none;
+  border: none; padding: 0; cursor: pointer; text-align: left; color: inherit; }
+.ph-xp-summary-main { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ph-xp-summary-main b { font-size: 16px; }
+.ph-bar-mini { height: 8px; margin: 4px 0 0; }
+.ph-xp-chevron { font-size: 20px; color: var(--muted, #9a9aad); flex: none; }
+.ph-xp-expanded { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.ph-details > summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; list-style: none; }
+.ph-details > summary::-webkit-details-marker { display: none; }
+.ph-details > summary b { font-size: 17px; }
+.ph-details > summary b::after { content: ' ▸'; color: var(--muted, #9a9aad); }
+.ph-details[open] > summary b::after { content: ' ▾'; }

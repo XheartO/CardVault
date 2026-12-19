@@ -12,7 +12,7 @@ import {
 } from './supabase'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
-import { ProgressPanel, PublicProgress, UnlockToast, syncProgress } from './Progress'
+import { PublicProgress, UnlockToast, syncProgress } from './Progress'
 import ExploreView from './ExploreView'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories } from './Browse'
 import MessagesView from './MessagesView'
@@ -164,6 +164,7 @@ export default function App() {
   const [displayNameInput, setDisplayNameInput] = useState('')
   const [profileMsg, setProfileMsg] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
+  const [showAllScans, setShowAllScans] = useState(false)
   const [secureEmail, setSecureEmail] = useState('')
   const [secureMsg, setSecureMsg] = useState('')
   // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
@@ -865,125 +866,129 @@ export default function App() {
         {!viewUser && tab === 'profile' && (
           <div className="profile">
             <h1>Profile</h1>
-            <button className="folder-row" onClick={() => goTab('messages')}>
-              <b>Messages</b>
-              <span>{unread > 0 ? <span className="badge">{unread}</span> : '›'}</span>
-            </button>
-            <div className="pub-head">
+            <div className="pub-head profile-hero">
               {myProfile?.avatar_url
                 ? <img className="avatar avatar-lg" src={myProfile.avatar_url} alt="" />
                 : <span className="avatar avatar-lg avatar-ph">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
               <div>
-                <p><b>{myProfile?.display_name || 'Collector'}</b></p>
+                <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
                 <p className="muted">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
-                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}</p>
+                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
               </div>
             </div>
-
-            <ProgressPanel uid={uid} refreshKey={collection?.length ?? 0} />
-            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} />
-
-            <section className="panel">
-            <h2>Username</h2>
-            {myProfile?.username ? (
-              <p className="muted">Your public profile is <b>@{myProfile.username}</b> — share it as <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
-            ) : (
-              <>
-                <p className="muted small">Claim a username to get a public profile other collectors can visit.</p>
-                <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
-                <button className="btn-primary" onClick={async () => {
-                  setUsernameMsg('')
-                  const r = await claimUsername(usernameInput)
-                  if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to CardVault, @${r.profile.username}.`); setUsernameInput('') }
-                  else setUsernameMsg(r.error)
-                }}>Claim username</button>
-                {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
-              </>
-            )}
-            </section>
-            <section className="panel">
-            <h2>Display name</h2>
-            <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
-            <button className="btn-ghost" onClick={async () => {
-              setProfileMsg('')
-              try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
-              catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
-            }}>Save display name</button>
-            </section>
-            <section className="panel">
-            <h2>Avatar</h2>
-            <p className="muted small">Pick a CardVault avatar or upload your own photo.</p>
-            <div className="avatar-picker">
-              {DEFAULT_AVATARS.map((a) => (
-                <button key={a} className={myProfile?.avatar_url === a ? 'avatar-opt selected' : 'avatar-opt'} onClick={async () => {
-                  try { const p = await updateProfile({ avatar_url: a }); setMyProfile(p) }
-                  catch (e) { setProfileMsg(`Could not save avatar: ${e.message}`) }
-                }} aria-label={`CardVault avatar ${a}`}>
-                  <img src={a} alt="" />
-                </button>
-              ))}
-            </div>
-            <label className="btn-ghost avatar-upload">
-              {avatarBusy ? 'Uploading…' : 'Upload your own photo'}
-              <input type="file" accept="image/*" hidden disabled={avatarBusy} onChange={async (e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (!f) return
-                setAvatarBusy(true); setProfileMsg('')
-                try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Avatar uploaded.') }
-                catch (err) { setProfileMsg(`Upload failed: ${err.message}`) }
-                setAvatarBusy(false)
-              }} />
-            </label>
-            {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
-            </section>
-            <section className="panel">
-            <h2>Collection visibility</h2>
-            <p className="muted small">Collections are public by default — anyone signed in to CardVault can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
-            <div className="seg-toggle">
-              <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
-              <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
-            </div>
-            </section>
-            <section className="panel">
-            <h2>Secure your account</h2>
-            <p className="muted small">Right now your account lives only in this browser. If you clear your browser data or switch devices, your profile and collection are gone. Add an email or Google to keep them — your cards stay exactly where they are.</p>
-            {secureUser && !secureUser.is_anonymous ? (
-              <p className="ok">Your account is secured{secureUser.email ? ` with ${secureUser.email}` : ''}.</p>
-            ) : (
-              <>
-                <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
-                <button className="btn-primary" onClick={async () => {
-                  setSecureMsg('')
-                  if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
-                  try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
-                  catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
-                }}>Send secure link to my email</button>
-                <button className="btn-ghost" onClick={async () => {
-                  setSecureMsg('')
-                  try {
-                    const url = await linkWithGoogle()
-                    if (url) window.location.href = url
-                    else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
-                  } catch (e) {
-                    if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
-                    else setSecureMsg(`Google link failed: ${e.message}`)
-                  }
-                }}>Continue with Google</button>
-                {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
-              </>
-            )}
-            </section>
-
+            <button className="folder-row" onClick={() => goTab('messages')}>
+              <b>Messages</b>
+              <span>{unread > 0 ? <span className="badge">{unread}</span> : '›'}</span>
+            </button>
             <div className="stats">
               <div><b>{collection?.length ?? '…'}</b><span>cards saved</span></div>
               <div><b>{Object.keys(ownedBySet).length}</b><span>sets started</span></div>
               <div><b>{history?.length ?? '…'}</b><span>scans</span></div>
             </div>
+            {secureUser?.is_anonymous && (
+              <p className="secure-warning" role="status">⚠️ Anonymous account — secure it in Edit profile / Settings below so your profile and collection survive a browser clear or new device.{secureMsg ? ` ${secureMsg}` : ''}</p>
+            )}
+            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} />
+
+            <details className="panel profile-settings">
+              <summary><b>Edit profile / Settings</b><span className="muted small">Username, display name, avatar, visibility, account security</span></summary>
+                <div className="settings-sub">
+              <h3>Username</h3>
+              {myProfile?.username ? (
+                <p className="muted">Your public profile is <b>@{myProfile.username}</b> — share it as <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+              ) : (
+                <>
+                  <p className="muted small">Claim a username to get a public profile other collectors can visit.</p>
+                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setUsernameMsg('')
+                    const r = await claimUsername(usernameInput)
+                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
+                    else setUsernameMsg(r.error)
+                  }}>Claim username</button>
+                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+                </>
+              )}
+              </div>
+                <div className="settings-sub">
+              <h3>Display name</h3>
+              <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
+              <button className="btn-ghost" onClick={async () => {
+                setProfileMsg('')
+                try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
+                catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
+              }}>Save display name</button>
+              </div>
+                <div className="settings-sub">
+              <h3>Avatar</h3>
+              <p className="muted small">Pick an IridesMint avatar or upload your own photo.</p>
+              <div className="avatar-picker">
+                {DEFAULT_AVATARS.map((a) => (
+                  <button key={a} className={myProfile?.avatar_url === a ? 'avatar-opt selected' : 'avatar-opt'} onClick={async () => {
+                    try { const p = await updateProfile({ avatar_url: a }); setMyProfile(p) }
+                    catch (e) { setProfileMsg(`Could not save avatar: ${e.message}`) }
+                  }} aria-label={`IridesMint avatar ${a}`}>
+                    <img src={a} alt="" />
+                  </button>
+                ))}
+              </div>
+              <label className="btn-ghost avatar-upload">
+                {avatarBusy ? 'Uploading…' : 'Upload your own photo'}
+                <input type="file" accept="image/*" hidden disabled={avatarBusy} onChange={async (e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!f) return
+                  setAvatarBusy(true); setProfileMsg('')
+                  try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Avatar uploaded.') }
+                  catch (err) { setProfileMsg(`Upload failed: ${err.message}`) }
+                  setAvatarBusy(false)
+                }} />
+              </label>
+              {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
+              </div>
+                <div className="settings-sub">
+              <h3>Collection visibility</h3>
+              <p className="muted small">Collections are public by default — anyone signed in to IridesMint can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
+              <div className="seg-toggle">
+                <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
+                <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
+              </div>
+              </div>
+                <div className="settings-sub">
+              <h3>Secure your account</h3>
+              <p className="muted small">Right now your account lives only in this browser. If you clear your browser data or switch devices, your profile and collection are gone. Add an email or Google to keep them — your cards stay exactly where they are.</p>
+              {secureUser && !secureUser.is_anonymous ? (
+                <p className="ok">Your account is secured{secureUser.email ? ` with ${secureUser.email}` : ''}.</p>
+              ) : (
+                <>
+                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setSecureMsg('')
+                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
+                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
+                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
+                  }}>Send secure link to my email</button>
+                  <button className="btn-ghost" onClick={async () => {
+                    setSecureMsg('')
+                    try {
+                      const url = await linkWithGoogle()
+                      if (url) window.location.href = url
+                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
+                    } catch (e) {
+                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
+                      else setSecureMsg(`Google link failed: ${e.message}`)
+                    }
+                  }}>Continue with Google</button>
+                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
+                </>
+              )}
+              </div>
+            </details>
+
             <h2>Recent scans</h2>
             {!history && <p className="muted">Loading…</p>}
             {history?.length === 0 && <p className="muted">No scans yet.</p>}
-            {history?.map((h) => (
+            {(showAllScans ? history : history?.slice(0, 5))?.map((h) => (
               <button key={h.id} className="result-row" onClick={() => h.card && setDetail({ card: h.card })}>
                 {h.photo_url ? <img className="result-thumb" src={h.photo_url} alt="" /> : <span className="thumb-missing result-thumb">—</span>}
                 <span>{h.card ? `#${h.card.card_number} ${h.card.subject_name || h.card.name}` : h.status === 'done' ? 'Identified (card unavailable)' : h.status}<br />
@@ -991,6 +996,11 @@ export default function App() {
                 <span>›</span>
               </button>
             ))}
+            {history?.length > 5 && (
+              <button className="btn-ghost" aria-expanded={showAllScans} onClick={() => setShowAllScans((v) => !v)}>
+                {showAllScans ? 'Show fewer scans' : `Show all ${history.length} scans`}
+              </button>
+            )}
           </div>
         )}
       </main>

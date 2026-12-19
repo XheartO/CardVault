@@ -553,3 +553,17 @@ input:focus, select:focus { outline-color: #22d3ee; }
 .top3-row{align-items:center;gap:12px;text-align:left}
 .top3-row img,.top3-row .thumb-missing{width:44px;height:62px;flex:none;object-fit:cover;border-radius:6px;background:var(--surface2)}
 @media (prefers-reduced-motion:reduce){.candidate-card{transition:none}.candidate-card:active{transform:none}}
+
+/* Profile cleanup (Dec 18, 2026): one hero header, stats up top, grouped settings */
+.profile-hero { background: linear-gradient(135deg, rgba(34,211,238,.16), rgba(168,85,247,.22), rgba(236,72,153,.16)), var(--surface);
+  border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin: 12px 0; }
+.profile-hero-name { font-size: 20px; }
+.secure-warning { background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.55);
+  border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; margin: 12px 0; }
+.profile-settings > summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; list-style: none; }
+.profile-settings > summary::-webkit-details-marker { display: none; }
+.profile-settings > summary b { font-size: 17px; }
+.profile-settings > summary b::after { content: ' ▸'; color: var(--muted); }
+.profile-settings[open] > summary b::after { content: ' ▾'; }
+.settings-sub { border-top: 1px solid var(--border); padding: 14px 0 6px; margin-top: 14px; }
+.settings-sub h3 { margin: 0 0 8px; font-size: 15px; }
