@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getMyProfile, getMyProgress, updateProfile, setFlair, getFrontImages } from '../../supabase'
 import {
-  XP_TABLE, SELLER_RANKS, PROFILE_ACCENTS, PROFILE_BANNERS, SHOWCASE_MAX, PINNED_BADGES_MAX,
-  normalizeCollectorProgress, sellerSummary, awardLocalXp, readLocalXpState, resetLocalXp,
+  XP_TABLE, PROFILE_ACCENTS, PROFILE_BANNERS, SHOWCASE_MAX, PINNED_BADGES_MAX,
+  normalizeCollectorProgress, sellerSummary, emptyLocalXpState,
   readCustomization, writeCustomization, togglePinned, accentById, bannerById,
 } from './leveling'
 import { BADGE_CATEGORIES, RARITIES, deriveBadgeStats, evaluateBadges, badgeSummary } from './badges'
@@ -87,8 +87,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   const [draft, setDraft] = useState(null) // customization form draft; null = not editing values yet
   const [saveMsg, setSaveMsg] = useState('')
   const [saving, setSaving] = useState(false)
-  const [localXp, setLocalXp] = useState(() => readLocalXpState())
-  const [demoMsg, setDemoMsg] = useState('')
   const [badgeCat, setBadgeCat] = useState('all')
   const [showGuide, setShowGuide] = useState(false)
   const [xpOpen, setXpOpen] = useState(false)
@@ -125,7 +123,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     () => normalizeCollectorProgress(progressData, { collectionCount }),
     [progressData, collectionCount],
   )
-  const seller = useMemo(() => sellerSummary(localXp), [localXp])
+  const seller = useMemo(() => sellerSummary(emptyLocalXpState()), [])
 
   const stats = useMemo(
     () => deriveBadgeStats({ collection: items, progress: collector, seller, customization: custom, profile }),
@@ -225,15 +223,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     setCustom(writeCustomization({ ...custom, pinnedBadgeIds: ids }))
   }
 
-  function demoAward(event, opts, label) {
-    const res = awardLocalXp(event, opts)
-    setLocalXp(res.state)
-    setDemoMsg(res.xpAwarded > 0
-      ? `Demo: +${res.xpAwarded} seller XP (${label}) — preview only, on this device.`
-      : `Demo: no XP awarded (${res.reason.replaceAll('_', ' ')}).`)
-  }
-
-
   return (
     <div className="ph-hub" style={{ '--ph-accent': accent.color }}>
       {/* ---- Identity strip (single header lives in App) ---- */}
@@ -312,23 +301,10 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
           )}
         </TrackCard>
 
-        <TrackCard kind="seller" title="Seller" prog={seller} ladder={SELLER_RANKS}>
-          <div className="ph-chips">
-            <span className="ph-chip"><b>{nf(seller.sales)}</b> sales</span>
-            <span className="ph-chip"><b>{nf(seller.listings)}</b> listings</span>
-            <span className="ph-chip">⚡ <b>{nf(seller.fastShips)}</b> fast ships</span>
-            <span className="ph-chip">⭐ <b>{nf(seller.fiveStarRatings)}</b> five-star</span>
-            {seller.frozen && <span className="ph-chip">⏸️ XP frozen — dispute open</span>}
-            {seller.disputesLost > 0 && <span className="ph-chip">⚠️ <b>{nf(seller.disputesLost)}</b> dispute{seller.disputesLost === 1 ? '' : 's'} lost</span>}
-          </div>
-          <p className="ph-note">
-            <b>Pre-marketplace:</b> seller XP is earned from completed, dispute-free sales once the marketplace
-            launches — it can never be bought or ground out by collecting, and your seller badge stays visible
-            on your profile and listings so buyers can trust it. The numbers here are a preview stored only on
-            this device.
-          </p>
-          <p className="ph-note">Seller progression is a preview only until marketplace transactions are live. No seller XP can be earned or claimed in this build.</p>
-        </TrackCard>
+        <section className="ph-card" aria-label="Seller progression">
+          <h3>🛍️ Seller progression</h3>
+          <p className="ph-note">Unlocks when the marketplace launches. Seller levels, badges, and trust history will be earned only through real completed transactions. No preview sales or simulated seller XP are counted.</p>
+        </section>
       </div>
 
       {/* ---- Badge wall ---- */}
