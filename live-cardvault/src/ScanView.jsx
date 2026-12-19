@@ -1,0 +1,376 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
+  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber,
+} from './supabase'
+import CardDetail from './CardDetail'
+import Icon from './Icon'
+import SetMatches, { SetPicker, useSets } from './SetSearch'
+import { isIdentified, ocrNumber } from './scanRules'
+import { didYouMeanCandidates, ocrReadHint, showDidYouMean } from './scanCandidates'
+import { pickOcrCard, decideAnswer } from './ocrTieBreak'
+import { recordScanFeedback } from './features/scanfeedback/feedback'
+import { awardLocalXp } from './features/profile/leveling'
+import BulkScan from './features/dec18/BulkScan.jsx'
+
+// Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
+// card guide, capture button, and gallery upload in the bottom-left.
+// Capture grabs the frame to canvas -> JPEG -> same upload/session/poll flow
+// as a gallery pick. If the camera is blocked, show the error + upload + retry.
+
+export default function ScanView({ onOpenCard, onSaved }) {
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+  const fileRef = useRef(null)
+  const [camError, setCamError] = useState('')
+  const [phase, setPhase] = useState('camera') // camera | uploading | polling | result | failed
+  const [status, setStatus] = useState('')
+  const [session, setSession] = useState(null)
+  const [topCards, setTopCards] = useState([]) // resolved card rows for top-3
+  const [disagreeCard, setDisagreeCard] = useState(null)
+  const [ocrCard, setOcrCard] = useState(null) // card named by the printed number + name
+  const [picked, setPicked] = useState(null)
+  const [flashOn, setFlashOn] = useState(false)
+  async function toggleFlash() {
+    const track = streamRef.current?.getVideoTracks?.()[0]
+    if (!track?.applyConstraints) { setStatus('Flash is not available on this camera.'); return }
+    try { await track.applyConstraints({ advanced: [{ torch: !flashOn }] }); setFlashOn(!flashOn) }
+    catch { setStatus('Flash is not available on this camera.') }
+  }
+  const feedbackSentRef = useRef(new Set())
+  function logFeedback(action, cardId, rank) {
+    if (!session?.id) return
+    const key = `${session.id}:${action}:${cardId ?? ''}`
+    if (feedbackSentRef.current.has(key)) return
+    feedbackSentRef.current.add(key)
+    recordScanFeedback({ sessionId: session.id, action, cardId, rank })
+    // Streak dates for engagement hub
+    try {
+      const k = 'iridesmint_scan_dates'; const today = new Date().toISOString().slice(0, 10)
+      const days = JSON.parse(localStorage.getItem(k) || '[]')
+      if (!days.includes(today)) localStorage.setItem(k, JSON.stringify([...days, today]))
+    } catch { /* local only */ }
+  }
+  const sets = useSets()
+  const [setId, setSetId] = useState('') // kept between scans
+
+  async function startCamera() {
+    setCamError('')
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: false,
+      })
+      streamRef.current = stream
+      if (videoRef.current) videoRef.current.srcObject = stream
+    } catch (e) {
+      setCamError(`Camera unavailable: ${e.name === 'NotAllowedError' ? 'permission denied — allow camera access and retry, or upload a photo instead.' : e.message}`)
+    }
+  }
+
+  useEffect(() => {
+    startCamera()
+    return () => streamRef.current?.getTracks().forEach((t) => t.stop())
+  }, [])
+
+  function captureBlob() {
+    const video = videoRef.current
+    if (!video || !video.videoWidth) throw new Error('Camera is not ready yet')
+    const max = 1600
+    const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+    return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not capture frame'))), 'image/jpeg', 0.9))
+  }
+
+  async function runScan(blob) {
+    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
+    setPhase('uploading')
+    setStatus('Uploading photo…')
+    try {
+      await runSession(await uploadScanPhoto(blob), setId)
+    } catch (e) {
+      setStatus(`Scan failed: ${e.message}`)
+      setPhase('failed')
+    }
+  }
+
+  // Re-run the photo already uploaded, searching only the set the user picked.
+  async function rescanInSet() {
+    if (!session?.photo_url || !setId) return
+    setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
+    setPhase('polling'); setStatus('Searching that set…')
+    try {
+      await runSession(session.photo_url, setId)
+    } catch (e) {
+      setStatus(`Scan failed: ${e.message}`)
+      setPhase('failed')
+    }
+  }
+
+  async function runSession(photoUrl, scopeSetId) {
+    setStatus('Creating scan session…')
+    const sid = await createScanSession(photoUrl, scopeSetId)
+    setPhase('polling')
+    setStatus('Identifying your card…')
+    const row = await pollScanSession(sid, (r) => {
+      if (r.status === 'pending') setStatus('Identifying your card…')
+    })
+    setSession(row)
+    if (row.status === 'failed') { setPhase('failed'); return }
+
+    const cands = row.candidates || {}
+    const top3 = cands.top3 || []
+    const resolved = []
+    for (const c of top3) {
+      const card = await getCardById(c.card_id)
+      if (card) resolved.push({ ...card, similarity: c.similarity, card_number: c.card_number || card.card_number, subject_name: c.subject_name || card.subject_name })
+    }
+    setTopCards(resolved)
+
+    // The printed number and name are stronger evidence than a near-tie in
+    // the photo match, so they can name the card on their own.
+    const ocr0 = cands.ocr || {}
+    const num = ocrNumber(ocr0.raw_text) || ocr0.number
+    if (num && ocr0.raw_text) {
+      try {
+        const found = pickOcrCard({
+          rawText: ocr0.raw_text,
+          cardsWithNumber: await getCardsByNumber(num),
+          visionIds: resolved.map((c) => c.id),
+          setId: scopeSetId,
+          sets,
+        })
+        if (found) setOcrCard(found.card)
+      } catch { /* the photo match still decides */ }
+    }
+
+    // OCR disagree: resolve the OCR-indicated card via identify_card and
+    // show BOTH cards for the user to pick (no session update exists).
+    const ocr = cands.ocr || {}
+    if (ocr.verdict === 'disagree' && ocr.number && resolved[0]?.set_id) {
+      try {
+        const rows = await identifyCard({ setId: resolved[0].set_id, cardNumber: ocr.number })
+        if (rows[0] && rows[0].card_id !== resolved[0].id) {
+          const alt = await getCardById(rows[0].card_id)
+          if (alt) setDisagreeCard({ ...alt, similarity: null, ocrIndicated: true })
+        }
+      } catch { /* disagree card is a bonus — top-3 still shows */ }
+    }
+    setPhase('result')
+  }
+
+  async function onCapture() {
+    try { runScan(await captureBlob()) } catch (e) { setStatus(`Capture failed: ${e.message}`) }
+  }
+
+  async function onFile(e) {
+    const f = e.target.files?.[0]
+    if (!f) return
+    try { runScan(await downscaleImage(f)) } catch (err) { setStatus(`Could not read that photo: ${err.message}`) }
+    e.target.value = ''
+  }
+
+  if (phase === 'result' && session) {
+    const cands = session.candidates || {}
+    const ocr = cands.ocr || {}
+    const top1 = topCards[0]
+    // With a set chosen, a match from another set is not an answer.
+    const visionOk = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
+    // A confident photo match that names a different card than the printed
+    // number does is a real conflict: show both instead of choosing.
+    const { answer, conflict } = decideAnswer({
+      ocrCard, top1, autoAccept: cands.auto_accept === true, margin: cands.margin, visionOk,
+    })
+    const identified = !!answer
+    const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
+    // Not auto-accepted but the photo match has candidates: offer them as
+    // tappable "Did you mean?" cards instead of a "Not identified" dead-end.
+    const showCandidates = showDidYouMean({ identified, showPickTwo, topCards })
+    const candidates = showCandidates ? didYouMeanCandidates(topCards, sets) : []
+    const hint = ocrReadHint(ocr, topCards)
+    const hintLine = hint && (
+      <p className="ocr-hint">
+        OCR read{hint.name ? <> <strong>{hint.name}</strong></> : null}
+        {hint.name && hint.number ? ' · ' : hint.number ? ' ' : ''}
+        {hint.number ? <>#{hint.number}</> : null}
+      </p>
+    )
+    const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }
+    if (picked) {
+      return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} scanSessionId={session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
+    }
+    return (
+      <div className="scan-result">
+        <h2>Scan result</h2>
+        {session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
+        {showCandidates ? (
+          <section className="did-you-mean" aria-label="Possible matches">
+            <h3>Did you mean?</h3>
+            <p className="muted">We couldn&apos;t auto-confirm this one — tap the card that matches yours.</p>
+            {hintLine}
+            {candidates.map(({ card: c, rank, name, number, setName, similarityPct }) => (
+              <button
+                key={c.id}
+                className="candidate-card"
+                onClick={() => { logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}
+                aria-label={`Pick ${name}${number ? ` number ${number}` : ''}${setName ? ` from ${setName}` : ''}${similarityPct != null ? `, ${similarityPct}% match` : ''}`}
+              >
+                <PickThumb cardId={c.id} />
+                <span className="candidate-main">
+                  <span className="candidate-name"><span className="candidate-rank">#{rank}</span> {name}</span>
+                  {(number || setName) && (
+                    <span className="candidate-meta">{[number ? `#${number}` : '', setName].filter(Boolean).join(' · ')}</span>
+                  )}
+                </span>
+                {similarityPct != null && <span className="candidate-sim">{similarityPct}% match</span>}
+              </button>
+            ))}
+            <button className="btn-ghost" onClick={rejectNone}>None of these</button>
+          </section>
+        ) : !identified && !showPickTwo && (
+          <div className="not-identified" role="status">
+            <h3>Not identified</h3>
+            {hintLine}
+            <p>We couldn&apos;t tell for sure which card this is. {setId ? 'Pick it from the set below, or retake the photo.' : 'Choose its set below, or retake the photo flat, without glare.'}</p>
+          </div>
+        )}
+        {(identified || showPickTwo) && hintLine}
+        <SetPicker sets={sets} value={setId} onChange={setSetId} />
+        {setId && !identified && session.photo_url && !(cands.scope?.applied === true && cands.scope.set_id === setId) && (
+          <button className="btn-primary" onClick={rescanInSet}>Search this set with my photo</button>
+        )}
+        {cands.scope?.set_id && cands.scope.applied === false && (
+          <p className="muted">That set has no photo references yet, so all sets were searched.</p>
+        )}
+        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); setPicked(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        <div className="ocr-line">
+          {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
+          {ocr.verdict === 'disagree' && <span className="ocr warn">⚠ OCR disagrees with the top match — pick the right card</span>}
+          {ocr.verdict === 'unknown' && <span className="ocr muted">Couldn&apos;t confirm a card number from the photo</span>}
+          {identified && session.confidence != null && <span className="muted"> · Confidence {Math.round(session.confidence * 100)}%</span>}
+        </div>
+
+        {showPickTwo && (
+          <div className="pick-two">
+            <h3>Which card is this?</h3>
+            <p className="muted">OCR read a different card number than the top photo match. Tap the right one.</p>
+            {[top1, conflict ? ocrCard : disagreeCard].filter(Boolean).map((c) => (
+              <button key={c.id} className="pick-card" onClick={() => { if (c === top1) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, 2); awardLocalXp('verified_scan'); setPicked(c) }}>
+                <PickThumb cardId={c.id} />
+                <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {identified && !showPickTwo && (
+          <div className="top-match">
+            <p className="detected-pill">Card detected ✓</p><div className="scan-result-pills"><span className="scan-pill">◆ Identified</span>{session.confidence != null && <span className="scan-pill">⚡ {Math.round(session.confidence * 100)}% match</span>}</div>
+            <button className="pick-card" onClick={() => {
+              if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id)
+              else { const r = topCards.indexOf(answer); if (r >= 0) logFeedback('picked_candidate', answer.id, r + 1); else logFeedback('corrected_search', answer.id) }
+              awardLocalXp('verified_scan'); setPicked(answer)
+            }}>
+              <PickThumb cardId={answer.id} />
+              <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
+            </button>
+            <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
+            <div className="scan-action-row">
+              <button className="scan-action" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}><Icon name="refresh" size={17} /> Rescan</button>
+              <button className="scan-action" onClick={() => setPicked(answer)}><Icon name="info" size={17} /> Details</button>
+              <button className="scan-action" onClick={toggleFlash} aria-pressed={flashOn}><Icon name="bolt" size={17} /> Flash</button>
+            </div>
+            <p className="muted">Opens details to confirm grade and save — nothing is added until you confirm.</p>
+          </div>
+        )}
+
+        {/* When not identified, the "Did you mean?" cards above replace this
+            list; it remains for the identified / pick-two flows. */}
+        {topCards.length > 0 && (identified || showPickTwo) && (!identified || topCards.length > 1) && (
+          <div className="top3">
+            <h3>Top matches</h3>
+            {didYouMeanCandidates(topCards, sets).map(({ card: c, rank, name, number, setName, similarityPct }) => (
+              <button key={c.id} className="top3-row" onClick={() => { if (rank === 1 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}>
+                <PickThumb cardId={c.id} />
+                <span className="candidate-main">
+                  <span className="candidate-name">#{rank} {number ? `#${number} ` : ''}{name}</span>
+                  {setName && <span className="candidate-meta">{setName}</span>}
+                </span>
+                <span className="muted">{similarityPct != null ? `${similarityPct}%` : ''}</span>
+              </button>
+            ))}
+            {identified && cands.margin != null && topCards.length >= 2 && (
+              <p className="muted">Margin between #1 and #2: {(cands.margin * 100).toFixed(1)}% — {cands.margin < 0.05 ? 'close call, check carefully' : 'clear match'}</p>
+            )}
+          </div>
+        )}
+
+        {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
+        {!showCandidates && (topCards.length > 0 || showPickTwo) && (
+          <button className="btn-ghost" onClick={rejectNone}>None of these</button>
+        )}
+        <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
+      </div>
+    )
+  }
+
+  if (phase === 'failed') {
+    return (
+      <div className="scan-state">
+        <h2>Scan didn&apos;t work</h2>
+        <p>{status}</p>
+        <button className="btn-primary" onClick={() => { setPhase('camera'); startCamera() }}>Try again</button>
+        <button className="btn-ghost" onClick={() => fileRef.current?.click()}>Upload a photo instead</button>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+      </div>
+    )
+  }
+
+  if (phase === 'uploading' || phase === 'polling') {
+    return (
+      <div className="scan-state">
+        <div className="spinner" />
+        <h2>{status}</h2>
+        <p className="muted">This usually takes a few seconds. Don&apos;t close the app.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="scanner">
+      <div className="scan-head"><div><h1>Scan Card</h1><p className="muted">Align card in frame</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+      <div className="viewfinder">
+        {camError ? (
+          <div className="cam-error">
+            <p>{camError}</p>
+            <button className="btn-primary" onClick={startCamera}>Retry camera</button>
+          </div>
+        ) : (
+          <video ref={videoRef} autoPlay playsInline muted />
+        )}
+        <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
+        <div className="scan-set"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
+        <p className="guide-hint">Line the card up inside the frame</p>
+        <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /></button>
+        <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+      </div>
+      {status && <p className="scan-status">{status}</p>}
+      <BulkScan setId={setId} onSaved={onSaved} />
+    </div>
+  )
+}
+
+function PickThumb({ cardId }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    return () => { live = false }
+  }, [cardId])
+  return src ? <img src={src} alt="" /> : <span className="thumb-missing">—</span>
+}

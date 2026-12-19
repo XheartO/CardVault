@@ -1,0 +1,963 @@
+// Supabase data layer for CardVault standalone.
+// Data flow mirrors ~/workspace/cardvault/worker/verify_scope_fix.py exactly:
+// anonymous signup -> storage upload -> signed URL -> scan_sessions insert ->
+// poll until the worker fills in candidates / OCR. All reads via PostgREST
+// with the anon key + the user's JWT. No data is ever invented here.
+
+import { parseAuthRedirect, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
+import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
+
+export const BASE = import.meta.env.VITE_SUPABASE_URL
+export const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
+export const IMG_BASE = `${BASE}/storage/v1/object/public/card-images`
+
+const SESSION_KEY = 'cardvault_session'
+
+function loadSession() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null') } catch { return null }
+}
+function storeSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)) }
+
+function sessionFromAuth(auth) {
+  return {
+    access_token: auth.access_token,
+    refresh_token: auth.refresh_token,
+    user_id: auth.user.id,
+    expires_at: Date.now() + (auth.expires_in || 3600) * 1000,
+  }
+}
+
+async function authFetch(path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { apikey: ANON, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(`Auth ${res.status}: ${JSON.stringify(data)}`)
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
+/** Anonymous sign-in (POST /auth/v1/signup with {}), refreshed when expired. */
+let authInFlight = null
+export function ensureAuth() {
+  // One auth request at a time: parallel callers used to each create their
+  // own anonymous account (or spend the same refresh token).
+  if (!authInFlight) authInFlight = resolveSession().finally(() => { authInFlight = null })
+  return authInFlight
+}
+
+async function resolveSession() {
+  let s = loadSession()
+  if (s && s.expires_at > Date.now() + 60_000) return s
+  if (s?.refresh_token) {
+    try {
+      const auth = await authFetch('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
+      s = sessionFromAuth(auth)
+      storeSession(s)
+      return s
+    } catch (e) {
+      // A new account would hide this user's collection. Only start over
+      // when the server definitively rejects the refresh token; on network
+      // errors, rate limits and server errors keep the session and fail.
+      if (![400, 401, 403].includes(e.status)) throw e
+    }
+  }
+  const auth = await authFetch('/auth/v1/signup', {})
+  s = sessionFromAuth(auth)
+  storeSession(s)
+  return s
+}
+
+export function currentUserId() { return loadSession()?.user_id || null }
+
+/** Generic PostgREST call. opts: { method, body, prefer, count } */
+export async function api(path, opts = {}) {
+  const s = await ensureAuth()
+  const headers = { apikey: ANON, Authorization: `Bearer ${s.access_token}` }
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (opts.prefer) headers.Prefer = opts.prefer
+  const res = await fetch(`${BASE}/rest/v1${path}`, {
+    method: opts.method || 'GET',
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  })
+  const text = await res.text()
+  let data = null
+  try { data = text ? JSON.parse(text) : null } catch { data = null }
+  if (!res.ok) throw new Error(`Supabase ${res.status} on ${path.split('?')[0]}: ${text.slice(0, 200)}`)
+  const count = res.headers.get('content-range')?.split('/')[1]
+  return { data, count: count ? Number(count) : null }
+}
+
+// ---- Catalog ----
+
+let setsCache = null
+export function getSets() {
+  // One shared request: Home, Explore, category browse and featured lookup
+  // all need the set list, and each used to fetch it separately on load.
+  if (!setsCache) {
+    setsCache = api('/sets?select=*&order=season_start_year.asc.nullsfirst&order=name.asc')
+      .then(({ data }) => data || [])
+      .catch((e) => { setsCache = null; throw e })
+  }
+  return setsCache
+}
+
+/** Total catalog size in one count query (never count per set on load:
+ * hundreds of exact-count requests flood the browser and starve the
+ * queries that actually populate Home). */
+export async function countAllCards() {
+  const { count } = await api('/cards?select=id&limit=1', { prefer: 'count=exact' })
+  return count ?? 0
+}
+
+/** Catalog categories (sports + trading card games), straight from the table. */
+export async function getCategories() {
+  const { data } = await api('/categories?select=id,slug,name,sport,league&order=name.asc')
+  return data || []
+}
+
+/** Live card count for one category. cards.category is a text slug. */
+export async function countCardsInCategory(slug) {
+  const { count } = await api(`/cards?select=id&category=eq.${encodeURIComponent(slug)}&limit=1`, { prefer: 'count=exact' })
+  return count ?? 0
+}
+
+/** A handful of real cards from one category; rookies first where the category has them. */
+export async function getCategoryCards(slug, limit = 6) {
+  const q = encodeURIComponent(slug)
+  const { data: rookies } = await api(`/cards?select=*&category=eq.${q}&is_rookie=eq.true&limit=${limit}`)
+  let rows = rookies || []
+  if (rows.length < limit) {
+    const { data } = await api(`/cards?select=*&category=eq.${q}&limit=${limit}`)
+    const seen = new Set(rows.map((c) => c.id))
+    rows = rows.concat((data || []).filter((c) => !seen.has(c.id))).slice(0, limit)
+  }
+  return rows
+}
+
+export async function countCardsInSet(setId) {
+  const { count } = await api(`/cards?select=id&set_id=eq.${setId}&limit=1`, { prefer: 'count=exact' })
+  return count ?? 0
+}
+
+export async function getCardsForSet(setId) {
+  const { data } = await api(`/cards?select=*&set_id=eq.${setId}&limit=2000`)
+  return data || []
+}
+
+/** Cards by a list of ids (PostgREST in-list). */
+export async function getCardsByIds(ids) {
+  if (!ids.length) return []
+  const { data } = await api(`/cards?select=*&id=in.(${ids.join(',')})&limit=${ids.length}`)
+  return data || []
+}
+
+/** First card ids of a set (for a representative image lookup). */
+export async function getCardIdsForSet(setId, limit = 24) {
+  const { data } = await api(`/cards?select=id&set_id=eq.${setId}&order=card_number.asc&limit=${limit}`)
+  return (data || []).map((r) => r.id)
+}
+
+/** Rookie cards, paginated. */
+export async function getRookieCards(limit = 60, offset = 0) {
+  const { data } = await api(`/cards?select=*&is_rookie=eq.true&limit=${limit}&offset=${offset}`)
+  return data || []
+}
+
+/** Card ids with a recorded sale at a given grade (one observation row per
+ * sale, so callers must dedupe). Paginated by observation, newest first. */
+export async function getCardIdsByGrade(gradeCompany, grade, limit = 1000, offset = 0) {
+  const { data } = await api(
+    `/price_observations?select=card_id&grade_company=eq.${gradeCompany}&grade=eq.${encodeURIComponent(grade)}&order=observed_at.desc&limit=${limit}&offset=${offset}`,
+  )
+  return (data || []).map((r) => r.card_id)
+}
+
+/** Cards of one category (or all when slug is null). rookie: only rookies.
+ * order: 'new' = most recently added first, 'number' = by set then number. */
+export async function getCardsByCategory(slug, { rookie = false, order = 'new', limit = 24, offset = 0 } = {}) {
+  const f = [slug ? `category=eq.${encodeURIComponent(slug)}` : '', rookie ? 'is_rookie=eq.true' : ''].filter(Boolean).join('&')
+  const ord = order === 'new' ? 'created_at.desc,id.asc' : 'set_id.asc,card_number.asc'
+  const { data } = await api(`/cards?select=*&${f ? f + '&' : ''}order=${ord}&limit=${limit}&offset=${offset}`)
+  return data || []
+}
+
+/** Front photos for many cards in one request: { cardId: url }. */
+export async function getFrontImages(ids) {
+  if (!ids.length) return {}
+  const { data } = await api(`/card_images?select=card_id,storage_path&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length}`)
+  const out = {}
+  for (const r of data || []) if (!out[r.card_id]) out[r.card_id] = imageUrl(r.storage_path)
+  return out
+}
+
+/** First front image among a list of card ids (one call). */
+export async function getFirstImageForCardIds(ids) {
+  if (!ids.length) return null
+  const { data } = await api(
+    `/card_images?select=storage_path,card_id&card_id=in.(${ids.join(',')})&side=eq.front&limit=1`,
+  )
+  return data?.[0] || null
+}
+
+export async function getCardById(cardId) {
+  const { data } = await api(`/cards?select=*&id=eq.${cardId}&limit=1`)
+  return data?.[0] || null
+}
+
+export async function getSetById(setId) {
+  const { data } = await api(`/sets?select=*&id=eq.${setId}&limit=1`)
+  return data?.[0] || null
+}
+
+export async function getCardImage(cardId) {
+  const { data } = await api(`/card_images?select=storage_path,side,source&card_id=eq.${cardId}&side=eq.front&limit=1`)
+  return data?.[0] || null
+}
+
+/** Back of the card, display only. Backs carry no embedding and are never used
+ * for matching. Returns null when no back has been added yet. */
+export async function getCardBackImage(cardId) {
+  const { data } = await api(`/card_images?select=storage_path,source&card_id=eq.${cardId}&side=eq.back&limit=1`)
+  return data?.[0] || null
+}
+
+export function imageUrl(storagePath) {
+  if (!storagePath) return null
+  // Some early rows stored the full public URL as storage_path; use those
+  // as-is instead of prepending IMG_BASE a second time (which broke the
+  // image, e.g. the 1986-87 Fleer MJ rookie).
+  if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) return storagePath
+  return `${IMG_BASE}/${storagePath}`
+}
+
+// Set display name: season + manufacturer + name, dropping a part whose
+// text is already contained in a longer part (e.g. manufacturer "Fleer"
+// inside name "Fleer Basketball" rendered "1986-87 Fleer Fleer Basketball").
+export function displaySetName(set) {
+  if (!set) return ''
+  const parts = [set.season, set.manufacturer, set.name].filter(Boolean)
+  const seen = new Set()
+  const uniq = parts.filter((p) => {
+    const k = String(p).toLowerCase()
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  return uniq
+    .filter((p) => !uniq.some((q) => q.length > p.length && String(q).toLowerCase().includes(String(p).toLowerCase())))
+    .join(' ')
+}
+
+/** Identify by set+number (exact, confidence 1.0) or by player name (fuzzy). */
+/** All catalog cards with this printed number (a few hundred at most). */
+export async function getCardsByNumber(number) {
+  const { data } = await api(`/cards?select=*&card_number=eq.${encodeURIComponent(number)}&limit=1000`)
+  return data || []
+}
+
+export async function identifyCard({ setId, cardNumber, player }) {
+  const body = {}
+  if (setId) body.p_set_id = setId
+  if (cardNumber) body.p_card_number = String(cardNumber)
+  if (player) body.p_player = player
+  const { data } = await api('/rpc/identify_card', { method: 'POST', body })
+  return data || []
+}
+
+/** Home catalog search by card/player name, card number, or set
+ * (set name / manufacturer / season). Returns full card rows with
+ * set_name attached, deduped and ranked; real catalog rows only. */
+export async function searchCards(query, limit = 24) {
+  const q = sanitizeSearchTerm(query)
+  if (q.length < 2) return []
+  const like = encodeURIComponent(`*${q}*`)
+  const byName = api(`/cards?select=*&or=(subject_name.ilike.${like},name.ilike.${like},card_number.eq.${encodeURIComponent(q)})&limit=${limit}`)
+    .then(({ data }) => data || []).catch(() => [])
+  const bySet = (async () => {
+    const all = await getSets().catch(() => [])
+    const t = q.toLowerCase()
+    const hit = all.filter((s) => [s.name, s.manufacturer, s.season].filter(Boolean).join(' ').toLowerCase().includes(t)).slice(0, 8)
+    if (!hit.length) return []
+    const { data } = await api(`/cards?select=*&set_id=in.(${hit.map((s) => s.id).join(',')})&limit=${limit}`).catch(() => ({ data: [] }))
+    return data || []
+  })()
+  const [nameRows, setRows, allSets] = await Promise.all([byName, bySet, getSets().catch(() => [])])
+  const setNames = Object.fromEntries((allSets || []).map((s) => [s.id, displaySetName(s)]))
+  return mergeSearchResults([nameRows, setRows], q, limit)
+    .map((c) => ({ ...c, set_name: c.set_name || setNames[c.set_id] || '' }))
+}
+
+/** Find one card by set lookup (manufacturer + season year) and card number. */
+export async function findCard(manufacturer, seasonYear, cardNumber, setName) {
+  const sets = await getSets()
+  const set = sets.find((x) => x.manufacturer === manufacturer && x.season_start_year === seasonYear
+    && (!setName || x.name === setName))
+  if (!set) return null
+  const rows = await identifyCard({ setId: set.id, cardNumber })
+  return rows[0] || null
+}
+
+// ---- Prices (never invented: only rows from price_observations) ----
+
+export async function getLatestPrice(cardId) {
+  const { data } = await api(
+    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=1`,
+  )
+  return data?.[0] || null
+}
+
+export async function getSales(cardId, limit = 25) {
+  const { data } = await api(
+    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=${limit}`,
+  )
+  return data || []
+}
+
+export async function getLatestPrices(cardIds) {
+  const out = {}
+  await Promise.all(cardIds.map(async (id) => { out[id] = await getLatestPrice(id) }))
+  return out
+}
+
+/** Daily price_history points (migration 0015, public read) for many cards,
+ * newest first. Empty when history has not accumulated yet — callers must
+ * treat that as "no change basis", never as $0 movement. */
+export async function getPriceHistoryForCards(cardIds, limit = 2000) {
+  const ids = [...new Set((cardIds || []).filter((id) => id != null))]
+  if (!ids.length) return []
+  const { data } = await api(
+    `/price_history?select=card_id,price,captured_on,condition_kind&card_id=in.(${ids.join(',')})&condition_kind=eq.raw&order=captured_on.desc&limit=${limit}`,
+  )
+  return data || []
+}
+
+// ---- Collection ----
+
+export async function getCollection() {
+  const s = await ensureAuth()
+  const all = []
+  const page = 1000 // PostgREST returns at most this many rows per request
+  for (let offset = 0; ; offset += page) {
+    const { data } = await api(
+      `/collection_items?select=*,cards(*)&user_id=eq.${s.user_id}&order=created_at.desc,id.desc&limit=${page}&offset=${offset}`,
+    )
+    all.push(...(data || []))
+    if (!data || data.length < page) return all
+  }
+}
+
+// Condition values: the DB check constraint only allows lowercase slugs
+// (mint, near_mint, excellent, very_good, good, fair, poor, damaged).
+// The save form shows human labels, so normalize before sending and
+// prettify when displaying a stored value.
+const CONDITION_LABELS = {
+  mint: 'Mint',
+  near_mint: 'Near Mint',
+  excellent: 'Excellent',
+  very_good: 'Very Good',
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  damaged: 'Damaged',
+}
+export function normalizeCondition(value) {
+  if (!value) return null
+  const slug = String(value).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return CONDITION_LABELS[slug] ? slug : null
+}
+export function displayCondition(value) {
+  if (!value) return ''
+  return CONDITION_LABELS[String(value).trim().toLowerCase()] || String(value)
+}
+
+export const CONDITION_OPTIONS = Object.entries(CONDITION_LABELS)
+
+// Older saves folded the holder into notes as "Holder: X — notes".
+export function splitLegacyHolder(item) {
+  const notes = item?.notes || ''
+  if (item?.holder) return { holder: item.holder, notes }
+  const m = notes.match(/^Holder: (.*?)(?: — ([\s\S]*))?$/)
+  return m ? { holder: m[1], notes: m[2] || '' } : { holder: '', notes }
+}
+
+/** Validate form values and map them to collection_items columns. Throws a
+ * readable message instead of silently dropping what the user typed. */
+export function itemFields({ holder, gradeCompany, grade, cert, condition, purchasePrice, notes, quantity }) {
+  const text = (v) => String(v ?? '').trim() || null
+  const qty = Number(String(quantity ?? 1).trim())
+  if (!Number.isInteger(qty) || qty < 1 || qty > 100000) throw new Error('Quantity must be a whole number, 1 or more.')
+  const priceText = String(purchasePrice ?? '').replace(/[$,\s]/g, '')
+  const price = priceText === '' ? null : Number(priceText)
+  if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error('Purchase price must be a number, like 12.50.')
+  if (text(gradeCompany) && !text(grade)) throw new Error('Enter the grade, or choose Ungraded.')
+  if (!text(gradeCompany) && text(grade)) throw new Error('Choose the grade company for that grade.')
+  return {
+    holder: text(holder),
+    quantity: qty,
+    grade_company: text(gradeCompany),
+    grade: text(grade),
+    certification_number: text(cert),
+    condition: normalizeCondition(condition),
+    purchase_price: price,
+    notes: text(notes),
+  }
+}
+
+export async function saveToCollection({ cardId, ...form }) {
+  const fields = itemFields(form)
+  const s = await ensureAuth()
+  const { data } = await api('/collection_items', {
+    method: 'POST',
+    body: { user_id: s.user_id, card_id: cardId, ...fields },
+    prefer: 'return=representation',
+  })
+  return data?.[0] || null
+}
+
+export async function updateCollectionItem(itemId, form) {
+  const body = itemFields(form)
+  const s = await ensureAuth()
+  const { data } = await api(`/collection_items?id=eq.${itemId}&user_id=eq.${s.user_id}`, {
+    method: 'PATCH',
+    body,
+    prefer: 'return=representation',
+  })
+  // Row-level security makes a refused update look like success with 0 rows.
+  if (!data?.[0]) throw new Error('That card is no longer in your collection.')
+  return data[0]
+}
+
+/** Delete items one at a time so one blocked card doesn't stop the rest.
+ * Returns { deleted: [ids], failed: [{ id, message }] }. */
+export async function deleteCollectionItems(ids) {
+  const s = await ensureAuth()
+  const deleted = []
+  const failed = []
+  for (const id of ids) {
+    try {
+      const { data } = await api(`/collection_items?id=eq.${id}&user_id=eq.${s.user_id}`, {
+        method: 'DELETE',
+        prefer: 'return=representation',
+      })
+      if (data?.length) deleted.push(id)
+      else failed.push({ id, message: 'That card is no longer in your collection.' })
+    } catch (e) {
+      failed.push({
+        id,
+        message: /23503|foreign key/i.test(e.message)
+          ? 'This card is attached to a listing, so it can\u2019t be removed.'
+          : e.message,
+      })
+    }
+  }
+  return { deleted, failed }
+}
+
+/** Scan photo links are signed for one hour. Re-sign the stored ones so
+ * photos still show later. Returns { storedUrl: freshUrl }. */
+export async function signScanPhotos(urls) {
+  const marker = '/object/sign/card-scans/'
+  const byPath = {}
+  for (const u of urls) {
+    if (!u || !u.includes(marker)) continue
+    const path = decodeURIComponent(u.split(marker)[1].split('?')[0])
+    ;(byPath[path] ||= []).push(u)
+  }
+  const paths = Object.keys(byPath)
+  if (!paths.length) return {}
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/storage/v1/object/sign/card-scans`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600, paths }),
+  })
+  if (!res.ok) return {}
+  const out = {}
+  for (const row of await res.json()) {
+    if (!row.signedURL) continue
+    for (const u of byPath[row.path] || []) out[u] = `${BASE}/storage/v1${row.signedURL}`
+  }
+  return out
+}
+
+// ---- Scan flow ----
+
+function uniqueName() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`
+}
+
+export async function uploadScanPhoto(blob) {
+  const s = await ensureAuth()
+  const filename = uniqueName()
+  const path = `${s.user_id}/${filename}`
+  const up = await fetch(`${BASE}/storage/v1/object/card-scans/${path}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'image/jpeg' },
+    body: blob,
+  })
+  if (!up.ok) throw new Error(`Photo upload failed (${up.status})`)
+  const signRes = await fetch(`${BASE}/storage/v1/object/sign/card-scans/${path}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600 }),
+  })
+  const signed = await signRes.json()
+  if (!signRes.ok) throw new Error(`Signing photo failed (${signRes.status})`)
+  return `${BASE}/storage/v1${signed.signedURL}`
+}
+
+/** setId (optional) is the set the user picked: the worker then searches only
+ * that set. Empty/absent = any set (the default). If the database does not
+ * have the set_id column yet, the scan is created unscoped instead of failing. */
+export async function createScanSession(photoUrl, setId) {
+  const s = await ensureAuth()
+  const body = { user_id: s.user_id, status: 'pending', photo_url: photoUrl }
+  const insert = (b) => api('/scan_sessions', { method: 'POST', body: b, prefer: 'return=representation' })
+  let data
+  try {
+    ({ data } = await insert(setId ? { ...body, set_id: setId } : body))
+  } catch (e) {
+    if (!setId || !/set_id|PGRST204|42703/.test(String(e.message))) throw e
+    ;({ data } = await insert(body))
+  }
+  if (data?.[0]?.id) return data[0].id
+  const { data: rows } = await api(`/scan_sessions?user_id=eq.${s.user_id}&order=created_at.desc&limit=1`)
+  if (!rows?.[0]?.id) throw new Error('Could not create scan session')
+  return rows[0].id
+}
+
+export async function insertScanImage(sessionId, storagePath) {
+  const s = await ensureAuth()
+  await api('/scan_images', {
+    method: 'POST',
+    body: { session_id: sessionId, user_id: s.user_id, side: 'front', storage_path: storagePath },
+  })
+}
+
+export async function getScanSession(sessionId) {
+  const { data } = await api(
+    `/scan_sessions?id=eq.${sessionId}&select=id,status,identified_card_id,confidence,candidates,ocr_text,ocr_verified,photo_url`,
+  )
+  return data?.[0] || null
+}
+
+/** Poll every 3s until done/failed (timeout ~180s). Returns the final row. */
+export async function pollScanSession(sessionId, onTick) {
+  const deadline = Date.now() + 180_000
+  for (;;) {
+    const row = await getScanSession(sessionId)
+    if (onTick) onTick(row)
+    if (!row) throw new Error('Scan session not found')
+    if (row.status === 'done' || row.status === 'failed') return row
+    if (Date.now() > deadline) throw new Error('Scan timed out — the worker did not finish in 3 minutes')
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+}
+
+export async function getScanHistory(limit = 25) {
+  const s = await ensureAuth()
+  const { data } = await api(
+    `/scan_sessions?select=id,status,identified_card_id,confidence,ocr_verified,photo_url,created_at&user_id=eq.${s.user_id}&order=created_at.desc&limit=${limit}`,
+  )
+  return data || []
+}
+
+/** Downscale an image blob/file to a JPEG, max dimension ~1600px. */
+export function downscaleImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      const max = 1600
+      const scale = Math.min(1, max / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * scale)
+      canvas.height = Math.round(img.height * scale)
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(url)
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode photo'))), 'image/jpeg', 0.88)
+    }
+    img.onerror = () => reject(new Error('Could not read that photo'))
+    img.src = url
+  })
+}
+
+export const fmtPrice = (n) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(n))
+
+export const fmtDate = (iso) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** Natural card-number sort: numeric when possible, lexical otherwise. */
+export function cardNumberSort(a, b) {
+  const na = Number(a), nb = Number(b)
+  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb
+  return String(a).localeCompare(String(b), undefined, { numeric: true })
+}
+
+// ---- Profiles (Phase 1: public profiles + public collections) ----
+
+export const AVATAR_BASE = `${BASE}/storage/v1/object/public/avatars`
+export const DEFAULT_AVATARS = [
+  '/avatars/avatar-1.png',
+  '/avatars/avatar-2.png',
+  '/avatars/avatar-3.png',
+  '/avatars/avatar-4.png',
+  '/avatars/avatar-5.png',
+  '/avatars/avatar-6.png',
+]
+
+const PROFILE_COLS = 'id,username,display_name,avatar_url,created_at,collection_public,is_og,og_since,is_beta_tester,beta_joined_at'
+
+/** The signed-in user's own profile row (created by trigger on signup). */
+export async function getMyProfile() {
+  const s = await ensureAuth()
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&id=eq.${s.user_id}&limit=1`)
+  return data?.[0] || null
+}
+
+export async function getProfileByUsername(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return null
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&username=eq.${encodeURIComponent(name)}&limit=1`)
+  return data?.[0] || null
+}
+
+/** Public collection via the SECURITY DEFINER RPC. Returns only the safe
+ * columns the RPC exposes — never purchase_price or notes. Empty array
+ * when the profile is private or the username does not exist. */
+export async function getPublicCollection(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return []
+  const { data } = await api('/rpc/get_public_collection', { method: 'POST', body: { p_username: name } })
+  return data || []
+}
+
+/** Username / display-name search (ilike). Profiles are readable by any
+ * signed-in user under the existing SELECT policy. */
+export async function searchProfiles(q) {
+  const query = String(q || '').trim()
+  if (query.length < 2) return []
+  const pat = encodeURIComponent(`%${query}%`)
+  const { data } = await api(
+    `/profiles?select=${PROFILE_COLS}&username=not.is.null&or=(username.ilike.${pat},display_name.ilike.${pat})&order=username.asc&limit=20`,
+  )
+  return data || []
+}
+
+/** Browsable directory: collectors with a claimed username and a public
+ * collection, oldest first. */
+export async function listPublicCollectors(limit = 50) {
+  const { data } = await api(
+    `/profiles?select=${PROFILE_COLS}&username=not.is.null&collection_public=eq.true&order=created_at.asc&limit=${limit}`,
+  )
+  return data || []
+}
+
+export function validUsername(name) {
+  return /^[a-z0-9_]{3,20}$/.test(String(name || '').trim().toLowerCase())
+}
+
+/** Claim a username. Upsert on id (the row may not exist yet if the
+ * trigger missed). Returns { ok: true, profile } or { ok: false, error }.
+ * The UNIQUE constraint is the race guard: two simultaneous claims for
+ * the same name fail cleanly for the loser with a 409. */
+export async function claimUsername(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!validUsername(name)) return { ok: false, error: 'Use 3–20 lowercase letters, numbers or underscores.' }
+  const s = await ensureAuth()
+  try {
+    const { data } = await api('/profiles', {
+      method: 'POST',
+      body: { id: s.user_id, username: name },
+      prefer: 'resolution=merge-duplicates,return=representation',
+    })
+    return { ok: true, profile: data?.[0] || null }
+  } catch (e) {
+    if (/409|duplicate|unique/i.test(e.message)) return { ok: false, error: 'That username is already taken — try another.' }
+    return { ok: false, error: e.message }
+  }
+}
+
+/** Update own profile fields (display_name, avatar_url, collection_public,
+ * username). Upsert so a missing row is created instead of failing. */
+export async function updateProfile(patch) {
+  const s = await ensureAuth()
+  const body = { id: s.user_id, ...patch }
+  if (body.username !== undefined) body.username = String(body.username).trim().toLowerCase()
+  const { data } = await api('/profiles', {
+    method: 'POST',
+    body,
+    prefer: 'resolution=merge-duplicates,return=representation',
+  })
+  return data?.[0] || null
+}
+
+/** Upload an avatar photo to the public avatars bucket under the user's
+ * own id folder. Returns the public URL. */
+export async function uploadAvatar(file) {
+  const s = await ensureAuth()
+  const blob = await downscaleImage(file)
+  const path = `${s.user_id}/avatar-${Date.now()}.jpg`
+  const up = await fetch(`${BASE}/storage/v1/object/avatars/${path}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'image/jpeg' },
+    body: blob,
+  })
+  if (!up.ok) throw new Error(`Avatar upload failed (${up.status})`)
+  return `${AVATAR_BASE}/${path}`
+}
+
+// ---- Account securing (link the anonymous identity so it survives) ----
+
+/** Current GoTrue user: is_anonymous flag + identities tell the UI whether
+ * this account is secured yet. */
+export async function getCurrentUser() {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/auth/v1/user`, {
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` },
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`Auth ${res.status}`)
+  return data
+}
+
+let settingsCache = null
+export async function getAuthSettings() {
+  if (settingsCache) return settingsCache
+  const res = await fetch(`${BASE}/auth/v1/settings`, { headers: { apikey: ANON } })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`Auth settings ${res.status}`)
+  settingsCache = data
+  return data
+}
+
+/** Email securing: PUT /auth/v1/user { email } sends a confirmation link
+ * to the new address. The identity is linked when the user clicks it;
+ * the user_id (and profile/collection) is preserved. */
+export async function secureWithEmail(email) {
+  const s = await ensureAuth()
+  // redirect_to: the confirmation click must come back to THIS app
+  // (Preview during beta), not the project's default Site URL.
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(`${BASE}/auth/v1/user?redirect_to=${encodeURIComponent(redirectTo)}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: String(email).trim() }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.msg || data?.message || `Email link failed (${res.status})`)
+  sstore.set(LINK_PENDING_KEY, '1')
+  return data
+}
+
+// OAuth round trip. The tab remembers that it started a link, so tokens that
+// show up in the URL are only adopted when this tab asked for them (a crafted
+// link cannot sign someone into another account).
+const LINK_PENDING_KEY = 'cardvault_google_link_pending'
+const LINK_ERROR_KEY = 'cardvault_google_link_error'
+const sstore = {
+  get: (k) => { try { return sessionStorage.getItem(k) } catch { return null } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v) } catch { /* private mode */ } },
+  del: (k) => { try { sessionStorage.removeItem(k) } catch { /* private mode */ } },
+}
+
+/** Runs once at load, before anything calls ensureAuth, so the returned
+ * session is in place before a new anonymous account could be created. */
+function consumeAuthRedirect() {
+  if (typeof window === 'undefined') return
+  const r = parseAuthRedirect(window.location.hash, window.location.search)
+  if (!r.present) return
+  const pending = sstore.get(LINK_PENDING_KEY) === '1'
+  sstore.del(LINK_PENDING_KEY)
+  if (r.error) {
+    if (pending) sstore.set(LINK_ERROR_KEY, r.error)
+  } else if (r.session && shouldAdoptAuthSession({ pending, storedAccessToken: loadSession()?.access_token })) {
+    storeSession(sessionFromAuth({
+      access_token: r.session.access_token,
+      refresh_token: r.session.refresh_token,
+      expires_in: r.session.expires_in,
+      user: { id: r.session.user_id },
+    }))
+  }
+  window.history.replaceState(null, '', window.location.pathname + stripAuthParams(window.location.search))
+}
+consumeAuthRedirect()
+
+/** Message from a failed Google link that just returned to the app, once. */
+export function takeAuthRedirectError() {
+  const m = sstore.get(LINK_ERROR_KEY)
+  sstore.del(LINK_ERROR_KEY)
+  return m || ''
+}
+
+/** Google securing: link the Google identity to this anonymous user.
+ * GET /auth/v1/user/identities/authorize (the same call supabase-js makes for
+ * linkIdentity; POST /user/identities does not exist and 404s) returns the
+ * Google URL as JSON. Needs "Allow manual linking" on in the project's auth
+ * settings. Throws 'google-not-enabled' when the provider is off. Returns the
+ * URL the app must redirect to. */
+export async function linkWithGoogle() {
+  const settings = await getAuthSettings()
+  if (!settings?.external?.google) throw new Error('google-not-enabled')
+  const s = await ensureAuth()
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(
+    `${BASE}/auth/v1/user/identities/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&skip_http_redirect=true`,
+    { headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` } },
+  )
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const msg = data?.msg || data?.message
+    if (/manual linking/i.test(msg || '')) throw new Error('Linking Google to an existing account is switched off in the project’s auth settings (Allow manual linking).')
+    throw new Error(msg || `Google link failed (${res.status})`)
+  }
+  if (!data?.url) throw new Error('Google link failed: no sign-in address returned')
+  sstore.set(LINK_PENDING_KEY, '1')
+  return data.url
+}
+
+/** Returning sign-in by email magic link. create_user:false so a typo'd
+ * address never creates a second empty account; GoTrue answers
+ * otp_disabled when no account exists for that email, which we surface
+ * plainly. The link returns to this app with a session in the URL,
+ * adopted by consumeAuthRedirect (guest sessions are replaced). */
+export async function signInWithEmailLink(email) {
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const res = await fetch(`${BASE}/auth/v1/otp`, {
+    method: 'POST',
+    headers: { apikey: ANON, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: String(email).trim(),
+      create_user: false,
+      options: { email_redirect_to: redirectTo },
+    }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (data?.error_code === 'otp_disabled' || /signups not allowed/i.test(data?.msg || '')) {
+      throw new Error('No IridesMint account uses that email yet. Use the email you secured your account with, or secure this guest account above instead.')
+    }
+    throw new Error(data?.msg || data?.message || `Sign-in link failed (${res.status})`)
+  }
+  sstore.set(LINK_PENDING_KEY, '1')
+  return data
+}
+
+/** Returning sign-in with Google (not linking): the standard authorize
+ * redirect. Returns the URL the app must navigate to. Throws
+ * 'google-not-enabled' when the provider is off. */
+export async function signInWithGoogle() {
+  const settings = await getAuthSettings()
+  if (!settings?.external?.google) throw new Error('google-not-enabled')
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  sstore.set(LINK_PENDING_KEY, '1')
+  return `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`
+}
+
+// ---- Messages (rules are enforced in the database, see
+// migrations/2026-12-05-messaging.sql) ----
+
+const MSG_COLS = 'id,sender_id,recipient_id,body,created_at,read_at'
+
+/** Readable text from a failed request (our trigger messages are plain). */
+export function messageError(e) {
+  const m = String(e?.message || '').match(/"message":"((?:[^"\\]|\\.)*)"/)
+  return m && /username|can't message|too fast/i.test(m[1]) ? m[1] : 'Something went wrong. Check your connection and try again.'
+}
+
+/** Newest 500 messages I sent or received, for the inbox. */
+export async function getRecentMessages() {
+  const { data } = await api(`/messages?select=${MSG_COLS}&order=created_at.desc&limit=500`)
+  return data || []
+}
+
+/** The latest 200 messages with one person, oldest first. */
+export async function getThread(otherId) {
+  const s = await ensureAuth()
+  const me = s.user_id
+  const { data } = await api(
+    `/messages?select=${MSG_COLS}&or=(and(sender_id.eq.${me},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${me}))&order=created_at.desc&limit=200`,
+  )
+  return (data || []).reverse()
+}
+
+export async function sendMessage(recipientId, body) {
+  const s = await ensureAuth()
+  await api('/messages', { method: 'POST', body: { sender_id: s.user_id, recipient_id: recipientId, body: body.trim() } })
+}
+
+export async function markThreadRead(otherId) {
+  const s = await ensureAuth()
+  await api(`/messages?sender_id=eq.${otherId}&recipient_id=eq.${s.user_id}&read_at=is.null`, {
+    method: 'PATCH', body: { read_at: new Date().toISOString() },
+  })
+}
+
+export async function getUnreadCount() {
+  const s = await ensureAuth()
+  const { count } = await api(`/messages?select=id&recipient_id=eq.${s.user_id}&read_at=is.null&limit=1`, { prefer: 'count=exact' })
+  return count || 0
+}
+
+export async function getProfilesByIds(ids) {
+  if (!ids.length) return []
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}&id=in.(${ids.join(',')})`)
+  return data || []
+}
+
+export async function isBlocked(otherId) {
+  const { data } = await api(`/user_blocks?select=blocked_id&blocked_id=eq.${otherId}`)
+  return !!data?.length
+}
+
+export async function setBlocked(otherId, blocked) {
+  const s = await ensureAuth()
+  if (blocked) await api('/user_blocks', { method: 'POST', body: { blocker_id: s.user_id, blocked_id: otherId } })
+  else await api(`/user_blocks?blocker_id=eq.${s.user_id}&blocked_id=eq.${otherId}`, { method: 'DELETE' })
+}
+
+export async function reportMessage(messageId) {
+  const s = await ensureAuth()
+  try {
+    await api('/message_reports', { method: 'POST', body: { message_id: messageId, reporter_id: s.user_id } })
+  } catch (e) {
+    if (!/23505|duplicate/i.test(e.message)) throw e // already reported is fine
+  }
+}
+
+// ---- Progression (server-authoritative; see migrations/2026-12-11-progression.sql) ----
+// The client never sends XP amounts or days. progress_sync() looks at verified
+// server-side rows and the server clock, and is safe to call any number of times.
+
+const rpcJson = async (fn, body = {}) => (await api(`/rpc/${fn}`, { method: 'POST', body })).data
+
+const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null } catch { return null } }
+
+/** Check in for today, award anything newly earned, return the full summary.
+ * Sends the device's IANA time zone (e.g. America/Phoenix) so "today" and the
+ * daily caps follow the user's local day; the server validates it and limits
+ * how often it can change. */
+export const progressSync = () => rpcJson('progress_sync', { p_timezone: localZone() })
+/** Tell the server the unlock notification has been shown. */
+export const ackAchievements = () => rpcJson('ack_achievements')
+/** Read-only summary (no awarding). */
+export const getMyProgress = () => rpcJson('get_my_progress')
+/** Equip flair: 'rank:<n>', 'ach:<code>', or null to clear. */
+export const setFlair = (code) => rpcJson('set_flair', { p_code: code })
+/** Rank, flair and unlocked badges for another collector's profile. */
+export const getPublicProgress = (userId) => rpcJson('get_public_progress', { p_user_id: userId })
+
+// ---- Season Zero exclusive packs (0019; server-rolled, earned only) ----
+export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
+export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })

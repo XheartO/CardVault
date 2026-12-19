@@ -1,0 +1,12 @@
+# Secrets and local-only state — never commit.
+.env
+worker/.env
+*.env
+# The scan worker's model weights and Python environment live outside git.
+models/
+.venv/
+# Build output and dependencies.
+dist/
+node_modules/
+__pycache__/
+*.pyc

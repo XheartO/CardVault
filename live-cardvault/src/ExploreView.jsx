@@ -1,0 +1,368 @@
+import { useEffect, useRef, useState } from 'react'
+import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
+import CategoryBrowser from './CategoryBrowser'
+import { CategoryChips } from './features/dec18/Dec18.jsx'
+import {
+  getSets, countCardsInSet,
+  getCardImage, imageUrl, getLatestPrices, getCardById, identifyCard,
+  getCardsByIds, getRookieCards, getCardIdsByGrade, fmtPrice, fmtDate, cardNumberSort,
+  searchProfiles, listPublicCollectors,
+} from './supabase'
+
+// Explore — browse the catalog, CollX Explore layout, CardVault theme.
+// Nothing here is "Shop": CardVault has no marketplace, so every row is a
+// way to browse real catalog data. No grades, brands, cards or prices are
+// ever invented — every tile and count comes from live Supabase rows.
+
+// Plain-text grade tiles — the PSA logo is never reproduced.
+const GRADES = ['10', '9', '8', '7']
+const GRADE_COMPANY = 'PSA'
+
+function CardThumb({ cardId, className }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    return () => { live = false }
+  }, [cardId])
+  return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+}
+
+/** Grid of cards with live latest prices; tapping a tile opens its detail. */
+function CardGrid({ cards, prices, onDetail }) {
+  if (!cards.length) return <p className="muted">No cards loaded yet.</p>
+  return (
+    <div className="spot-grid">
+      {cards.map((c) => (
+        <button key={c.id} className="spot-tile" onClick={() => onDetail(c)}>
+          <span className="spot-img-wrap">
+            <CardThumb cardId={c.id} className="spot-img" />
+          </span>
+          <span className="spot-set">{c.set_name || ''}</span>
+          <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+          {prices[c.id]?.sale_price && (
+            <span className="spot-price">Latest sale {fmtPrice(prices[c.id].sale_price)}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Cards with a recorded sale at one PSA grade. Observations are paged and
+ * deduped to distinct cards; "Load more" fetches the next chunk. The count
+ * shown is the number of distinct cards actually loaded so far. */
+function GradeResults({ grade, onDetail }) {
+  const [cards, setCards] = useState([])
+  const [prices, setPrices] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [exhausted, setExhausted] = useState(false)
+  const [err, setErr] = useState('')
+  const seenRef = useRef(new Set())
+  const offsetRef = useRef(0)
+  const startedRef = useRef(false)
+
+  async function loadMore() {
+    if (exhausted) return
+    setLoadingMore(true)
+    try {
+      const ids = await getCardIdsByGrade(GRADE_COMPANY, grade, 1000, offsetRef.current)
+      offsetRef.current += 1000
+      if (ids.length < 1000) setExhausted(true)
+      const fresh = [...new Set(ids)].filter((id) => !seenRef.current.has(id))
+      if (!fresh.length) return
+      fresh.forEach((id) => seenRef.current.add(id))
+      const rows = []
+      for (let i = 0; i < fresh.length; i += 200) rows.push(...await getCardsByIds(fresh.slice(i, i + 200)))
+      rows.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+      setCards((prev) => [...prev, ...rows])
+      const newPrices = await getLatestPrices(rows.map((c) => c.id))
+      setPrices((prev) => ({ ...prev, ...newPrices }))
+    } catch (e) { setErr(e.message) }
+    setLoadingMore(false)
+  }
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    loadMore().finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (loading) return <p className="muted">Loading cards with a recorded {GRADE_COMPANY} {grade} sale…</p>
+  return (
+    <div>
+      {err && <p className="err">{err}</p>}
+      <p className="muted">{cards.length} card{cards.length === 1 ? '' : 's'} with a recorded {GRADE_COMPANY} {grade} sale{exhausted ? '.' : ' so far.'}</p>
+      <CardGrid cards={cards} prices={prices} onDetail={onDetail} />
+      {!exhausted && (
+        <button className="btn-ghost" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** All rookie cards, paginated newest-first by load order. */
+function RookieResults({ onDetail }) {
+  const [cards, setCards] = useState([])
+  const [prices, setPrices] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const offsetRef = useRef(0)
+  const startedRef = useRef(false)
+
+  async function loadMore() {
+    if (!hasMore) return
+    setLoadingMore(true)
+    try {
+      const rows = await getRookieCards(60, offsetRef.current)
+      offsetRef.current += 60
+      if (rows.length < 60) setHasMore(false)
+      rows.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+      setCards((prev) => [...prev, ...rows])
+      const newPrices = await getLatestPrices(rows.map((c) => c.id))
+      setPrices((prev) => ({ ...prev, ...newPrices }))
+    } catch { setHasMore(false) }
+    setLoadingMore(false)
+  }
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    loadMore().finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (loading) return <p className="muted">Loading rookie cards…</p>
+  return (
+    <div>
+      <p className="muted">{cards.length} rookie card{cards.length === 1 ? '' : 's'} loaded{hasMore ? ' so far.' : '.'}</p>
+      <CardGrid cards={cards} prices={prices} onDetail={onDetail} />
+      {hasMore && (
+        <button className="btn-ghost" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A category's sets, with live card counts; tapping a set opens it. */
+function setTitle(set) {
+  return [set.season, set.manufacturer, set.name].filter(Boolean).join(' ')
+}
+
+function BrandResults({ brand, onOpenSet }) {
+  const [counts, setCounts] = useState({})
+  useEffect(() => {
+    let live = true
+    Promise.all(brand.sets.map(async (s) => [s.id, await countCardsInSet(s.id).catch(() => 0)])).then((pairs) => {
+      if (live) setCounts(Object.fromEntries(pairs))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [brand])
+  return (
+    <div>
+      <p className="muted">{brand.sets.length} set{brand.sets.length === 1 ? '' : 's'} in the catalog.</p>
+      {brand.sets.map((s) => (
+        <button key={s.id} className="set-row" onClick={() => onOpenSet(s)}>
+          <span><b>{setTitle(s)}</b><br /><span className="muted">{counts[s.id] ?? '…'} cards</span></span>
+          <span>›</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Collectors: username search + a browsable directory of public
+ * collectors. Tapping one opens their public profile. */
+function CollectorsResults({ onOpenProfile }) {
+  const [dir, setDir] = useState(null)
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState(null)
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    listPublicCollectors(50).then(setDir).catch(() => setDir([]))
+  }, [])
+
+  async function doSearch(v) {
+    setQ(v)
+    if (v.trim().length < 2) { setResults(null); return }
+    setSearching(true)
+    try { setResults(await searchProfiles(v.trim())) } catch { setResults([]) }
+    setSearching(false)
+  }
+
+  const list = results ?? dir
+  return (
+    <div>
+      <input
+        className="search-input round" placeholder="🔍 Search collectors by username or name"
+        value={q} onChange={(e) => doSearch(e.target.value)}
+      />
+      {searching && <p className="muted">Searching…</p>}
+      {list === null && <p className="muted">Loading collectors…</p>}
+      {list && list.length === 0 && (
+        <p className="muted">
+          {results ? `No collectors match “${q}”.` : 'No public collectors yet — claim a username on your Profile tab to be the first.'}
+        </p>
+      )}
+      {list && list.length > 0 && (
+        <div className="results">
+          {list.map((p) => (
+            <button key={p.id} className="result-row" onClick={() => onOpenProfile(p.username)}>
+              {p.avatar_url
+                ? <img className="avatar avatar-sm" src={p.avatar_url} alt="" />
+                : <span className="avatar avatar-sm avatar-ph">{(p.display_name || p.username || '?').slice(0, 1).toUpperCase()}</span>}
+              <span><b>{p.display_name || `@${p.username}`}</b><br /><span className="muted">@{p.username} · since {fmtDate(p.created_at)}</span></span>
+              <span>›</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="muted small">Only collectors with a username and a public collection are listed. Purchase prices and private notes are never shown.</p>
+    </div>
+  )
+}
+
+export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initialCategory }) {
+  const [rookies, setRookies] = useState(null)
+  const [sets, setSets] = useState([])
+  const [search, setSearch] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const cats = useCategories()
+  const liveCatalog = useLiveCatalog()
+  const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
+  const startedRef = useRef(false)
+
+  useEffect(() => {
+    if (startedRef.current) return
+    startedRef.current = true
+    let live = true
+    getSets().then((rows) => { if (live) setSets(rows) }).catch(() => {})
+    getRookieCards(12, 0).then((r) => { if (live) setRookies(r) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  async function doSearch(q) {
+    setSearch(q)
+    if (q.trim().length < 2) { setSearchResults(null); return }
+    setSearching(true)
+    try {
+      const rows = await identifyCard({ player: q.trim() })
+      rows.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
+      setSearchResults(rows.slice(0, 12))
+    } catch { setSearchResults([]) }
+    setSearching(false)
+  }
+
+  return (
+    <div className="explore">
+      <h1>Explore</h1>
+      <CategoryChips live={liveCatalog.live} cats={cats} active={view?.kind === 'category' ? view.cat.slug : null} onPick={(cat) => setView({ kind: 'category', cat })} />
+
+      <div className="search-row home-search">
+        <input
+          className="search-input round" placeholder="Search players and cards" aria-label="Search"
+          value={search} onChange={(e) => doSearch(e.target.value)}
+        />
+      </div>
+      {searching && <p className="muted">Searching…</p>}
+      {searchResults && (
+        <div className="results">
+          {searchResults.length === 0 && <p className="muted">No matches for “{search}”.</p>}
+          {searchResults.map((r) => (
+            <button key={r.card_id} className="result-row" onClick={async () => { const c = await getCardById(r.card_id); if (c) onDetail(c) }}>
+              <CardThumb cardId={r.card_id} className="result-thumb" />
+              <span>#{r.card_number} {r.subject_name}</span>
+              <span className="muted">{Math.round((r.confidence ?? 0) * 100)}%</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view && (
+        <div>
+          <button className="btn-ghost" onClick={() => setView(null)}>‹ Explore</button>
+          <h2>
+            {view.kind === 'grade' && `PSA ${view.grade} cards`}
+            {view.kind === 'rookies' && 'Rookie Cards'}
+            {view.kind === 'collectors' && 'Collectors'}
+            {view.kind === 'category' && view.cat.name}
+            {view.kind === 'latest' && 'Newly added'}
+          </h2>
+          {view.kind === 'grade' && <GradeResults key={view.grade} grade={view.grade} onDetail={onDetail} />}
+          {view.kind === 'rookies' && <RookieResults onDetail={onDetail} />}
+          {view.kind === 'collectors' && <CollectorsResults onOpenProfile={onOpenProfile} />}
+          {view.kind === 'latest' && <CardGridPaged slug={null} opts={{ order: 'new' }} onOpen={onDetail} />}
+          {view.kind === 'category' && (
+            <div>
+              <p className="muted">{view.cat.count.toLocaleString()} cards in {view.cat.name}.</p>
+              <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />
+              <h2>Sets</h2>
+              <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />
+              <h2>Newly added</h2>
+              <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {!view && (
+        <div>
+          <h2>Browse categories</h2>
+          <CategoryTiles onPick={(cat) => setView({ kind: 'category', cat })} />
+          {cats && cats.length > 0 && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={onDetail} onViewAll={() => setView({ kind: 'latest' })} />}
+
+          <h2>Browse by grade</h2>
+          <div className="browse-row">
+            {GRADES.map((g) => (
+              <button key={g} className="grade-tile" onClick={() => setView({ kind: 'grade', grade: g })}>
+                <span className="grade-brand">{GRADE_COMPANY}</span>
+                <span className="grade-num">{g}</span>
+                <span className="grade-label">{GRADE_COMPANY} {g}</span>
+              </button>
+            ))}
+          </div>
+
+          <h2>Browse by category</h2>
+          <CategoryBrowser focus={initialCategory} onOpenSet={onOpenSet} />
+
+          <div className="spot-head">
+            <h2>Rookie cards</h2>
+            <button className="view-all" onClick={() => setView({ kind: 'rookies' })}>View all</button>
+          </div>
+          {!rookies && <p className="muted">Loading rookies…</p>}
+          {rookies?.length === 0 && <p className="muted">No rookie cards in the catalog yet.</p>}
+          {rookies && rookies.length > 0 && (
+            <div className="browse-row">
+              {rookies.map((c) => (
+                <button key={c.id} className="spot-tile row-tile" onClick={() => onDetail(c)}>
+                  <span className="spot-img-wrap">
+                    <CardThumb cardId={c.id} className="spot-img" />
+                  </span>
+                  <span className="spot-set">{c.set_name || ''}</span>
+                  <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="spot-head">
+            <h2>Collectors</h2>
+            <button className="view-all" onClick={() => setView({ kind: 'collectors' })}>View all</button>
+          </div>
+          <p className="muted small">Browse public collectors — tap one to view their collection.</p>
+
+          <p className="muted small">Browse the catalog — CardVault has no marketplace, so nothing here is for sale. Prices shown are real recorded sales; cards with no sales show no price.</p>
+        </div>
+      )}
+    </div>
+  )
+}

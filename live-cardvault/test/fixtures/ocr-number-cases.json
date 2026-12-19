@@ -1,0 +1,70 @@
+{
+  "_doc": "Shared by test/scanRules.parity.test.js (client ocrNumber) and worker/test_ocr_rules.py (worker card_number). 'core' cases hold on the Dec 6 client; 'f4' cases are the Dec 9 patch 0001 rules and are todo on the JS side until that patch is in the tree.",
+  "cases": [
+    {
+      "tier": "core",
+      "text": "#57 MICHAEL JORDAN",
+      "number": "57"
+    },
+    {
+      "tier": "core",
+      "text": "1986 FLEER\n# 57\nMICHAEL JORDAN",
+      "number": "57"
+    },
+    {
+      "tier": "core",
+      "text": "#057 MICHAEL JORDAN",
+      "number": "57"
+    },
+    {
+      "tier": "core",
+      "text": "CHARIZARD 4/102",
+      "number": "4"
+    },
+    {
+      "tier": "core",
+      "text": "no number here",
+      "number": null
+    },
+    {
+      "tier": "core",
+      "text": "",
+      "number": null
+    },
+    {
+      "tier": "core",
+      "text": "23/100 #57 MICHAEL JORDAN",
+      "number": "57"
+    },
+    {
+      "tier": "f4",
+      "text": "#41JALEN WILLIAMS",
+      "number": "41"
+    },
+    {
+      "tier": "f4",
+      "text": "41JALEN WILLIAMS #41JALEN",
+      "number": "41"
+    },
+    {
+      "tier": "f4",
+      "text": "SERIAL 9/5",
+      "number": null
+    },
+    {
+      "tier": "f4",
+      "text": "#12 JOHN DOE 7/25",
+      "number": "12"
+    },
+    {
+      "tier": "core",
+      "text": "Piplup MEP EN 042",
+      "number": "42"
+    },
+    {
+      "tier": "core",
+      "text": "Piplup MEPEN 042",
+      "number": "42"
+    }
+  ]
+}
