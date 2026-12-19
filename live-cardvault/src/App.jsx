@@ -20,6 +20,7 @@ import MessagesView from './MessagesView'
 import ProfileHub from './features/profile/ProfileHub'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
+import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
 import { awardLocalXp } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
@@ -791,6 +792,7 @@ export default function App() {
                 
               </div>
             )}
+            <SeasonZeroPacks />
             {collFolder !== 'sets' && (
               <>
                 <HomeValueHeader collection={collection} prices={collPrices} />
@@ -914,7 +916,7 @@ export default function App() {
             )}
             {/* Merged Collection + Portfolio: value header + grid above,
                 portfolio sections (value graph, heat map, alerts) and
-                engage sections (daily pack, wishlist, trade) below. */}
+                engage sections (wishlist, trade) below; Season Zero pack pulling sits at the top. */}
             <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />
             <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
           </div>

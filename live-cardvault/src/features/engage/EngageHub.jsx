@@ -18,7 +18,6 @@ import {
 } from './engage.js'
 import './engage.css'
 import { TradeFairnessMeter, TradeFairnessBuilder } from '../dec18/Dec18.jsx'
-import SeasonZeroPacks from './SeasonZeroPacks.jsx'
 
 const priceNum = (p) => {
   const n = Number(typeof p === 'object' && p !== null ? p.sale_price : p)
@@ -500,9 +499,8 @@ export function MeetupSafety() {
 
 // ---------------------------------------------------------------- hub
 export default function EngageHub({ collection, onDetail }) {
-  const [tab, setTab] = useState('pack')
+  const [tab, setTab] = useState('trade')
   const tabs = [
-    ['pack', 'Season Zero packs'],
     ['trade', 'Trades'],
     ['meetup', 'Meetup safety'],
   ]
@@ -514,7 +512,6 @@ export default function EngageHub({ collection, onDetail }) {
           <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
-      {tab === 'pack' && <><SeasonZeroPacks /><DailyPack collection={collection} onDetail={onDetail} /></>}
       {tab === 'trade' && <TradeMatching collection={collection} onDetail={onDetail} />}
       {tab === 'meetup' && <MeetupSafety />}
     </div>

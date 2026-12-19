@@ -4,6 +4,7 @@ import {
   SEASON_ZERO_SET, SEASON_ZERO_BY_CODE, RARITY_ODDS, FIRST_PACK_GUARANTEE_ODDS,
   DUPLICATE_SHARDS, SHARD_PACK_COST, rarityRank, setCompletion, variantLabel,
 } from './seasonZero.js'
+import { KEYS, loadJSON, saveJSON, dayKey, recordCheckIn, computeStreak } from './engage.js'
 import './season-zero.css'
 
 export function seasonZeroArtUrl(code) { return `${IMG_BASE}/season-zero/${code}.jpg` }
@@ -46,6 +47,12 @@ export default function SeasonZeroPacks() {
   const [summary, setSummary] = useState(false)
   const dragRef = useMemo(() => ({ x: null, t: 0, timer: null, sx: null }), [])
   const [filter, setFilter] = useState('All')
+  const [binderOpen, setBinderOpen] = useState(false)
+  const today = dayKey()
+  const [checkins, setCheckins] = useState(() => loadJSON(KEYS.checkins, []))
+  const scanDates = loadJSON(KEYS.scanDates, [])
+  const streak = useMemo(() => computeStreak([...checkins, ...(Array.isArray(scanDates) ? scanDates : [])], today), [checkins, today]) // eslint-disable-line react-hooks/exhaustive-deps
+  function checkIn() { const next = recordCheckIn(checkins, today); setCheckins(next); saveJSON(KEYS.checkins, next) }
 
   async function load() {
     try { setState(await getSeasonZeroPacks()); setErr('') }
@@ -68,12 +75,21 @@ export default function SeasonZeroPacks() {
     .filter((x) => x.card)
     .sort((a, b) => rarityRank(b.card.rarity) - rarityRank(a.card.rarity))[0]
   const eligible = state?.eligible || []
+  const dailyReady = eligible.some((e) => String(e.key).startsWith('daily:'))
+  const dailyOpened = state?.last_daily_pack_on === today
+  const nextStreakPackIn = streak.current > 0 ? (7 - (streak.current % 7 || 7)) : 7
+  const rarityCounts = Object.keys(RARITY_ODDS).map((r) => {
+    const total = SEASON_ZERO_SET.filter((c) => c.rarity === r).length
+    const owned = SEASON_ZERO_SET.filter((c) => c.rarity === r && ownedByCode[c.code]).length
+    return { rarity: r, owned, total }
+  })
 
   async function rip(source) {
     if (busy) return
     setBusy(true); setErr(''); setPhase('tearing'); setPulls([]); setRevealed(0); setCurrent(0); setFlipped(false); setSummary(false); navigator.vibrate?.(35)
     try {
       const result = await openSeasonZeroPack(source.key)
+      checkIn()
       setLastLabel(result.source_label)
       setPulls(result.pulls || [])
       setState(result.state)
@@ -120,6 +136,19 @@ export default function SeasonZeroPacks() {
         <div><b>{state?.shards ?? '…'}</b><span>duplicate shards</span></div>
         <div><b>{completion.pct}%</b><span>collection</span></div>
       </div>
+      <div className="sz-streak" aria-label="Scan streak and daily pack">
+        <div><b>{streak.current}🔥</b><span>day scan streak</span></div>
+        <div><b>{streak.longest}</b><span>best streak</span></div>
+        <div><b>{dailyReady ? 'Ready' : dailyOpened ? 'Opened' : '—'}</b><span>today's daily pack</span></div>
+        <div><b>{nextStreakPackIn === 0 ? 'Ready' : `${nextStreakPackIn}d`}</b><span>to streak pack</span></div>
+      </div>
+      <p className="eng-muted sz-daily-note">
+        Your <b>daily pack pulls from this Season Zero creature pool</b> — same tear, same odds.
+        {dailyReady ? ' Today’s daily pack is ready to rip below.' : dailyOpened ? ' Today’s daily pack is opened — next one tomorrow.' : ''}
+        {' '}Every 7-day scan streak earns a bonus pack{streak.current > 0 ? ` (${nextStreakPackIn === 0 ? 'milestone reached' : `${nextStreakPackIn} more day${nextStreakPackIn === 1 ? '' : 's'} to go`})` : ''}.
+      </p>
+      {!streak.checkedInToday && <button className="eng-btn" onClick={checkIn}>Check in — keep the streak alive</button>}
+      {streak.checkedInToday && <p className="eng-muted">Checked in today — streak safe 🔥</p>}
       {err && <p className="eng-err">{err}</p>}
       {!state && !err && <p className="eng-muted">Loading your Season Zero binder…</p>}
 
@@ -182,15 +211,26 @@ export default function SeasonZeroPacks() {
         </div>
       )}
 
-      {showcase && (
-        <div className="sz-showcase"><h4>Showcase pull</h4><SeasonZeroCard card={showcase.card} variant={showcase.row.variant} copies={showcase.row.copies} /></div>
-      )}
-      <div className="sz-binder-head"><h4>Season Zero binder</h4><div>{['All', ...Object.keys(RARITY_ODDS)].map((r) => <button key={r} className={filter === r ? 'active' : ''} onClick={() => setFilter(r)}>{r}</button>)}</div></div>
-      <div className="sz-binder">
-        {SEASON_ZERO_SET.filter((c) => filter === 'All' || c.rarity === filter).map((card) => {
-          const row = ownedByCode[card.code]
-          return <SeasonZeroCard key={card.code} card={card} owned={Boolean(row)} variant={row?.variant || 'standard'} copies={row?.copies} />
-        })}
+      <div className="sz-binder-dropdown">
+        <button className="sz-binder-toggle" onClick={() => setBinderOpen((v) => !v)} aria-expanded={binderOpen}>
+          <span><b>Season Zero binder</b><small>{completion.owned}/{completion.total} creatures · {completion.pct}% complete</small></span>
+          <span className="sz-rarity-summary">{rarityCounts.map((r) => `${r.rarity} ${r.owned}/${r.total}`).join(' · ')}</span>
+          <span aria-hidden="true">{binderOpen ? '▾' : '▸'}</span>
+        </button>
+        {binderOpen && (
+          <div className="sz-binder-panel">
+            {showcase && (
+              <div className="sz-showcase"><h4>Showcase pull</h4><SeasonZeroCard card={showcase.card} variant={showcase.row.variant} copies={showcase.row.copies} /></div>
+            )}
+            <div className="sz-binder-head"><h4>Pulled creatures</h4><div>{['All', ...Object.keys(RARITY_ODDS)].map((r) => <button key={r} className={filter === r ? 'active' : ''} onClick={() => setFilter(r)}>{r}</button>)}</div></div>
+            <div className="sz-binder">
+              {SEASON_ZERO_SET.filter((c) => filter === 'All' || c.rarity === filter).map((card) => {
+                const row = ownedByCode[card.code]
+                return <SeasonZeroCard key={card.code} card={card} owned={Boolean(row)} variant={row?.variant || 'standard'} copies={row?.copies} />
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )
