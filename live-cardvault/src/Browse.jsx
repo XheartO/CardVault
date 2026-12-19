@@ -3,7 +3,7 @@ import {
   getCategories, countCardsInCategory, countAllCards, getCardsByCategory, getFrontImages,
   getLatestPrices, fmtPrice,
 } from './supabase'
-import { LIVE_POLL_MS, LIVE_CONCURRENCY, mergeCategoryCounts } from './liveCounts'
+import { LIVE_POLL_MS, LIVE_CONCURRENCY, mergeCategoryCounts, visibleCategories } from './liveCounts'
 import { LiveCount } from './LiveCount.jsx'
 
 // Shared browsing pieces for Home and Explore. Everything shown is a live row:
@@ -53,7 +53,10 @@ async function refreshLiveCounts() {
     ])
     const anyOk = total != null || Object.values(fresh).some((n) => n != null)
     liveState = {
-      cats: mergeCategoryCounts(liveState.cats, fresh).filter((c) => c.count == null || c.count > 0),
+      // Keep zero-count categories in state (hidden at display time via
+      // visibleCategories) so they keep being polled and reappear on their
+      // own once cards land — filtering here would drop them until reload.
+      cats: mergeCategoryCounts(liveState.cats, fresh),
       total: total ?? liveState.total,
       live: anyOk,
       updatedAt: anyOk ? Date.now() : liveState.updatedAt,
@@ -90,9 +93,14 @@ export function useLiveCatalog() {
   return state
 }
 
-/** Categories with live card counts, biggest first (null while loading). */
+/** Categories with live card counts, biggest first (null while loading).
+ * Zero-count categories are hidden (visibleCategories) and reappear
+ * automatically once cards land. Until the first poll completes this stays
+ * null so an empty category never flashes on screen. */
 export function useCategories() {
-  return useLiveCatalog().cats
+  const { cats, updatedAt } = useLiveCatalog()
+  if (!cats || updatedAt == null) return null
+  return visibleCategories(cats)
 }
 
 /** Load a list of cards plus their photos and latest sales. Cards that have a

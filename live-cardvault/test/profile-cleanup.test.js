@@ -30,6 +30,12 @@ test('profile tab: stats near top, editing grouped, recent scans capped', () => 
   assert.match(profile, /Show all \$\{history\.length\} scans/)
 })
 
+test('profile: no seller demo buttons, seller track is honest zero state', () => {
+  assert.doesNotMatch(hub, /ph-demo-row|demoAward|Demo: list|Demo: complete|Reset preview/)
+  assert.match(hub, /sellerSummary\(\)/)
+  assert.match(hub, /no demo sales, no preview numbers/)
+})
+
 test('profile copy says IridesMint, not CardVault', () => {
   assert.doesNotMatch(profile, /CardVault/)
 })

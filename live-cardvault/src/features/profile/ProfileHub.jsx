@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getMyProfile, getMyProgress, updateProfile, setFlair, getFrontImages } from '../../supabase'
 import {
   XP_TABLE, SELLER_RANKS, PROFILE_ACCENTS, PROFILE_BANNERS, SHOWCASE_MAX, PINNED_BADGES_MAX,
-  normalizeCollectorProgress, sellerSummary, awardLocalXp, readLocalXpState, resetLocalXp,
+  normalizeCollectorProgress, sellerSummary,
   readCustomization, writeCustomization, togglePinned, accentById, bannerById,
 } from './leveling'
 import { BADGE_CATEGORIES, RARITIES, deriveBadgeStats, evaluateBadges, badgeSummary } from './badges'
@@ -22,13 +22,12 @@ import './profile.css'
 // Real vs local/demo (also labelled in the UI copy):
 //   REAL  collector XP/rank/streak/badges/flair via getMyProgress + setFlair;
 //         display name + collection visibility via updateProfile.
-//   LOCAL seller track (pre-marketplace preview, this device only), accent /
+//   LOCAL seller track (pre-marketplace, starts at zero until the marketplace
+//         launches — no demo buttons, Dec 19 2026), accent /
 //         banner / bio / favorite / GOAT / showcase / visibility toggles —
 //         persisted to localStorage, with an updateProfile attempt for the
 //         extended fields that falls back gracefully until those profile
 //         columns exist server-side.
-
-export { awardLocalXp } from './leveling'
 
 const nf = (n) => Number(n || 0).toLocaleString()
 const itemId = (it) => String(it?.id ?? it?.collection_item_id ?? it?.card_id ?? '')
@@ -87,8 +86,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   const [draft, setDraft] = useState(null) // customization form draft; null = not editing values yet
   const [saveMsg, setSaveMsg] = useState('')
   const [saving, setSaving] = useState(false)
-  const [localXp, setLocalXp] = useState(() => readLocalXpState())
-  const [demoMsg, setDemoMsg] = useState('')
   const [badgeCat, setBadgeCat] = useState('all')
   const [showGuide, setShowGuide] = useState(false)
   const [xpOpen, setXpOpen] = useState(false)
@@ -125,7 +122,9 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     () => normalizeCollectorProgress(progressData, { collectionCount }),
     [progressData, collectionCount],
   )
-  const seller = useMemo(() => sellerSummary(localXp), [localXp])
+  // Seller track is pre-marketplace: always the honest zero state until real
+  // sales exist server-side. Local demo XP is never shown as seller progress.
+  const seller = useMemo(() => sellerSummary(), [])
 
   const stats = useMemo(
     () => deriveBadgeStats({ collection: items, progress: collector, seller, customization: custom, profile }),
@@ -225,14 +224,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     setCustom(writeCustomization({ ...custom, pinnedBadgeIds: ids }))
   }
 
-  function demoAward(event, opts, label) {
-    const res = awardLocalXp(event, opts)
-    setLocalXp(res.state)
-    setDemoMsg(res.xpAwarded > 0
-      ? `Demo: +${res.xpAwarded} seller XP (${label}) — preview only, on this device.`
-      : `Demo: no XP awarded (${res.reason.replaceAll('_', ' ')}).`)
-  }
-
 
   return (
     <div className="ph-hub" style={{ '--ph-accent': accent.color }}>
@@ -329,17 +320,9 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
           <p className="ph-note">
             <b>Pre-marketplace:</b> seller XP is earned from completed, dispute-free sales once the marketplace
             launches — it can never be bought or ground out by collecting, and your seller badge stays visible
-            on your profile and listings so buyers can trust it. The numbers here are a preview stored only on
-            this device.
+            on your profile and listings so buyers can trust it. Until then every seller starts at zero —
+            no demo sales, no preview numbers.
           </p>
-          <div className="ph-demo-row" aria-label="Preview seller XP (demo)">
-            <button type="button" onClick={() => demoAward('listing_created', {}, 'list a card')}>Demo: list a card +5</button>
-            <button type="button" onClick={() => demoAward('sale_completed', { valueUsd: 120, buyerId: `demo-${Date.now()}` }, 'completed sale')}>Demo: complete a sale</button>
-            <button type="button" onClick={() => demoAward('shipped_fast', {}, 'ship in 24h')}>Demo: ship fast +25</button>
-            <button type="button" onClick={() => demoAward('rating_five_star', {}, '5-star rating')}>Demo: 5★ rating +20</button>
-            <button type="button" onClick={() => { setLocalXp(resetLocalXp()); setDemoMsg('Seller preview reset.') }}>Reset preview</button>
-          </div>
-          {demoMsg && <p className="ph-note" role="status">{demoMsg}</p>}
         </TrackCard>
       </div>
 

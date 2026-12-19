@@ -97,14 +97,23 @@ export default function CategoryBrowser({ focus, onOpenSet }) {
     setOpenSlugs((o) => ({ ...o, [focus]: true }))
   }, [focus, categories])
 
+  // Hide categories with a known live count of 0 (e.g. Dragon Ball before
+  // its first ingest); they reappear automatically once cards land. Wait
+  // for the first live poll so an empty category never flashes.
+  const shownCategories = useMemo(() => {
+    if (!categories || liveCatalog.updatedAt == null) return null
+    return categories.filter((c) => counts[c.slug] == null || counts[c.slug] > 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories, liveCatalog.updatedAt, liveCatalog.cats])
+
   const groups = useMemo(() => {
-    if (!categories || !sets) return null
-    const visible = categoriesForFilter(categories, filter)
+    if (!shownCategories || !sets) return null
+    const visible = categoriesForFilter(shownCategories, filter)
     return groupCategories(visible, sets)
-  }, [categories, sets, filter])
+  }, [shownCategories, sets, filter])
 
   if (!groups) return <p className="muted">Loading categories…</p>
-  if (categories.length === 0) return <p className="muted">No categories in the catalog yet.</p>
+  if (shownCategories.length === 0) return <p className="muted">No categories in the catalog yet.</p>
 
   return (
     <div className="cat-browser">
@@ -113,7 +122,7 @@ export default function CategoryBrowser({ focus, onOpenSet }) {
         <option value="sports">Sports cards</option>
         <option value="tcg">Trading card games</option>
         <optgroup label="Categories">
-          {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+          {shownCategories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
         </optgroup>
       </select>
       {groups.map((g) => (

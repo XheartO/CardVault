@@ -13,6 +13,15 @@ export function mergeCategoryCounts(prevCats, freshBySlug) {
   }).sort((a, b) => (b.count || 0) - (a.count || 0))
 }
 
+/** Categories safe to show users: a category whose live count is known to be
+ * 0 (e.g. Dragon Ball before its first ingest) is hidden everywhere; it
+ * reappears automatically on the next poll once its count is > 0. Unknown
+ * (null) counts stay visible only until the first count lands — callers that
+ * must never flash an empty category wait for counts before rendering. */
+export function visibleCategories(cats) {
+  return (cats || []).filter((c) => c.count == null || c.count > 0)
+}
+
 /** Which slugs grew between two snapshots (for the pulse animation). */
 export function grownSlugs(prevCats, nextCats) {
   const prev = new Map((prevCats || []).map((c) => [c.slug, c.count]))
