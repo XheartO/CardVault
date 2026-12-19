@@ -246,11 +246,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
           {/* Founding OG + Beta insignia: permanent, always pinned, never hideable. */}
           {profile?.is_og && <span className="ph-rank-badge og-badge" title="Founding OG — started in season zero">🍃 Founding OG<small>Season zero</small></span>}
           {profile?.is_beta_tester && <span className="ph-rank-badge beta-badge" title="Closed-beta tester">🧪 Beta<small>Closed-beta tester</small></span>}
-          {/* Seller trust badge: always shown, never hideable (profile brief). */}
-          <span className="ph-rank-badge ph-seller" title="Seller trust badge — always visible once you sell">
-            {seller.rank?.flair || '🌱'} {seller.rank?.name || 'Sprout Seller'}
-            <small>Seller Lv {seller.level} · pre-marketplace</small>
-          </span>
           {pinnedBadges.length > 0 && (
             <span className="ph-pinned-badges" aria-label="Pinned badges">
               {pinnedBadges.map((b) => <span key={b.id} title={`${b.name} (${RARITIES[b.rarity].name})`}>{b.icon}</span>)}
@@ -332,14 +327,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             on your profile and listings so buyers can trust it. The numbers here are a preview stored only on
             this device.
           </p>
-          <div className="ph-demo-row" aria-label="Preview seller XP (demo)">
-            <button type="button" onClick={() => demoAward('listing_created', {}, 'list a card')}>Demo: list a card +5</button>
-            <button type="button" onClick={() => demoAward('sale_completed', { valueUsd: 120, buyerId: `demo-${Date.now()}` }, 'completed sale')}>Demo: complete a sale</button>
-            <button type="button" onClick={() => demoAward('shipped_fast', {}, 'ship in 24h')}>Demo: ship fast +25</button>
-            <button type="button" onClick={() => demoAward('rating_five_star', {}, '5-star rating')}>Demo: 5★ rating +20</button>
-            <button type="button" onClick={() => { setLocalXp(resetLocalXp()); setDemoMsg('Seller preview reset.') }}>Reset preview</button>
-          </div>
-          {demoMsg && <p className="ph-note" role="status">{demoMsg}</p>}
+          <p className="ph-note">Seller progression is a preview only until marketplace transactions are live. No seller XP can be earned or claimed in this build.</p>
         </TrackCard>
       </div>
 
@@ -502,11 +490,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
               onClick={() => editCustom({ visibility: { ...form.visibility, [key]: !form.visibility[key] } })} />
           </div>
         ))}
-        <div className="ph-vis-row">
-          <span>Seller trust badge 🔒<small>Always visible once you sell — buyers need to see your seller rank and record. This one can't be hidden.</small></span>
-          <button type="button" role="switch" aria-checked="true" aria-label="Seller trust badge (always visible)"
-            className="ph-switch ph-on" disabled />
-        </div>
 
         <button type="button" className="ph-save" disabled={saving} onClick={saveCustomization}>
           {saving ? 'Saving…' : 'Save profile'}
