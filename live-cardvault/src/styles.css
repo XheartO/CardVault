@@ -842,3 +842,20 @@ button.profile-collecting-chip{cursor:pointer;font:inherit}
   .profile-menu-row,.profile-main-cta{font-size:17px;padding-inline:14px}
 }
 @media (prefers-reduced-motion:reduce){.profile-main-cta,.profile-menu-row,.profile-collecting-chip{animation:none!important;transition:none!important}}
+
+/* Profile/Settings preview fixes (Dec 20): compact setup, no clipping */
+.profile-top-actions{min-height:44px;margin-bottom:2px}
+.profile-setup{margin:6px 0 10px;padding:12px 14px}
+.profile-setup h2{font-size:19px}
+.profile-setup>p{margin:2px 0 0;line-height:1.35}
+.profile-setup .settings-sub{padding:9px 0 2px;margin-top:9px}
+.profile-setup .settings-sub h3{font-size:14px;margin-bottom:5px}
+.profile-setup .settings-sub p{margin:0 0 7px;line-height:1.35}
+.profile-setup .search-input{padding:10px 12px}
+.profile-setup .btn-primary{padding:11px 14px;font-size:15px;margin-top:7px}
+.profile-setup .btn-ghost{padding:10px 14px;font-size:14px}
+.profile-setup+.profile-collx-hero,.profile-setup-done+.profile-collx-hero{margin:10px 0 14px}
+.profile-setup~.profile-stat-strip{margin-top:10px}
+.home-search-top .search-input.round{min-width:0;font-size:15px;padding-right:36px}
+.live-dot-wrap{flex:none;white-space:nowrap}
+.d18-chip-live{display:inline-flex;align-items:center;flex:none;align-self:center;padding:0 2px}

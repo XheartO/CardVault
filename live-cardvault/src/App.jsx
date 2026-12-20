@@ -628,7 +628,7 @@ export default function App() {
             </div>
             <div className="search-row home-search home-search-top">
               <span className="home-search-ic"><Icon name="search" size={20} /></span>
-              <input className="search-input round" type="search" placeholder="Search cards, players, sets, numbers…" aria-label="Search the catalog" value={search} onChange={(e) => doSearch(e.target.value)} />
+              <input className="search-input round" type="search" placeholder="Search cards, players, sets…" aria-label="Search the catalog" value={search} onChange={(e) => doSearch(e.target.value)} />
               {search && <button className="home-search-clear" aria-label="Clear search" onClick={() => doSearch('')}>×</button>}
             </div>
             {searching && <p className="muted">Searching…</p>}
@@ -1012,7 +1012,7 @@ export default function App() {
                 </div>
                 <div className="settings-list">
                   {[
-                    ['appearance', 'moon', 'Appearance &'],
+                    ['appearance', 'moon', 'Appearance & Display'],
                     ['account', 'user', 'Account'],
                     ['notification', 'bell', 'Notification'],
                     ['shipping', 'box', 'My Shipping'],
@@ -1162,14 +1162,14 @@ export default function App() {
             {myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous) && (
               <section id="profile-setup" className="panel profile-setup" aria-label="Finish setting up your account">
                 <h2>Finish setting up</h2>
-                <p className="muted small">Two quick steps so other collectors can find you — and so you never lose your collection.</p>
+                <p className="muted small">Two quick steps so collectors can find you and you never lose your collection.</p>
                 {myProfile.username
                   ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
                   : (<>
                 <div className="settings-sub">
               <h3>1. Claim your username</h3>
                 <>
-                  <p className="muted small">Claim a username to get a public profile other collectors can visit and share.</p>
+                  <p className="muted small">Get a public profile collectors can visit and share.</p>
                   <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
                   <button className="btn-primary" onClick={async () => {
                     setUsernameMsg('')
@@ -1186,7 +1186,7 @@ export default function App() {
                   : (<>
                 <div className="settings-sub">
               <h3>2. Secure your account</h3>
-              <p className="muted small">Link an email or Google so you never lose your profile and collection — right now they live only in this browser, and a clear or new device would wipe them. Your cards stay exactly where they are.</p>
+              <p className="muted small">Link email or Google so a new device never wipes your profile and collection.</p>
                 <>
                   <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
                   <button className="btn-primary" onClick={async () => {

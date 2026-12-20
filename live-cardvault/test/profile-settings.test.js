@@ -28,7 +28,7 @@ test('settings: dedicated view, back, exact rows in order, honest panels', () =>
   assert.match(app, /profileSettingsOpen \?/)
   assert.match(app, /aria-label="Back to profile"/)
   assert.match(app, /<h1>Settings<\/h1>/)
-  const labels = ['Appearance &', 'Account', 'Notification', 'My Shipping', 'My Payment', 'Seller', 'About', "What's New", 'Chat', 'Priority Chat', 'Pro', 'Export', 'IridesMint Pro']
+  const labels = ['Appearance & Display', 'Account', 'Notification', 'My Shipping', 'My Payment', 'Seller', 'About', "What's New", 'Chat', 'Priority Chat', 'Pro', 'Export', 'IridesMint Pro']
   let at = app.indexOf("['appearance'")
   for (const label of labels) {
     const next = app.indexOf(label, at)
