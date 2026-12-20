@@ -78,7 +78,7 @@ function TrackCard({ kind, title, prog, ladder, children }) {
   )
 }
 
-export default function ProfileHub({ collection = [], onDetail, profile: profileProp, progress: progressProp, refreshKey }) {
+export default function ProfileHub({ collection = [], onDetail, profile: profileProp, progress: progressProp, refreshKey, onCustomizationChange }) {
   const [profile, setProfile] = useState(profileProp || null)
   const [progressData, setProgressData] = useState(progressProp || null)
   const [progressErr, setProgressErr] = useState('')
@@ -183,6 +183,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     setSaveMsg('')
     const clean = writeCustomization(form) // always persists on this device
     setCustom(clean)
+    onCustomizationChange?.(clean)
     setDraft(null)
     const notes = []
     // Real server fields first: display name + collection visibility.
@@ -432,7 +433,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
       </section>
 
       {/* ---- Customization ---- */}
-      <details className="ph-card ph-details">
+      <details id="profile-customize" className="ph-card ph-details">
         <summary><b>🎨 Customize your profile</b><span className="ph-muted ph-small">Bio, favorite, GOAT, accent, banner, visibility</span></summary>
         <label className="ph-field">
           Bio

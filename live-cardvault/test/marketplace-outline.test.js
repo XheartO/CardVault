@@ -25,8 +25,8 @@ test('radiating iridescent outlines cover categories and surfaces', () => {
 })
 
 test('Profile setup (claim + secure) comes before stats/XP, no duplicates', () => {
-  const setup = app.indexOf('Finish setting up')
-  const stats = app.indexOf('className="stats"', setup)
+  const setup = app.indexOf('id="profile-setup"')
+  const stats = app.indexOf('profile-stat-strip', setup)
   const hub = app.indexOf('<ProfileHub', setup)
   assert.ok(setup > 0 && setup < stats && setup < hub)
   assert.match(app, /1\. Claim your username/)

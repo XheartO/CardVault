@@ -21,7 +21,7 @@ import ProfileHub from './features/profile/ProfileHub'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
-import { awardLocalXp } from './features/profile/leveling'
+import { awardLocalXp, readCustomization } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
 import { todaysSpotlight } from './spotlight'
@@ -195,6 +195,15 @@ export default function App() {
   const [profileMsg, setProfileMsg] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [showAllScans, setShowAllScans] = useState(false)
+  const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState(null)
+  const [profileMenuSection, setProfileMenuSection] = useState(null)
+  const [profileCustom, setProfileCustom] = useState(() => readCustomization())
+  const [profileShareMsg, setProfileShareMsg] = useState('')
+  const [notificationPrefs, setNotificationPrefs] = useState(() => {
+    try { return { messages: true, priceDrops: false, marketplace: false, ...JSON.parse(localStorage.getItem('iridesmint_notification_prefs') || '{}') } }
+    catch { return { messages: true, priceDrops: false, marketplace: false } }
+  })
   const [secureEmail, setSecureEmail] = useState('')
   const [signInEmail, setSignInEmail] = useState('')
   const [signInMsg, setSignInMsg] = useState('')
@@ -262,11 +271,41 @@ export default function App() {
 
   function goTab(t) {
     setChatWith(null)
+    setProfileSettingsOpen(false)
+    setSettingsSection(null)
     window.scrollTo(0, 0)
     setSelected(null); setConfirmBulk(false); setBulkMsg('')
     setViewUser(null)
     if (window.location.hash.startsWith('#/u/')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
     setTab(t)
+  }
+
+
+  function scrollToProfileSetup() {
+    setProfileSettingsOpen(false)
+    setTimeout(() => document.getElementById('profile-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }
+  function openProfileCustomize() {
+    setProfileSettingsOpen(false)
+    setTimeout(() => {
+      const el = document.getElementById('profile-customize')
+      if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+    }, 50)
+  }
+  async function shareMyProfile() {
+    if (!myProfile?.username) { scrollToProfileSetup(); return }
+    const url = `${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`
+    try {
+      if (navigator.share) await navigator.share({ title: 'IridesMint profile', text: `See @${myProfile.username} on IridesMint`, url })
+      else { await navigator.clipboard.writeText(url); setProfileShareMsg('Profile link copied.') }
+    } catch { /* user cancelled share sheet */ }
+  }
+  function toggleNotificationPref(key) {
+    setNotificationPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] }
+      try { localStorage.setItem('iridesmint_notification_prefs', JSON.stringify(next)) } catch { /* private mode */ }
+      return next
+    })
   }
 
   // Unread badge: checked on screen changes and every 20s while visible.
@@ -282,6 +321,7 @@ export default function App() {
   // Own profile + securing state, loaded on the Profile tab.
   useEffect(() => {
     if (!uid || tab !== 'profile') return
+    setProfileCustom(readCustomization())
     getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
     getCurrentUser().then(setSecureUser).catch(() => {})
     getAuthSettings().then((s) => setGoogleEnabled(!!s?.external?.google)).catch(() => setGoogleEnabled(false))
@@ -525,6 +565,33 @@ export default function App() {
   // Only what is visible can be removed, so a filter never hides a deletion.
   const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
   const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
+
+
+  // Profile header stats/chips: real collection, price, set, scan and
+  // customization data only. No follower counts exist in the backend yet.
+  const profileItemCount = (collection || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)
+  const profilePricedItems = (collection || []).filter((it) => Number(collPrices[it.card_id]?.sale_price) > 0)
+  const profileCollectionValue = profilePricedItems.reduce((sum, it) => sum + Number(collPrices[it.card_id].sale_price) * (Number(it.quantity) || 1), 0)
+  const profileUnpricedCount = Math.max(0, (collection?.length || 0) - profilePricedItems.length)
+  const profileIncomplete = !!(myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous))
+  const collectingChips = (() => {
+    const chips = []
+    const add = (label) => {
+      const clean = String(label || '').trim()
+      if (clean && !chips.some((c) => c.toLowerCase() === clean.toLowerCase())) chips.push(clean)
+    }
+    add(profileCustom.favorite)
+    add(profileCustom.goat)
+    const counts = {}
+    for (const it of collection || []) {
+      const slug = it.cards?.category
+      if (slug) counts[slug] = (counts[slug] || 0) + (Number(it.quantity) || 1)
+    }
+    Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([slug]) => {
+      add(homeCats?.find((c) => c.slug === slug)?.name || slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))
+    })
+    return chips.slice(0, 4)
+  })()
 
   return (
     <div className="app">
@@ -935,90 +1002,49 @@ export default function App() {
         )}
 
         {!viewUser && tab === 'profile' && (
-          <div className="profile">
-            <h1>Profile</h1>
-            {/* Account setup first (Dec 19): claim + secure before stats/XP/showcase.
-                Done users get a compact status, no nagging, no duplicate fields. */}
-            {myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous) && (
-              <section className="panel profile-setup" aria-label="Finish setting up your account">
-                <h2>Finish setting up</h2>
-                <p className="muted small">Two quick steps so other collectors can find you — and so you never lose your collection.</p>
-                {myProfile.username
-                  ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
-                  : (<>
-                <div className="settings-sub">
-              <h3>1. Claim your username</h3>
-                <>
-                  <p className="muted small">Claim a username to get a public profile other collectors can visit and share.</p>
-                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
-                  <button className="btn-primary" onClick={async () => {
-                    setUsernameMsg('')
-                    const r = await claimUsername(usernameInput)
-                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
-                    else setUsernameMsg(r.error)
-                  }}>Claim username</button>
-                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
-                </>
-              </div>
-                    </>)}
-                {!secureUser.is_anonymous
-                  ? <p className="ok">✓ Account secured{secureUser.email ? ` with ${secureUser.email}` : ''}</p>
-                  : (<>
-                <div className="settings-sub">
-              <h3>2. Secure your account</h3>
-              <p className="muted small">Link an email or Google so you never lose your profile and collection — right now they live only in this browser, and a clear or new device would wipe them. Your cards stay exactly where they are.</p>
-                <>
-                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
-                  <button className="btn-primary" onClick={async () => {
-                    setSecureMsg('')
-                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
-                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
-                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
-                  }}>Send secure link to my email</button>
-                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
-                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
-                    setSecureMsg('')
-                    try {
-                      const url = await linkWithGoogle()
-                      if (url) window.location.href = url
-                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
-                    } catch (e) {
-                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
-                      else setSecureMsg(`Google link failed: ${e.message}`)
-                    }
-                  }}>Continue with Google</button>}
-                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
-                </>
-              </div>
-                    </>)}
-              </section>
-            )}
-            {myProfile?.username && secureUser && !secureUser.is_anonymous && (
-              <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
-            )}
-            <div className="pub-head profile-hero">
-              {myProfile?.avatar_url
-                ? <img className="avatar avatar-lg" src={myProfile.avatar_url} alt="" />
-                : <span className="avatar avatar-lg avatar-ph">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
-              <div>
-                <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
-                <p className="muted">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
-                {(myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row">{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
-                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
-              </div>
-            </div>
-            <button className="folder-row" onClick={() => goTab('messages')}>
-              <b>Messages</b>
-              <span>{unread > 0 ? <span className="badge">{unread}</span> : '›'}</span>
-            </button>
-            <div className="stats">
-              <div><b>{collection?.length ?? '…'}</b><span>cards saved</span></div>
-              <div><b>{Object.keys(ownedBySet).length}</b><span>sets started</span></div>
-              <div><b>{history?.length ?? '…'}</b><span>scans</span></div>
-            </div>
-            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} />
-
-            <details className="panel profile-settings">
+          <div className="profile profile-collx">
+            {profileSettingsOpen ? (
+              <section className="settings-view" aria-label="Settings">
+                <div className="settings-head">
+                  <button type="button" className="profile-icon-btn" aria-label="Back to profile" onClick={() => setProfileSettingsOpen(false)}><Icon name="back" size={30} /></button>
+                  <h1>Settings</h1>
+                  <button type="button" className="profile-icon-btn" aria-label="My Payment" onClick={() => setSettingsSection('payment')}><Icon name="money" size={30} /></button>
+                </div>
+                <div className="settings-list">
+                  {[
+                    ['appearance', 'moon', 'Appearance &'],
+                    ['account', 'user', 'Account'],
+                    ['notification', 'bell', 'Notification'],
+                    ['shipping', 'box', 'My Shipping'],
+                    ['payment', 'card', 'My Payment'],
+                    ['seller', 'tag', 'Seller'],
+                    ['about', 'info', 'About'],
+                    ['whats-new', 'sparkles', "What's New"],
+                    ['chat', 'chat', 'Chat'],
+                    ['priority-chat', 'chat', 'Priority Chat', 'Soon'],
+                    ['pro', 'gift', 'Pro', 'Soon'],
+                    ['export', 'export', 'Export', 'Soon'],
+                    ['iridesmint-pro', 'crown', 'IridesMint Pro', 'Soon'],
+                  ].map(([key, icon, label, badge]) => (
+                    <div key={key} className="settings-row-wrap">
+                      <button type="button" className="settings-row" aria-expanded={key === 'chat' ? undefined : settingsSection === key}
+                        onClick={() => key === 'chat' ? goTab('messages') : setSettingsSection(settingsSection === key ? null : key)}>
+                        <span className="settings-row-icon"><Icon name={icon} size={29} /></span>
+                        <span className="settings-row-label">{label}</span>
+                        {key === 'chat' && unread > 0 && <span className="badge">{unread}</span>}
+                        {badge && <span className="settings-soon">{badge}</span>}
+                        <span className="profile-chevron" aria-hidden="true">›</span>
+                      </button>
+                      {settingsSection === key && key !== 'chat' && (
+                        <div className="settings-panel">
+                          {key === 'appearance' && (<>
+                            <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in profile customization. Motion follows your device reduced-motion setting.</p>
+                            <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
+                          </>)}
+                          {key === 'account' && (<>
+                            <p>{myProfile?.username ? <>Username <b>@{myProfile.username}</b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Signed in anonymously — secure your account so you never lose your collection.'}</p>
+                            {profileIncomplete && <button type="button" className="btn-primary" onClick={scrollToProfileSetup}>Finish setting up</button>}
+                            <details className="panel profile-settings">
               <summary><b>Edit profile / Settings</b><span className="muted small">Display name, avatar, visibility, sign-in</span></summary>
                 <div className="settings-sub">
               <h3>Display name</h3>
@@ -1087,6 +1113,167 @@ export default function App() {
               {signInMsg && <p className={signInMsg.startsWith('Check your email') ? 'ok' : 'err'}>{signInMsg}</p>}
               </div>
             </details>
+                          </>)}
+                          {key === 'notification' && (<>
+                            <p>Push notifications are not wired yet. These preferences are saved on this device only and do not send messages.</p>
+                            {[['messages', 'Messages'], ['priceDrops', 'Wishlist price drops'], ['marketplace', 'Marketplace launch']].map(([pref, label]) => (
+                              <div key={pref} className="settings-toggle-row">
+                                <span>{label}</span>
+                                <button type="button" role="switch" aria-checked={!!notificationPrefs[pref]} aria-label={label}
+                                  className={`ph-switch${notificationPrefs[pref] ? ' ph-on' : ''}`} onClick={() => toggleNotificationPref(pref)} />
+                              </div>
+                            ))}
+                          </>)}
+                          {key === 'shipping' && <p><b>Coming with the marketplace.</b> No shipping address is collected yet, and there are no shipments to track.</p>}
+                          {key === 'payment' && <p><b>Coming with the marketplace.</b> No payment method is saved here yet. Never enter card details anywhere except a secure checkout when payments launch.</p>}
+                          {key === 'seller' && <p><b>Marketplace coming soon.</b> Seller record: 0 sales · 0 listings. Every seller starts at zero — no demo sales, no preview numbers.</p>}
+                          {key === 'about' && (<>
+                            <p><b>IridesMint</b> — Point. Scan. Know. Version 1.0.0.</p>
+                            <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
+                          </>)}
+                          {key === 'whats-new' && (
+                            <ul className="settings-new-list">
+                              <li>CollX-style profile and dedicated Settings view.</li>
+                              <li>Season Zero packs, daily pack, scan streak and compact binder.</li>
+                              <li>Founding OG and Beta insignia.</li>
+                              <li>Marketplace coming soon, radiating iridescent outlines and live catalog counter.</li>
+                              <li>Scanner auto-crop, rotation, OCR boost and “Did you mean?” candidates.</li>
+                            </ul>
+                          )}
+                          {key === 'priority-chat' && <p><b>Coming soon.</b> Regular Chat is available now from the row above; priority support is not live yet.</p>}
+                          {key === 'pro' && <p><b>Coming soon.</b> Pro rewards are not available yet and nothing can be purchased here.</p>}
+                          {key === 'export' && <p><b>Coming soon.</b> Collection export is not available yet.</p>}
+                          {key === 'iridesmint-pro' && <p><b>IridesMint Pro is coming soon.</b> No subscription is available yet and no payment will be taken here.</p>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (<>
+            <div className="profile-top-actions" aria-label="Profile actions">
+              <button type="button" className="profile-icon-btn" aria-label={myProfile?.username ? 'Share profile with a collector' : 'Claim a username to share your profile'} onClick={shareMyProfile}><Icon name="userPlus" size={29} /></button>
+              <button type="button" className="profile-icon-btn profile-gear-btn" aria-label="Settings" onClick={() => setProfileSettingsOpen(true)}><Icon name="gear" size={31} /></button>
+              <button type="button" className="profile-icon-btn" aria-label={myProfile?.username ? 'Share profile' : 'Claim a username to share your profile'} onClick={shareMyProfile}><Icon name="share" size={29} /></button>
+            </div>
+            {profileShareMsg && <p className="ok profile-share-msg" role="status">{profileShareMsg}</p>}
+            {/* Account setup first (Dec 19): claim + secure before stats/XP/showcase.
+                Done users get a compact status, no nagging, no duplicate fields. */}
+            {myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous) && (
+              <section id="profile-setup" className="panel profile-setup" aria-label="Finish setting up your account">
+                <h2>Finish setting up</h2>
+                <p className="muted small">Two quick steps so other collectors can find you — and so you never lose your collection.</p>
+                {myProfile.username
+                  ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>1. Claim your username</h3>
+                <>
+                  <p className="muted small">Claim a username to get a public profile other collectors can visit and share.</p>
+                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setUsernameMsg('')
+                    const r = await claimUsername(usernameInput)
+                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
+                    else setUsernameMsg(r.error)
+                  }}>Claim username</button>
+                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+                </>
+              </div>
+                    </>)}
+                {!secureUser.is_anonymous
+                  ? <p className="ok">✓ Account secured{secureUser.email ? ` with ${secureUser.email}` : ''}</p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>2. Secure your account</h3>
+              <p className="muted small">Link an email or Google so you never lose your profile and collection — right now they live only in this browser, and a clear or new device would wipe them. Your cards stay exactly where they are.</p>
+                <>
+                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setSecureMsg('')
+                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
+                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
+                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
+                  }}>Send secure link to my email</button>
+                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
+                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
+                    setSecureMsg('')
+                    try {
+                      const url = await linkWithGoogle()
+                      if (url) window.location.href = url
+                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
+                    } catch (e) {
+                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
+                      else setSecureMsg(`Google link failed: ${e.message}`)
+                    }
+                  }}>Continue with Google</button>}
+                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
+                </>
+              </div>
+                    </>)}
+              </section>
+            )}
+            {myProfile?.username && secureUser && !secureUser.is_anonymous && (
+              <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+            )}
+            <div className="pub-head profile-hero profile-collx-hero">
+              {myProfile?.avatar_url
+                ? <img className="avatar avatar-lg profile-collx-avatar" src={myProfile.avatar_url} alt="" />
+                : <span className="avatar avatar-lg avatar-ph profile-collx-avatar">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
+              <div className="profile-collx-identity">
+                <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
+                <p className="muted profile-username">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
+                {(myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row">{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
+                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
+              </div>
+            </div>
+            <div className="stats profile-stat-strip" aria-label="Collection statistics">
+              <div><b>{collection ? profileItemCount.toLocaleString() : '…'}</b><span>Items</span></div>
+              <div><b>{collection ? fmtPrice(profileCollectionValue) : '…'}</b><span>Value</span></div>
+              <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
+              <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
+            </div>
+            {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
+            <section className="profile-collecting" aria-label="What I'm Collecting">
+              <div className="profile-section-head">
+                <h2>What I’m Collecting</h2>
+                <button type="button" className="profile-edit-link" onClick={openProfileCustomize}>Edit</button>
+              </div>
+              <div className="profile-collecting-chips">
+                {collectingChips.length > 0
+                  ? collectingChips.map((chip) => <span key={chip} className="profile-collecting-chip" title={chip}>{chip}</span>)
+                  : <button type="button" className="profile-collecting-chip profile-collecting-empty" onClick={openProfileCustomize}>Add your favorites</button>}
+              </div>
+            </section>
+            <button type="button" className="profile-main-cta" onClick={() => profileIncomplete ? scrollToProfileSetup() : goTab('scan')}>
+              <span className="profile-cta-icon"><Icon name={profileIncomplete ? 'userPlus' : 'scan'} size={27} /></span>
+              <span>{profileIncomplete ? 'Finish setting up your account' : 'Scan a card'}</span>
+              <span className="profile-chevron" aria-hidden="true">›</span>
+            </button>
+            <nav className="profile-menu" aria-label="Profile menu">
+              <button type="button" className="profile-menu-row" onClick={() => goTab('messages')}>
+                <span className="profile-menu-icon"><Icon name="chat" size={27} /></span><span>Messages</span>
+                {unread > 0 && <span className="badge">{unread}</span>}<span className="profile-chevron" aria-hidden="true">›</span>
+              </button>
+              {[
+                ['money', 'money', 'My Money', 'No IridesMint balance yet — the marketplace is not live. Your collection value above is separate.'],
+                ['listings', 'tag', 'My Listings', '0 listings. Marketplace coming soon; nothing is listed for sale yet.'],
+                ['purchases', 'bag', 'My Purchases', '0 purchases. Marketplace coming soon.'],
+                ['sales', 'tag', 'My Sales', '0 sales. Seller XP starts at zero until real, completed sales exist.'],
+                ['deals', 'cart', 'My Deals', '0 deals. Offers and trades arrive with the marketplace.'],
+                ['buyers', 'users', 'My Buyers', '0 buyers. Buyer tools arrive with the marketplace.'],
+              ].map(([key, icon, label, panel]) => (
+                <div key={key} className="profile-menu-wrap">
+                  <button type="button" className="profile-menu-row" aria-expanded={profileMenuSection === key}
+                    onClick={() => setProfileMenuSection(profileMenuSection === key ? null : key)}>
+                    <span className="profile-menu-icon"><Icon name={icon} size={27} /></span><span>{label}</span>
+                    <span className="settings-soon">Soon</span><span className="profile-chevron" aria-hidden="true">›</span>
+                  </button>
+                  {profileMenuSection === key && <div className="profile-menu-panel">{panel}</div>}
+                </div>
+              ))}
+            </nav>
+            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />
 
             <h2>Recent scans</h2>
             {!history && <p className="muted">Loading…</p>}
@@ -1104,6 +1291,7 @@ export default function App() {
                 {showAllScans ? 'Show fewer scans' : `Show all ${history.length} scans`}
               </button>
             )}
+            </>)}
           </div>
         )}
       </main>
