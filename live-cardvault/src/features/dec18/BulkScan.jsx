@@ -161,13 +161,15 @@ export default function BulkScan({ setId, onSaved }) {
 
   return (
     <section className="d18-bulk" aria-label="Bulk scan">
-      <h2>Bulk scan</h2>
-      <p className="muted small">
-        Photograph a binder page and every card in the frame is identified one by one
-        through the same scanner. Cards should roughly fill their grid cells, straight-on
-        with no glare. Uncertain matches are flagged and never saved unless you tick them.
-        Up to {BULK_MAX_CELLS} cards per run.
-      </p>
+      <div className="bulk-head"><h2>Bulk scan</h2><span className="muted small">Up to {BULK_MAX_CELLS} cards</span></div>
+      <details className="bulk-help">
+        <summary>How bulk scan works</summary>
+        <p className="muted small">
+          Photograph a binder page and every card in the frame is identified one by one
+          through the same scanner. Cards should roughly fill their grid cells, straight-on
+          with no glare. Uncertain matches are flagged and never saved unless you tick them.
+        </p>
+      </details>
       <div className="d18-bulk-controls">
         <label>Page layout
           <select value={gridId} onChange={(e) => setGridId(e.target.value)} disabled={phase === 'running'}>

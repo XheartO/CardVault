@@ -31,6 +31,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [ocrCard, setOcrCard] = useState(null) // card named by the printed number + name
   const [picked, setPicked] = useState(null)
   const [flashOn, setFlashOn] = useState(false)
+  const [scanMode, setScanMode] = useState('single') // single | bulk
   async function toggleFlash() {
     const track = streamRef.current?.getVideoTracks?.()[0]
     if (!track?.applyConstraints) { setStatus('Flash is not available on this camera.'); return }
@@ -204,8 +205,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
       return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} scanSessionId={session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
     return (
-      <div className="scan-result">
-        <h2>Scan result</h2>
+      <div className="scan-result scan-result-clean">
+        <div className="scan-result-head"><h2>Scan result</h2><span className="muted small">{identified ? 'Identified' : showCandidates ? 'Pick the match' : 'Needs a closer look'}</span></div>
         {session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
         {showCandidates ? (
           <section className="did-you-mean" aria-label="Possible matches">
@@ -239,6 +240,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
           </div>
         )}
         {(identified || showPickTwo) && hintLine}
+        <details className="scan-set-tools" open={!identified && !showCandidates}>
+          <summary>{setId ? 'Set filter on' : 'Wrong set? Narrow it down'}</summary>
         <SetPicker sets={sets} value={setId} onChange={setSetId} />
         {setId && !identified && session.photo_url && !(cands.scope?.applied === true && cands.scope.set_id === setId) && (
           <button className="btn-primary" onClick={rescanInSet}>Search this set with my photo</button>
@@ -247,6 +250,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <p className="muted">That set has no photo references yet, so all sets were searched.</p>
         )}
         {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); setPicked(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        </details>
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
           {ocr.verdict === 'disagree' && <span className="ocr warn">⚠ OCR disagrees with the top match — pick the right card</span>}
@@ -278,21 +282,19 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
-            <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
-            <div className="scan-action-row">
-              <button className="scan-action" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}><Icon name="refresh" size={17} /> Rescan</button>
-              <button className="scan-action" onClick={() => setPicked(answer)}><Icon name="info" size={17} /> Details</button>
-              <button className="scan-action" onClick={toggleFlash} aria-pressed={flashOn}><Icon name="bolt" size={17} /> Flash</button>
+            <div className="scan-sticky-actions">
+              <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
+              <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}>Rescan</button>
             </div>
-            <p className="muted">Opens details to confirm grade and save — nothing is added until you confirm.</p>
+            <p className="muted small">Opens details to confirm before saving — nothing is added yet.</p>
           </div>
         )}
 
         {/* When not identified, the "Did you mean?" cards above replace this
             list; it remains for the identified / pick-two flows. */}
         {topCards.length > 0 && (identified || showPickTwo) && (!identified || topCards.length > 1) && (
-          <div className="top3">
-            <h3>Top matches</h3>
+          <details className="top3 top-matches-fold">
+            <summary>Top matches</summary>
             {didYouMeanCandidates(topCards, sets).map(({ card: c, rank, name, number, setName, similarityPct }) => (
               <button key={c.id} className="top3-row" onClick={() => { if (rank === 1 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}>
                 <PickThumb cardId={c.id} />
@@ -306,14 +308,18 @@ export default function ScanView({ onOpenCard, onSaved }) {
             {identified && cands.margin != null && topCards.length >= 2 && (
               <p className="muted">Margin between #1 and #2: {(cands.margin * 100).toFixed(1)}% — {cands.margin < 0.05 ? 'close call, check carefully' : 'clear match'}</p>
             )}
-          </div>
+          </details>
         )}
 
         {topCards.length === 0 && <p className="muted">No matches. Try a clearer, straight-on photo, or look the card up by set and number.</p>}
-        {!showCandidates && (topCards.length > 0 || showPickTwo) && (
-          <button className="btn-ghost" onClick={rejectNone}>None of these</button>
+        {!identified && (
+          <div className="scan-sticky-actions">
+            {(showCandidates || topCards.length > 0 || showPickTwo) && (
+              <button className="btn-ghost" onClick={rejectNone}>None of these</button>
+            )}
+            <button className="btn-primary" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
+          </div>
         )}
-        <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
       </div>
     )
   }
@@ -341,8 +347,19 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
 
   return (
-    <div className="scanner">
-      <div className="scan-head"><div><h1>Scan Card</h1><p className="muted">Align card in frame</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+    <div className="scanner scanner-clean">
+      <div className="scan-head"><div><h1>Scan</h1><p className="muted">Align card in frame</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+      <div className="segmented-tabs scan-mode-tabs" role="tablist" aria-label="Scan mode">
+        {[['single', 'Single card'], ['bulk', 'Bulk / binder']].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={scanMode === id}
+            className={scanMode === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setScanMode(id)}>{label}</button>
+        ))}
+        <button type="button" className="segmented-tab scan-upload-tab" onClick={() => fileRef.current?.click()}>Upload photo</button>
+      </div>
+      {scanMode === 'bulk' ? (
+        <BulkScan setId={setId} onSaved={onSaved} />
+      ) : (<>
+      <div className="scan-set-row"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
       <div className="viewfinder">
         {camError ? (
           <div className="cam-error">
@@ -353,14 +370,16 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <video ref={videoRef} autoPlay playsInline muted />
         )}
         <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
-        <div className="scan-set"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
         <p className="guide-hint">Line the card up inside the frame</p>
-        <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /></button>
-        <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+        <div className="scan-control-bar">
+          <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /><span>Upload</span></button>
+          <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />
+          <button className="gallery-btn bulk-btn" onClick={() => setScanMode('bulk')} aria-label="Bulk scan"><Icon name="cards" /><span>Bulk</span></button>
+        </div>
       </div>
       {status && <p className="scan-status">{status}</p>}
-      <BulkScan setId={setId} onSaved={onSaved} />
+      </>)}
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
     </div>
   )
 }

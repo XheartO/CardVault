@@ -252,8 +252,11 @@ export default function SeasonZeroPacks() {
       {eligible.length > 1 && phase === 'sealed' && (
         <div className="sz-earn-list">{eligible.slice(1).map((s) => <button key={s.key} className="eng-btn" disabled={busy} onClick={() => rip(s)}>Rip: {s.label}</button>)}</div>
       )}
-      <p className="eng-muted">Earn packs: welcome pack, one daily, verified-scan milestones (10/25/50/100/250), collector XP milestones, 7-day streaks, or {SHARD_PACK_COST} duplicate shards. First pack final slot is guaranteed Holo or better.</p>
-      <button className="eng-btn" onClick={() => setShowOdds((v) => !v)}>{showOdds ? 'Hide odds' : 'Show pull odds'}</button>
+      <details className="sz-earn-fold">
+        <summary>How to earn packs &amp; pull odds</summary>
+        <p className="eng-muted">Earn packs: welcome pack, one daily, verified-scan milestones (10/25/50/100/250), collector XP milestones, 7-day streaks, or {SHARD_PACK_COST} duplicate shards. First pack final slot is guaranteed Holo or better.</p>
+        <button className="eng-btn" onClick={() => setShowOdds((v) => !v)}>{showOdds ? 'Hide odds' : 'Show pull odds'}</button>
+      </details>
       {showOdds && (
         <div className="sz-odds">
           <p><b>Each normal slot:</b> {Object.entries(RARITY_ODDS).map(([r, o]) => `${r} ${o}%`).join(' · ')}</p>

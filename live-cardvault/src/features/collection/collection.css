@@ -59,3 +59,8 @@ span.ch-row-main { cursor: default; }
 .ch-alert-hit { background: rgba(139, 92, 246, .16); border: 1px solid var(--accent, #8b5cf6); border-radius: 12px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
 .ch-alert-hit p { margin: 5px 0 0; }
 .ch-wishlist { border-top: 1px solid var(--border, #2a2a38); margin-top: 8px; }
+
+/* Less-scrolly collection hub */
+.ch-panel{padding:12px;margin:9px 0;border-radius:16px}
+.ch-grid{gap:8px}
+.ch-set-row{min-height:48px;padding:9px 11px}

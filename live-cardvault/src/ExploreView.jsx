@@ -239,6 +239,8 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   const cats = useCategories()
   const liveCatalog = useLiveCatalog()
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
+  const [pane, setPane] = useState('discover') // discover | categories | grades | rookies | collectors
+  const [catPane, setCatPane] = useState('rookies') // rookies | sets | new
   const startedRef = useRef(false)
 
   useEffect(() => {
@@ -264,15 +266,24 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
 
   return (
     <div className="explore">
-      <h1>Explore</h1>
-      <CategoryChips live={liveCatalog.live} cats={cats} active={view?.kind === 'category' ? view.cat.slug : null} onPick={(cat) => setView({ kind: 'category', cat })} />
-
-      <div className="search-row home-search">
+      <div className="explore-head"><h1>Explore</h1><span className="muted small">Catalog, sets &amp; collectors</span></div>
+      <div className="search-row home-search explore-search">
         <input
           className="search-input round" placeholder="Search players and cards" aria-label="Search"
           value={search} onChange={(e) => doSearch(e.target.value)}
         />
       </div>
+      {!view && !searchResults && (
+        <div className="segmented-tabs explore-tabs" role="tablist" aria-label="Explore sections">
+          {[['discover', 'Discover'], ['categories', 'Categories'], ['grades', 'Grades'], ['rookies', 'Rookies'], ['collectors', 'Collectors']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={pane === id}
+              className={pane === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setPane(id)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {!view && !searchResults && (pane === 'discover' || pane === 'categories') && (
+        <CategoryChips live={liveCatalog.live} cats={cats} active={null} onPick={(cat) => { setCatPane('rookies'); setView({ kind: 'category', cat }) }} />
+      )}
       {searching && <p className="muted">Searching…</p>}
       {searchResults && (
         <div className="results">
@@ -303,23 +314,29 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
           {view.kind === 'latest' && <CardGridPaged slug={null} opts={{ order: 'new' }} onOpen={onDetail} />}
           {view.kind === 'category' && (
             <div>
-              <p className="muted">{view.cat.count.toLocaleString()} cards in {view.cat.name}.</p>
-              <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />
-              <h2>Sets</h2>
-              <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />
-              <h2>Newly added</h2>
-              <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />
+              <p className="muted explore-count">{view.cat.count.toLocaleString()} cards in {view.cat.name}.</p>
+              <div className="segmented-tabs" role="tablist" aria-label={`${view.cat.name} sections`}>
+                {[['rookies', 'Rookies'], ['sets', 'Sets'], ['new', 'New']].map(([id, label]) => (
+                  <button key={id} type="button" role="tab" aria-selected={catPane === id}
+                    className={catPane === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setCatPane(id)}>{label}</button>
+                ))}
+              </div>
+              {catPane === 'rookies' && <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />}
+              {catPane === 'sets' && <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />}
+              {catPane === 'new' && <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />}
             </div>
           )}
         </div>
       )}
 
-      {!view && (
+      {!view && !searchResults && (
         <div>
+          {pane === 'discover' && (<>
           <h2>Browse categories</h2>
-          <CategoryTiles onPick={(cat) => setView({ kind: 'category', cat })} />
+          <CategoryTiles onPick={(cat) => { setCatPane('rookies'); setView({ kind: 'category', cat }) }} />
           {cats && cats.length > 0 && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={onDetail} onViewAll={() => setView({ kind: 'latest' })} />}
-
+          </>)}
+          {pane === 'grades' && (<>
           <h2>Browse by grade</h2>
           <div className="browse-row">
             {GRADES.map((g) => (
@@ -330,10 +347,12 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
               </button>
             ))}
           </div>
-
+          </>)}
+          {pane === 'categories' && (<>
           <h2>Browse by category</h2>
           <CategoryBrowser focus={initialCategory} onOpenSet={onOpenSet} />
-
+          </>)}
+          {(pane === 'discover' || pane === 'rookies') && (<>
           <div className="spot-head">
             <h2>Rookie cards</h2>
             <button className="view-all" onClick={() => setView({ kind: 'rookies' })}>View all</button>
@@ -353,14 +372,16 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
               ))}
             </div>
           )}
-
+          </>)}
+          {pane === 'collectors' && (<>
           <div className="spot-head">
             <h2>Collectors</h2>
             <button className="view-all" onClick={() => setView({ kind: 'collectors' })}>View all</button>
           </div>
           <p className="muted small">Browse public collectors — tap one to view their collection.</p>
-
-          <p className="muted small">Browse the catalog — CardVault has no marketplace, so nothing here is for sale. Prices shown are real recorded sales; cards with no sales show no price.</p>
+          <button type="button" className="btn-primary" onClick={() => setView({ kind: 'collectors' })}>Browse collectors</button>
+          </>)}
+          {pane === 'discover' && <p className="muted small">Browse the catalog — IridesMint marketplace is coming soon, so nothing here is for sale yet. Prices shown are real recorded sales; cards with no sales show no price.</p>}
         </div>
       )}
     </div>

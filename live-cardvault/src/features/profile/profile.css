@@ -167,3 +167,8 @@
 .ph-details > summary b { font-size: 17px; }
 .ph-details > summary b::after { content: ' ▸'; color: var(--muted, #9a9aad); }
 .ph-details[open] > summary b::after { content: ' ▾'; }
+
+/* Less-scrolly profile hub */
+.ph-card{padding:12px;margin:9px 0;border-radius:16px}
+.ph-badge-grid{gap:7px}
+.ph-shelf{gap:8px}

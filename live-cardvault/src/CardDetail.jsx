@@ -6,9 +6,8 @@ import {
 } from './supabase'
 import Icon from './Icon'
 import ItemForm, { EMPTY_ITEM } from './ItemForm'
-import { ShareCardButton, GradingEstimator } from './features/engage/EngageHub.jsx'
+import { ShareCardButton } from './features/engage/EngageHub.jsx'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
-import { GradedValueSlider } from './features/dec18/Dec18.jsx'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -76,6 +75,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [failed, setFailed] = useState(false)
   const [back, setBack] = useState(null) // url of the back, or null when none
   const [side, setSide] = useState('front')
+  const [detailPane, setDetailPane] = useState('overview') // overview | sales | details
 
   useEffect(() => {
     let live = true
@@ -111,7 +111,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   function openAdd() {
-    setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+    setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true); setDetailPane('details')
   }
 
   function openEdit() {
@@ -127,7 +127,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
       purchasePrice: it.purchase_price ?? '',
       quantity: it.quantity ?? 1,
     })
-    setEditing(true); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true)
+    setEditing(true); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true); setDetailPane('details')
   }
 
   async function doSave() {
@@ -216,12 +216,17 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           </div>
         )}
 
-        <ShareCardButton card={card} price={latest} imageUrl={img} />
-        <GradingEstimator card={card} price={latest} />
-        <GradedValueSlider card={card} price={latest} />
+        <div className="detail-share-row"><ShareCardButton card={card} price={latest} imageUrl={img} /></div>
+        <div className="segmented-tabs detail-tabs" role="tablist" aria-label="Card detail sections">
+          {[['overview', 'Overview'], ['sales', 'Sales'], ['details', 'Details']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={detailPane === id}
+              className={detailPane === id ? 'segmented-tab on' : 'segmented-tab'}
+              onClick={() => { setDetailPane(id); if (id === 'sales' && !salesOpen) openSales() }}>{label}</button>
+          ))}
+        </div>
 
-        {/* Details */}
-        <h2 className="details-h">Details</h2>
+        {detailPane === 'overview' && (<>
+        <h2 className="details-h">Database match</h2>
 
         <div className="db-match">
           <span className="db-match-label">Database<br />Match</span>
@@ -235,9 +240,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           </span>
         </div>
 
-        <button className="sales-link" onClick={openSales}>
-          {salesOpen ? 'Hide recorded sales' : 'View recorded sales'}
-        </button>
+        </>)}
+        {detailPane === 'sales' && (<>
+        <h2 className="details-h">Recorded sales</h2>
         {salesOpen && (
           <div className="sales-list">
             {sales === null ? <div className="muted">Loading sales…</div>
@@ -250,7 +255,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
               ))}
           </div>
         )}
-
+        </>)}
+        {detailPane === 'details' && (<>
+        <h2 className="details-h">Details</h2>
         <dl className="detail-table">
           <div><dt>Condition</dt><dd>{condition}</dd></div>
           <div><dt>Type</dt><dd>Single Card</dd></div>
@@ -279,7 +286,8 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
         {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
 
-        {saveOpen && <div ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
+        </>)}
+        {saveOpen && <div className="detail-save-sheet" ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
       </div>
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}

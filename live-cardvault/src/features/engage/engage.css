@@ -40,3 +40,8 @@
 .eng-check input { width: auto; margin: 2px 0 0; accent-color: var(--accent, #8b5cf6); }
 .eng-flags { margin: 6px 0; padding-left: 20px; font-size: 14px; line-height: 1.55; color: var(--muted, #9a9aad); }
 .eng-share { display: inline-flex; align-items: center; flex-wrap: wrap; }
+
+/* Less-scrolly engage */
+.eng-card{padding:13px;margin:9px 0;border-radius:16px}
+.eng-tabs{position:sticky;top:58px;z-index:24;background:rgba(5,5,7,.94);backdrop-filter:blur(10px);border-radius:999px;padding:4px}
+.eng-tabs button{min-height:44px}

@@ -95,3 +95,12 @@
 
 .eng-trade { flex-wrap: wrap; }
 .eng-trade .d18-meter { flex-basis: 100%; }
+
+/* Less-scrolly bulk/value/chips */
+.d18-value{display:flex;flex-direction:column;gap:2px;width:100%}
+.d18-bulk{padding:13px;border-radius:16px}
+.bulk-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.bulk-head h2{margin:0}
+.bulk-help{margin:4px 0 10px}
+.d18-bulk-controls{gap:8px}
+.d18-bulk-row{padding:8px;gap:10px}

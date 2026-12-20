@@ -138,6 +138,18 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
   )
 }
 
+function SegmentedTabs({ label, value, onChange, options }) {
+  return (
+    <div className="segmented-tabs" role="tablist" aria-label={label}>
+      {options.map(([id, text]) => (
+        <button key={id} type="button" role="tab" aria-selected={value === id}
+          className={value === id ? 'segmented-tab on' : 'segmented-tab'}
+          onClick={() => onChange(id)}>{text}</button>
+      ))}
+    </div>
+  )
+}
+
 export default function App() {
   const [tab, setTab] = useState('home')
   const [uid, setUid] = useState(null)
@@ -165,6 +177,9 @@ export default function App() {
   const [setFilter, setSetFilter] = useState('')
   const [featuredSets, setFeaturedSets] = useState({})
   const [homeFilter, setHomeFilter] = useState('All Items') // 'All Items' or a category slug
+  const [homePane, setHomePane] = useState('for-you') // for-you | spotlight | more
+  const [homeShelf, setHomeShelf] = useState('rookie')
+  const [setListFilter, setSetListFilter] = useState('')
   const homeCats = useCategories()
   const liveCatalog = useLiveCatalog()
   const catalogTotalLive = liveCatalog.total ?? catalogTotal
@@ -178,6 +193,7 @@ export default function App() {
   const [collSort, setCollSort] = useState('Newest')
   const [collType, setCollType] = useState('All types')
   const [collPriceFilter, setCollPriceFilter] = useState('All prices')
+  const [collectionPane, setCollectionPane] = useState('cards') // cards | packs | insights | engage
   const [addMenu, setAddMenu] = useState(false)
   const [scanPhotos, setScanPhotos] = useState({}) // card_id -> user's scan photo_url
   const [lookup, setLookup] = useState({ setId: '', number: '' })
@@ -198,6 +214,7 @@ export default function App() {
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState(null)
   const [profileMenuSection, setProfileMenuSection] = useState(null)
+  const [profilePane, setProfilePane] = useState('overview') // overview | progress | scans
   const [profileCustom, setProfileCustom] = useState(() => readCustomization())
   const [profileShareMsg, setProfileShareMsg] = useState('')
   const [notificationPrefs, setNotificationPrefs] = useState(() => {
@@ -302,6 +319,7 @@ export default function App() {
   }
   function openProfileCustomize() {
     setProfileSettingsOpen(false)
+    setProfilePane('progress')
     setTimeout(() => {
       const el = document.getElementById('profile-customize')
       if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
@@ -659,12 +677,16 @@ export default function App() {
                 ))}
               </div>
             )}
-            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
+            <div className="home-summary">
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null); setCollectionPane('cards') }} />
             <div className="live-catalog" aria-label="Live catalog size">
               <span className="live-catalog-label">Catalog <LiveDot live={liveCatalog.live} /></span>
               <span className="live-catalog-total"><LiveCount value={catalogTotalLive} countFromZero /></span>
               <span className="live-catalog-sub">cards across {homeCats?.length ?? '…'} categories — updating live as new sets land</span>
             </div>
+            </div>
+            <SegmentedTabs label="Home sections" value={homePane} onChange={setHomePane} options={[['for-you', 'For You'], ['spotlight', 'Spotlight'], ['more', 'More']]} />
+            {homePane === 'for-you' && (<>
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
@@ -711,7 +733,7 @@ export default function App() {
             <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
             {featuredLoaded && featured.length > 0 ? (
               <div className="trend-list">
-                {featured.slice(0, 5).map((c) => (
+                {featured.slice(0, 3).map((c) => (
                   <button key={c.id} className="trend-row" onClick={() => setDetail({ card: c, featured: true })}>
                     <CardThumb cardId={c.id} className="trend-thumb" />
                     <span className="trend-main"><b>#{c.card_number} {c.subject_name || c.name}</b><span className="muted">{featuredSets[c.id] || c.set_name || 'Spotlight card'}</span></span>
@@ -721,8 +743,12 @@ export default function App() {
                 ))}
               </div>
             ) : <p className="muted">{featuredLoaded ? 'No trending scans yet — scan a card to start the list.' : 'Loading trending scans…'}</p>}
+            </>)}
+            {homePane === 'more' && (<>
             <MarketplaceComingSoon />
-            <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null) }}>Open packs</button></section>
+            <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null); setCollectionPane('packs') }}>Open packs</button></section>
+            </>)}
+            {homePane === 'spotlight' && (<>
             <div className="topbar">
               <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
                 <option value="All Items">All Items</option>
@@ -778,15 +804,22 @@ export default function App() {
                   )
                 })()}
             {homeFilter === 'All Items' && (
-              <>
-                <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
-                <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
-                {(homeCats || []).slice(0, 6).map((c) => (
+              <section className="home-shelf-picker" aria-label="More card shelves">
+                <div className="chip-row shelf-chip-row" role="tablist" aria-label="Choose a shelf">
+                  {[['rookie', 'Rookies'], ['new', 'Newly added'], ...(homeCats || []).slice(0, 6).map((c) => [c.slug, c.name])].map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={homeShelf === id}
+                      className={'chip' + (homeShelf === id ? ' on' : '')} onClick={() => setHomeShelf(id)}>{label}</button>
+                  ))}
+                </div>
+                {homeShelf === 'rookie' && <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />}
+                {homeShelf === 'new' && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />}
+                {(homeCats || []).slice(0, 6).filter((c) => c.slug === homeShelf).map((c) => (
                   <Shelf key={c.slug} title={c.name} slug={c.slug} opts={{ order: 'new' }} onOpen={(card) => setDetail({ card })} onViewAll={() => setHomeFilter(c.slug)} />
                 ))}
-              </>
+              </section>
             )}
-            <p className="muted small">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>
+            </>)}
+            {homePane === 'more' && <p className="muted small home-beta-note">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>}
           </div>
         )}
 
@@ -806,9 +839,13 @@ export default function App() {
             <h1>Sets</h1>
             {!openSet && (
               <>
+                <div className="sticky-toolbar sets-toolbar">
+                  <input className="search-input round" placeholder="Search sets…" aria-label="Search sets" value={setListFilter} onChange={(e) => setSetListFilter(e.target.value)} />
+                  <span className="muted small">{sets ? `${sets.filter((s) => !setListFilter || [s.season, s.manufacturer, s.name].filter(Boolean).join(' ').toLowerCase().includes(setListFilter.toLowerCase())).length} sets` : ''}</span>
+                </div>
                 {!sets && <p className="muted">Loading sets…</p>}
                 {sets?.length === 0 && <p className="muted">No sets in the catalog yet.</p>}
-                {sets?.map((s) => (
+                {sets?.filter((s) => !setListFilter || [s.season, s.manufacturer, s.name].filter(Boolean).join(' ').toLowerCase().includes(setListFilter.toLowerCase())).map((s) => (
                   <button key={s.id} className="set-row" onClick={() => openSetDetail(s)}>
                     <span><b>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</b><br /><span className="muted">{setCounts[s.id] ?? '…'} cards{ownedBySet[s.id] ? ` · ${ownedBySet[s.id]} owned` : ''}</span></span>
                     <span>›</span>
@@ -820,7 +857,7 @@ export default function App() {
               <div>
                 <button className="btn-ghost" onClick={() => setOpenSet(null)}>‹ All sets</button>
                 <h2>{[openSet.set.season, openSet.set.manufacturer, openSet.set.name].filter(Boolean).join(' ')}</h2>
-                <input className="search-input" placeholder="Filter by player…" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} />
+                <input className="search-input round sticky-set-filter" placeholder="Filter by player…" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} />
                 <p className="muted">{openSet.cards.length} cards</p>
                 {openSet.cards
                   .filter((c) => !setFilter || (c.subject_name || '').toLowerCase().includes(setFilter.toLowerCase()))
@@ -839,8 +876,8 @@ export default function App() {
         {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
             <ScanView onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
-            <div className="manual">
-              <h2>Manual lookup</h2>
+            <details className="manual manual-lookup">
+              <summary><b>Manual lookup</b><span className="muted small">Set + card number</span></summary>
               <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
               <select value={lookup.setId} onChange={(e) => setLookup({ ...lookup, setId: e.target.value })}>
                 <option value="">Pick a set…</option>
@@ -856,7 +893,7 @@ export default function App() {
                   <span>›</span>
                 </button>
               )}
-            </div>
+            </details>
           </div>
         )}
 
@@ -874,10 +911,42 @@ export default function App() {
                 
               </div>
             )}
-            <SeasonZeroPacks />
-            {collFolder !== 'sets' && (
+            <SegmentedTabs label="Collection sections" value={collectionPane} onChange={setCollectionPane} options={[['cards', 'Cards'], ['packs', 'Packs'], ['insights', 'Insights'], ['engage', 'Engage']]} />
+            {collectionPane === 'packs' && <SeasonZeroPacks />}
+            {collectionPane === 'insights' && <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />}
+            {collectionPane === 'engage' && <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />}
+            {collectionPane === 'cards' && collFolder !== 'sets' && (
               <>
                 <HomeValueHeader collection={collection} prices={collPrices} />
+            <div className="sticky-toolbar coll-toolbar">
+            <input className="search-input round" placeholder="Search your cards" aria-label="Search your cards" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
+            <details className="filter-sheet">
+              <summary>Sort &amp; filters</summary>
+            <div className="filter-pills">
+              <select className="filter-pill" value={collSort} onChange={(e) => setCollSort(e.target.value)} aria-label="Sort by">
+                <option>Newest</option>
+                <option>Value: high to low</option>
+                <option>Value: low to high</option>
+                <option>Name A–Z</option>
+                <option>Card number</option>
+              </select>
+              <select className="filter-pill" value={collType} onChange={(e) => setCollType(e.target.value)} aria-label="Product type">
+                <option>All types</option>
+                <option>Basketball</option>
+                <option>Pokémon</option>
+                <option>Rookies only</option>
+                <option>Graded only</option>
+                <option>Ungraded only</option>
+              </select>
+              <select className="filter-pill" value={collPriceFilter} onChange={(e) => setCollPriceFilter(e.target.value)} aria-label="Price">
+                <option>All prices</option>
+                <option>Priced only</option>
+                <option>Unpriced only</option>
+              </select>
+            </div>
+            </details>
+            </div>
+
                 <div className="chip-row" role="tablist" aria-label="Collection filters">
                   {[['All', 'All types'], ['Rookies', 'Rookies only'], ['Graded', 'Graded only'], ['Ungraded', 'Ungraded only']].map(([label, val]) => (
                     <button key={val} className={'chip' + (collType === val ? ' on' : '')} onClick={() => setCollType(val)}>{label}</button>
@@ -905,31 +974,6 @@ export default function App() {
               ].map(([v, icon, label]) => (
                 <button key={v} className={collView === v ? 'active' : ''} onClick={() => setCollView(v)} aria-label={label} aria-pressed={collView === v}><Icon name={icon} /></button>
               ))}
-            </div>
-
-            <input className="search-input round" placeholder="Search your cards" aria-label="Search your cards" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
-
-            <div className="filter-pills">
-              <select className="filter-pill" value={collSort} onChange={(e) => setCollSort(e.target.value)} aria-label="Sort by">
-                <option>Newest</option>
-                <option>Value: high to low</option>
-                <option>Value: low to high</option>
-                <option>Name A–Z</option>
-                <option>Card number</option>
-              </select>
-              <select className="filter-pill" value={collType} onChange={(e) => setCollType(e.target.value)} aria-label="Product type">
-                <option>All types</option>
-                <option>Basketball</option>
-                <option>Pokémon</option>
-                <option>Rookies only</option>
-                <option>Graded only</option>
-                <option>Ungraded only</option>
-              </select>
-              <select className="filter-pill" value={collPriceFilter} onChange={(e) => setCollPriceFilter(e.target.value)} aria-label="Price">
-                <option>All prices</option>
-                <option>Priced only</option>
-                <option>Unpriced only</option>
-              </select>
             </div>
 
             {collection && collection.length > 0 && (
@@ -996,11 +1040,6 @@ export default function App() {
             )}
               </>
             )}
-            {/* Merged Collection + Portfolio: value header + grid above,
-                portfolio sections (value graph, heat map, alerts) and
-                engage sections (wishlist, trade) below; Season Zero pack pulling sits at the top. */}
-            <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />
-            <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
           </div>
         )}
 
@@ -1051,7 +1090,8 @@ export default function App() {
                         <span className="profile-chevron" aria-hidden="true">›</span>
                       </button>
                       {settingsSection === key && key !== 'chat' && (
-                        <div className="settings-panel">
+                        <div className="settings-panel settings-sheet" role="dialog" aria-label={label}>
+                          <button type="button" className="settings-sheet-close" aria-label={`Close ${label}`} onClick={() => setSettingsSection(null)}>×</button>
                           {key === 'appearance' && (<>
                             <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in profile customization. Motion follows your device reduced-motion setting.</p>
                             <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
@@ -1266,6 +1306,8 @@ export default function App() {
               <span>{profileIncomplete ? 'Finish setting up your account' : 'Scan a card'}</span>
               <span className="profile-chevron" aria-hidden="true">›</span>
             </button>
+            <SegmentedTabs label="Profile sections" value={profilePane} onChange={setProfilePane} options={[['overview', 'Overview'], ['progress', 'Progress'], ['scans', 'Scans']]} />
+            {profilePane === 'overview' && (
             <nav className="profile-menu" aria-label="Profile menu">
               <button type="button" className="profile-menu-row" onClick={() => goTab('messages')}>
                 <span className="profile-menu-icon"><Icon name="chat" size={27} /></span><span>Messages</span>
@@ -1289,8 +1331,9 @@ export default function App() {
                 </div>
               ))}
             </nav>
-            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />
-
+            )}
+            {profilePane === 'progress' && <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />}
+            {profilePane === 'scans' && (<>
             <h2>Recent scans</h2>
             {!history && <p className="muted">Loading…</p>}
             {history?.length === 0 && <p className="muted">No scans yet.</p>}
@@ -1307,6 +1350,7 @@ export default function App() {
                 {showAllScans ? 'Show fewer scans' : `Show all ${history.length} scans`}
               </button>
             )}
+            </>)}
             </>)}
           </div>
         )}

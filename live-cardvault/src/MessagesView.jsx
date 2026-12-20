@@ -56,8 +56,8 @@ function Inbox({ uid, onOpenChat, onFindCollectors, onGoProfile }) {
   }, 10000, uid)
 
   return (
-    <div>
-      <h1>Messages</h1>
+    <div className="messages-inbox">
+      <div className="messages-head"><h1>Messages</h1><span className="muted small">Collectors</span></div>
       {err && <p className="err">{err}</p>}
       {mine !== undefined && !mine?.username && (
         <div className="panel">
