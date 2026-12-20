@@ -44,18 +44,28 @@ use a local `.env` (git-ignored) or CI secrets.
 - **iOS** (`Info.plist`): `NSCameraUsageDescription` and
   `NSPhotoLibraryUsageDescription` with user-facing reasons.
 - **Deep link:** `com.iridesmint.app://auth` is registered on both
-  platforms for the future auth return flow (see blockers).
+  platforms. Native Google/email auth redirects there; the app listens
+  for `appUrlOpen` (and the launch URL), closes the system browser,
+  parses/exchanges the Supabase callback, and adopts the session under
+  the same anti-account-swap rules as web.
 
 ## Known blockers before a store beta
 
-1. **Auth return flow (code).** Google/email sign-in currently redirects
-   to `window.location.origin`, which inside the native shell is not a
-   returnable web URL. Before inviting testers who must secure accounts:
-   add `@capacitor/app` + `@capacitor/browser`, open OAuth in the system
-   browser, handle `appUrlOpen` for `com.iridesmint.app://auth`, adopt
-   the session with the existing `authRedirect.js` rules, and add
-   `com.iridesmint.app://auth` to the Supabase Auth redirect allowlist.
-   Guest start and scanning do not depend on this.
+1. **Supabase redirect allowlist (dashboard, required for native auth).**
+   Native auth code is wired (`@capacitor/app` + `@capacitor/browser`,
+   system-browser OAuth, `appUrlOpen` handling), but Supabase will only
+   redirect to allowlisted URLs. In the Supabase dashboard for project
+   `syhzclgjpckzkdousuel`: **Authentication → URL Configuration →
+   Redirect URLs → Add URL**, enter exactly:
+
+   ```text
+   com.iridesmint.app://auth
+   ```
+
+   Save, then test Google link/sign-in and email magic-link/secure flows
+   on a real device. Keep the existing web Preview/Production redirect
+   URLs in the same list; do not replace them. Guest start and scanning
+   do not depend on this.
 2. **Apple Developer account** ($99/yr) — required for signing,
    TestFlight, and the App Store. Not created yet; Travis's call.
 3. **Google Play developer account** ($25 one-time) — required for Play

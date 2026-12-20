@@ -13,6 +13,8 @@ test('capacitor config locks IridesMint identity', () => {
   assert.ok(pkg.dependencies['@capacitor/core'])
   assert.ok(pkg.dependencies['@capacitor/android'])
   assert.ok(pkg.dependencies['@capacitor/ios'])
+  assert.ok(pkg.dependencies['@capacitor/app'])
+  assert.ok(pkg.dependencies['@capacitor/browser'])
   assert.ok(pkg.devDependencies['@capacitor/cli'])
   assert.match(pkg.scripts['cap:sync'], /cap sync/)
 })

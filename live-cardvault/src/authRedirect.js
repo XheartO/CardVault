@@ -4,7 +4,7 @@
 // (some failures arrive in the query string instead). Pure, so it is testable.
 
 const AUTH_KEYS = ['access_token', 'refresh_token', 'expires_in', 'expires_at', 'token_type', 'provider_token',
-  'provider_refresh_token', 'type', 'error', 'error_code', 'error_description', 'sb']
+  'provider_refresh_token', 'type', 'error', 'error_code', 'error_description', 'sb', 'code', 'token_hash']
 
 const strip = (s, ch) => (s.startsWith(ch) ? s.slice(1) : s)
 
@@ -80,4 +80,37 @@ export function shouldAdoptAuthSession({ pending, storedAccessToken } = {}) {
   if (pending) return true
   if (!storedAccessToken) return true
   return jwtClaims(storedAccessToken)?.is_anonymous === true
+}
+
+export const NATIVE_AUTH_REDIRECT = 'com.iridesmint.app://auth'
+
+/** Redirect target for Supabase Google/email flows. Native must return via
+ * the registered custom scheme; web keeps the exact current origin+path. */
+export function authRedirectUrl({ isNative = false, origin = '', pathname = '/' } = {}) {
+  return isNative ? NATIVE_AUTH_REDIRECT : `${origin}${pathname}`
+}
+
+export function isNativeAuthUrl(url = '') {
+  try {
+    const u = new URL(String(url))
+    return u.protocol === 'com.iridesmint.app:' && u.hostname === 'auth'
+  } catch { return false }
+}
+
+/** Parse a native deep-link callback. Supabase implicit/magic-link returns
+ * carry tokens in the fragment; PKCE/email-verification variants may carry
+ * code or token_hash+type in the query. Returns parseAuthRedirect's shape
+ * plus { code, tokenHash, verifyType } for server exchange when present. */
+export function parseNativeAuthUrl(url = '') {
+  if (!isNativeAuthUrl(url)) return { present: false, error: null, session: null, code: null, tokenHash: null, verifyType: null }
+  const u = new URL(String(url))
+  const parsed = parseAuthRedirect(u.hash, u.search)
+  const q = new URLSearchParams(strip(u.search, '?'))
+  const h = new URLSearchParams(strip(u.hash, '#'))
+  const code = q.get('code') || h.get('code')
+  const tokenHash = q.get('token_hash') || h.get('token_hash')
+  const verifyType = q.get('type') || h.get('type')
+  if (parsed.present) return { ...parsed, code, tokenHash, verifyType }
+  if (code || tokenHash) return { present: true, error: null, session: null, code, tokenHash, verifyType }
+  return { present: true, error: 'Sign-in returned without a session. Please try again.', session: null, code: null, tokenHash: null, verifyType }
 }

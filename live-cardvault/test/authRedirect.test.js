@@ -67,3 +67,31 @@ test('returned session never silently replaces a secured account', () => {
   assert.equal(shouldAdoptAuthSession({ pending: true, storedAccessToken: secured }), true)
   assert.equal(shouldAdoptAuthSession({ pending: false, storedAccessToken: 'not-a-jwt' }), false)
 })
+
+import { NATIVE_AUTH_REDIRECT, authRedirectUrl, isNativeAuthUrl, parseNativeAuthUrl } from '../src/authRedirect.js'
+
+test('native auth redirect uses registered scheme, web preserves origin flow', () => {
+  assert.equal(NATIVE_AUTH_REDIRECT, 'com.iridesmint.app://auth')
+  assert.equal(authRedirectUrl({ isNative: true, origin: 'https://example.com', pathname: '/' }), 'com.iridesmint.app://auth')
+  assert.equal(authRedirectUrl({ isNative: false, origin: 'https://1-black-five-76.vercel.app', pathname: '/' }), 'https://1-black-five-76.vercel.app/')
+  assert.equal(authRedirectUrl({ isNative: false, origin: 'https://preview.example', pathname: '/app' }), 'https://preview.example/app')
+})
+
+test('native callback parses implicit session, error, code, and token_hash', () => {
+  const ok = parseNativeAuthUrl(`com.iridesmint.app://auth#access_token=${jwt(UID)}&refresh_token=r2&expires_in=1800&type=magiclink`)
+  assert.equal(ok.present, true)
+  assert.equal(ok.session.user_id, UID)
+  assert.equal(ok.session.refresh_token, 'r2')
+  assert.equal(parseNativeAuthUrl('com.iridesmint.app://auth?error=access_denied').error, 'Sign-in was cancelled.')
+  assert.equal(parseNativeAuthUrl('com.iridesmint.app://auth?code=abc123').code, 'abc123')
+  const verify = parseNativeAuthUrl('com.iridesmint.app://auth?token_hash=hash123&type=email')
+  assert.equal(verify.tokenHash, 'hash123')
+  assert.equal(verify.verifyType, 'email')
+})
+
+test('non-auth deep links are ignored', () => {
+  assert.equal(isNativeAuthUrl('com.iridesmint.app://auth#access_token=x'), true)
+  assert.equal(isNativeAuthUrl('com.iridesmint.app://profile'), false)
+  assert.equal(parseNativeAuthUrl('https://example.com/auth#access_token=x').present, false)
+  assert.equal(parseNativeAuthUrl('not a url').present, false)
+})

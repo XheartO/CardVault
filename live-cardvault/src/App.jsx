@@ -238,6 +238,21 @@ export default function App() {
     }).catch((e) => setAuthErr(e.message || 'Could not start a guest session.'))
   }
   useEffect(startAuth, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onAuthReturn = (e) => {
+      if (e.detail?.ok) {
+        if (e.detail.userId) setUid(e.detail.userId)
+        setTab('profile')
+        setSecureMsg('Account secured — welcome back.')
+        getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
+        getCurrentUser().then(setSecureUser).catch(() => {})
+      } else if (e.detail?.error) {
+        setTab('profile'); setSecureMsg(e.detail.error)
+      }
+    }
+    window.addEventListener('iridesmint:auth-return', onAuthReturn)
+    return () => window.removeEventListener('iridesmint:auth-return', onAuthReturn)
+  }, [])
 
   // Coming back to the app (e.g. the next morning) checks in for the new local day.
   useEffect(() => {
@@ -1105,6 +1120,7 @@ export default function App() {
                 try {
                   const url = await signInWithGoogle()
                   if (url) window.location.href = url
+                  else setSignInMsg('Google sign-in opened — follow the prompts to sign in.')
                 } catch (e) {
                   if (e.message === 'google-not-enabled') setSignInMsg('Google sign-in isn’t available yet. Use email instead.')
                   else setSignInMsg(`Google sign-in failed: ${e.message}`)

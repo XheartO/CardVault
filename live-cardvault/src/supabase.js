@@ -4,7 +4,10 @@
 // poll until the worker fills in candidates / OCR. All reads via PostgREST
 // with the anon key + the user's JWT. No data is ever invented here.
 
-import { parseAuthRedirect, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
+import { Capacitor } from '@capacitor/core'
+import { App as CapacitorApp } from '@capacitor/app'
+import { Browser } from '@capacitor/browser'
+import { parseAuthRedirect, parseNativeAuthUrl, authRedirectUrl, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
 import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
 
 export const BASE = import.meta.env.VITE_SUPABASE_URL
@@ -742,6 +745,111 @@ export async function getAuthSettings() {
   return data
 }
 
+export function isNativeApp() {
+  try { return Capacitor.isNativePlatform() } catch { return false }
+}
+
+// OAuth round trip. The app remembers that it started a link, so tokens that
+// show up in a URL/deep link are only adopted when this device asked for them
+// (a crafted link cannot sign someone into another account). The pending
+// marker lives in localStorage with a 30-minute expiry because a native
+// auth round trip can outlive the webview/sessionStorage.
+const LINK_PENDING_KEY = 'cardvault_google_link_pending'
+const LINK_ERROR_KEY = 'cardvault_google_link_error'
+const PKCE_VERIFIER_KEY = 'cardvault_pkce_code_verifier'
+const sstore = {
+  get: (k) => { try { return sessionStorage.getItem(k) } catch { return null } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v) } catch { /* private mode */ } },
+  del: (k) => { try { sessionStorage.removeItem(k) } catch { /* private mode */ } },
+}
+function markAuthPending() {
+  try { localStorage.setItem(LINK_PENDING_KEY, JSON.stringify({ at: Date.now() })) } catch { sstore.set(LINK_PENDING_KEY, '1') }
+}
+function takeAuthPending() {
+  let pending = sstore.get(LINK_PENDING_KEY) === '1'
+  sstore.del(LINK_PENDING_KEY)
+  try {
+    const raw = localStorage.getItem(LINK_PENDING_KEY)
+    localStorage.removeItem(LINK_PENDING_KEY)
+    if (raw) {
+      const at = JSON.parse(raw)?.at
+      pending = pending || (Number.isFinite(at) && Date.now() - at < 30 * 60 * 1000)
+    }
+  } catch { /* keep sessionStorage result */ }
+  return pending
+}
+function notifyAuthReturn(detail) {
+  try { window.dispatchEvent(new CustomEvent('iridesmint:auth-return', { detail })) } catch { /* non-browser */ }
+}
+async function exchangeAuthCallback(r) {
+  if (r.session) return r.session
+  if (r.code) {
+    let verifier = null
+    try { verifier = sessionStorage.getItem(PKCE_VERIFIER_KEY) || localStorage.getItem(PKCE_VERIFIER_KEY) } catch { /* ignore */ }
+    if (!verifier) throw new Error('Sign-in returned a code this device cannot exchange. Please try again.')
+    const auth = await authFetch('/auth/v1/token?grant_type=pkce', { auth_code: r.code, code_verifier: verifier })
+    try { sessionStorage.removeItem(PKCE_VERIFIER_KEY); localStorage.removeItem(PKCE_VERIFIER_KEY) } catch { /* ignore */ }
+    return { access_token: auth.access_token, refresh_token: auth.refresh_token, user_id: auth.user.id, expires_in: auth.expires_in || 3600 }
+  }
+  if (r.tokenHash) {
+    const auth = await authFetch('/auth/v1/verify', { type: r.verifyType || 'email', token_hash: r.tokenHash })
+    return { access_token: auth.access_token, refresh_token: auth.refresh_token, user_id: auth.user.id, expires_in: auth.expires_in || 3600 }
+  }
+  return null
+}
+async function adoptAuthCallback(r) {
+  const pending = takeAuthPending()
+  if (r.error) {
+    if (pending) sstore.set(LINK_ERROR_KEY, r.error)
+    notifyAuthReturn({ ok: false, error: pending ? r.error : '' })
+    return false
+  }
+  try {
+    const session = await exchangeAuthCallback(r)
+    if (!session) throw new Error('Sign-in returned without a session. Please try again.')
+    if (!shouldAdoptAuthSession({ pending, storedAccessToken: loadSession()?.access_token })) {
+      notifyAuthReturn({ ok: false, error: '' })
+      return false
+    }
+    storeSession(sessionFromAuth({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_in: session.expires_in,
+      user: { id: session.user_id },
+    }))
+    notifyAuthReturn({ ok: true, userId: session.user_id })
+    return true
+  } catch (e) {
+    const msg = e?.message || 'Sign-in failed. Please try again.'
+    if (pending) sstore.set(LINK_ERROR_KEY, msg)
+    notifyAuthReturn({ ok: false, error: pending ? msg : '' })
+    return false
+  }
+}
+async function handleNativeAuthUrl(url) {
+  const r = parseNativeAuthUrl(url)
+  if (!r.present) return false
+  try { await Browser.close() } catch { /* browser may already be closed */ }
+  return adoptAuthCallback(r)
+}
+let nativeAuthListenerStarted = false
+function initNativeAuthListener() {
+  if (nativeAuthListenerStarted || !isNativeApp()) return
+  nativeAuthListenerStarted = true
+  CapacitorApp.addListener('appUrlOpen', ({ url }) => { handleNativeAuthUrl(url) }).catch(() => {})
+  CapacitorApp.getLaunchUrl().then((res) => { if (res?.url) handleNativeAuthUrl(res.url) }).catch(() => {})
+}
+/** Open an OAuth URL in the system browser on native; return it for normal
+ * web navigation otherwise. Returns null when native browser took over. */
+export async function openAuthUrl(url) {
+  if (!url) return null
+  if (isNativeApp()) {
+    await Browser.open({ url, presentationStyle: 'fullscreen' })
+    return null
+  }
+  return url
+}
+
 /** Email securing: PUT /auth/v1/user { email } sends a confirmation link
  * to the new address. The identity is linked when the user clicks it;
  * the user_id (and profile/collection) is preserved. */
@@ -749,7 +857,7 @@ export async function secureWithEmail(email) {
   const s = await ensureAuth()
   // redirect_to: the confirmation click must come back to THIS app
   // (Preview during beta), not the project's default Site URL.
-  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const redirectTo = authRedirectUrl({ isNative: isNativeApp(), origin: window.location.origin, pathname: window.location.pathname })
   const res = await fetch(`${BASE}/auth/v1/user?redirect_to=${encodeURIComponent(redirectTo)}`, {
     method: 'PUT',
     headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
@@ -757,20 +865,10 @@ export async function secureWithEmail(email) {
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.msg || data?.message || `Email link failed (${res.status})`)
-  sstore.set(LINK_PENDING_KEY, '1')
+  markAuthPending()
   return data
 }
 
-// OAuth round trip. The tab remembers that it started a link, so tokens that
-// show up in the URL are only adopted when this tab asked for them (a crafted
-// link cannot sign someone into another account).
-const LINK_PENDING_KEY = 'cardvault_google_link_pending'
-const LINK_ERROR_KEY = 'cardvault_google_link_error'
-const sstore = {
-  get: (k) => { try { return sessionStorage.getItem(k) } catch { return null } },
-  set: (k, v) => { try { sessionStorage.setItem(k, v) } catch { /* private mode */ } },
-  del: (k) => { try { sessionStorage.removeItem(k) } catch { /* private mode */ } },
-}
 
 /** Runs once at load, before anything calls ensureAuth, so the returned
  * session is in place before a new anonymous account could be created. */
@@ -778,21 +876,11 @@ function consumeAuthRedirect() {
   if (typeof window === 'undefined') return
   const r = parseAuthRedirect(window.location.hash, window.location.search)
   if (!r.present) return
-  const pending = sstore.get(LINK_PENDING_KEY) === '1'
-  sstore.del(LINK_PENDING_KEY)
-  if (r.error) {
-    if (pending) sstore.set(LINK_ERROR_KEY, r.error)
-  } else if (r.session && shouldAdoptAuthSession({ pending, storedAccessToken: loadSession()?.access_token })) {
-    storeSession(sessionFromAuth({
-      access_token: r.session.access_token,
-      refresh_token: r.session.refresh_token,
-      expires_in: r.session.expires_in,
-      user: { id: r.session.user_id },
-    }))
-  }
+  adoptAuthCallback(r)
   window.history.replaceState(null, '', window.location.pathname + stripAuthParams(window.location.search))
 }
 consumeAuthRedirect()
+initNativeAuthListener()
 
 /** Message from a failed Google link that just returned to the app, once. */
 export function takeAuthRedirectError() {
@@ -811,7 +899,7 @@ export async function linkWithGoogle() {
   const settings = await getAuthSettings()
   if (!settings?.external?.google) throw new Error('google-not-enabled')
   const s = await ensureAuth()
-  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const redirectTo = authRedirectUrl({ isNative: isNativeApp(), origin: window.location.origin, pathname: window.location.pathname })
   const res = await fetch(
     `${BASE}/auth/v1/user/identities/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&skip_http_redirect=true`,
     { headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` } },
@@ -823,8 +911,8 @@ export async function linkWithGoogle() {
     throw new Error(msg || `Google link failed (${res.status})`)
   }
   if (!data?.url) throw new Error('Google link failed: no sign-in address returned')
-  sstore.set(LINK_PENDING_KEY, '1')
-  return data.url
+  markAuthPending()
+  return openAuthUrl(data.url)
 }
 
 /** Returning sign-in by email magic link. create_user:false so a typo'd
@@ -833,7 +921,7 @@ export async function linkWithGoogle() {
  * plainly. The link returns to this app with a session in the URL,
  * adopted by consumeAuthRedirect (guest sessions are replaced). */
 export async function signInWithEmailLink(email) {
-  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const redirectTo = authRedirectUrl({ isNative: isNativeApp(), origin: window.location.origin, pathname: window.location.pathname })
   const res = await fetch(`${BASE}/auth/v1/otp`, {
     method: 'POST',
     headers: { apikey: ANON, 'Content-Type': 'application/json' },
@@ -850,7 +938,7 @@ export async function signInWithEmailLink(email) {
     }
     throw new Error(data?.msg || data?.message || `Sign-in link failed (${res.status})`)
   }
-  sstore.set(LINK_PENDING_KEY, '1')
+  markAuthPending()
   return data
 }
 
@@ -860,9 +948,9 @@ export async function signInWithEmailLink(email) {
 export async function signInWithGoogle() {
   const settings = await getAuthSettings()
   if (!settings?.external?.google) throw new Error('google-not-enabled')
-  const redirectTo = `${window.location.origin}${window.location.pathname}`
-  sstore.set(LINK_PENDING_KEY, '1')
-  return `${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`
+  const redirectTo = authRedirectUrl({ isNative: isNativeApp(), origin: window.location.origin, pathname: window.location.pathname })
+  markAuthPending()
+  return openAuthUrl(`${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`)
 }
 
 // ---- Messages (rules are enforced in the database, see

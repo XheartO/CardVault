@@ -1,7 +1,7 @@
 {
   "name": "iridesmint",
   "version": "1.0.0",
-  "description": "IridesMint \u2014 Point. Scan. Know. Trading-card scanner, identifier, and pricer.",
+  "description": "IridesMint — Point. Scan. Know. Trading-card scanner, identifier, and pricer.",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
@@ -23,6 +23,8 @@
   "license": "ISC",
   "dependencies": {
     "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
     "react": "^19.3.1",
