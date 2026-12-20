@@ -1,12 +1,31 @@
-# Secrets and local-only state — never commit.
-.env
-worker/.env
-*.env
-# The scan worker's model weights and Python environment live outside git.
-models/
-.venv/
-# Build output and dependencies.
-dist/
 node_modules/
-__pycache__/
-*.pyc
+dist/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Capacitor native build output
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/capacitor-cordova-android-plugins/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/App/Pods/
+ios/App/DerivedData/
+ios/DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Signing material — never commit
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+key.properties

@@ -1,7 +1,7 @@
 {
-  "name": "standalone",
+  "name": "iridesmint",
   "version": "1.0.0",
-  "description": "",
+  "description": "IridesMint \u2014 Point. Scan. Know. Trading-card scanner, identifier, and pricer.",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
@@ -9,16 +9,27 @@
     "preview": "vite preview",
     "test:db": "node --test \"test/db/*.test.js\"",
     "test": "node --test \"test/*.test.js\"",
-    "test:categories": "node --test test/categories.test.js"
+    "test:categories": "node --test test/categories.test.js",
+    "cap:sync": "npm run build && npx cap sync",
+    "cap:copy": "npm run build && npx cap copy",
+    "cap:android": "npm run cap:sync && npx cap open android",
+    "cap:ios": "npm run cap:sync && npx cap open ios",
+    "cap:run:android": "npm run cap:sync && npx cap run android",
+    "cap:run:ios": "npm run cap:sync && npx cap run ios",
+    "cap:doctor": "npx cap doctor"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@vitejs/plugin-react": "^6.3.0",
     "vite": "^8.4.0"
   }

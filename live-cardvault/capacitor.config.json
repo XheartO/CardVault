@@ -1,0 +1,16 @@
+{
+  "appId": "com.iridesmint.app",
+  "appName": "IridesMint",
+  "webDir": "dist",
+  "backgroundColor": "#050507",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}
