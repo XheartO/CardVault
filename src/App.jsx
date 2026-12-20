@@ -1,0 +1,1308 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import Icon from './Icon'
+import {
+  ensureAuth, currentUserId, getSets, countCardsInSet, countAllCards, getCardsForSet,
+  getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
+  getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
+  cardNumberSort, displaySetName,
+  getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
+  updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
+  secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
+  deleteCollectionItems, signScanPhotos, getUnreadCount,
+} from './supabase'
+import CardDetail from './CardDetail'
+import ScanView from './ScanView'
+import { PublicProgress, UnlockToast, syncProgress } from './Progress'
+import ExploreView from './ExploreView'
+import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
+import { LiveCount, LiveDot } from './LiveCount.jsx'
+import MessagesView from './MessagesView'
+import ProfileHub from './features/profile/ProfileHub'
+import CollectionHub from './features/collection/CollectionHub.jsx'
+import EngageHub from './features/engage/EngageHub.jsx'
+import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
+import { awardLocalXp, readCustomization } from './features/profile/leveling'
+import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
+import { brandLeaf } from './brandLeaf'
+import { todaysSpotlight } from './spotlight'
+
+// Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
+// pick resolves live (set lookup or player identify), prices fetched live.
+// Tag pills from a card's own real data only — same rules as CardDetail.
+function spotPills(card) {
+  const pills = []
+  if (card.is_rookie) pills.push('RC')
+  if (card.is_auto) pills.push('AU')
+  if (card.is_relic) pills.push('Relic')
+  if (card.insert_name) pills.push(card.insert_name)
+  const meta = card.metadata && typeof card.metadata === 'object' ? card.metadata : {}
+  const hay = [meta.serial, meta.numbering, meta.serial_number, meta.print_run].filter(Boolean).map(String).join(' ')
+  const m = hay.match(/(\d+)\s*\/\s*(\d+)/)
+  if (m) pills.push(`#/${m[2]}`)
+  return [...new Set(pills)]
+}
+
+/** Marketplace teaser (Dec 19): honest stub — not live, no listings.
+ * Notify interest is a local-only toggle on this device; it does not
+ * send anything or sign the user up for messages. */
+function MarketplaceComingSoon() {
+  const [interested, setInterested] = useState(() => {
+    try { return localStorage.getItem('iridesmint_marketplace_interest') === '1' } catch { return false }
+  })
+  function toggle() {
+    setInterested((v) => {
+      try { localStorage.setItem('iridesmint_marketplace_interest', v ? '0' : '1') } catch { /* private mode */ }
+      return !v
+    })
+  }
+  return (
+    <section className="marketplace-soon" aria-label="Marketplace coming soon">
+      <div className="marketplace-soon-head">
+        <h2>Marketplace</h2>
+        <span className="marketplace-soon-badge">Coming soon</span>
+      </div>
+      <p>Buy, sell, and trade right inside IridesMint — with seller XP and trust badges earned from real deals. Not live yet; your collection is getting ready first.</p>
+      <button type="button" className={interested ? 'marketplace-notify on' : 'marketplace-notify'} aria-pressed={interested} onClick={toggle}>
+        {interested ? '✓ You’re on the list on this device' : 'Notify me when it lands'}
+      </button>
+      <span className="marketplace-soon-note">Saved on this device only — no messages sent.</span>
+    </section>
+  )
+}
+
+function CardThumb({ cardId, className }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    setSrc(null)
+    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    return () => { live = false }
+  }, [cardId])
+  // onError: a front-image row can point at a missing storage object
+  // (e.g. Lorcana fronts, Dec 18 2026) — show "No photo", never the
+  // browser's broken-image placeholder.
+  return src ? <img className={className} src={src} alt="" loading="lazy" onError={() => setSrc(null)} /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+}
+
+/** Read-only public profile: header + stats + the owner's public
+ * collection (safe columns only — never purchase_price or notes).
+ * Tapping a card opens the existing CardDetail; no save/add buttons. */
+function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage }) {
+  const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
+  const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
+  const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
+  return (
+    <div className="pub-profile">
+      <button className="btn-ghost" onClick={onBack}>‹ Back</button>
+      {err && <p className="err">{err}</p>}
+      {!profile && !err && <p className="muted">Loading profile…</p>}
+      {profile && (
+        <>
+          <div className="pub-head">
+            {profile.avatar_url
+              ? <img className="avatar avatar-lg" src={profile.avatar_url} alt="" />
+              : <span className="avatar avatar-lg avatar-ph">{initials}</span>}
+            <div>
+              <h1>{name}</h1>
+              <p className="muted">@{profile.username}</p>
+              {(profile.is_og || profile.is_beta_tester) && <p className="og-row">{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
+              <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
+            </div>
+          </div>
+          <PublicProgress userId={profile.id} />
+          {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
+          <div className="stats">
+            <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
+            <div><b>{setCount}</b><span>sets</span></div>
+            <div><b>{profile.collection_public ? 'Public' : 'Private'}</b><span>collection</span></div>
+          </div>
+          {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
+          {profile.collection_public && collection && collection.length === 0 && <p className="muted">No cards in this collection yet.</p>}
+          {profile.collection_public && collection && collection.length > 0 && (
+            <div className="coll-grid">
+              {collection.map((r) => (
+                <button key={r.collection_item_id} className="coll-tile" onClick={() => onDetail(r)}>
+                  <span className="coll-img-wrap"><CardThumb cardId={r.card_id} className="coll-img" /></span>
+                  <span className="coll-set">{r.set_name || ''}</span>
+                  <span className="coll-name">#{r.card_number} {r.subject_name || r.card_name}</span>
+                  {(r.grade_company && r.grade) && <span className="coll-price">{r.grade_company} {r.grade}</span>}
+                  {r.certification_number && <span className="muted small">Cert {r.certification_number}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="muted small">What the owner paid and their private notes are never shown on public profiles.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+export default function App() {
+  const [tab, setTab] = useState('home')
+  const [uid, setUid] = useState(null)
+  const [authErr, setAuthErr] = useState('')
+  const [detail, setDetail] = useState(null) // { card, featured?, collectionItem? }
+  const [sets, setSets] = useState(null)
+  const [setCounts, setSetCounts] = useState({})
+  const [catalogTotal, setCatalogTotal] = useState(null)
+  const [ownedBySet, setOwnedBySet] = useState({})
+  const [collection, setCollection] = useState(null)
+  const [collPrices, setCollPrices] = useState({})
+  const [collErr, setCollErr] = useState('')
+  const [selected, setSelected] = useState(null) // null = not selecting, else Set of item ids
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [bulkMsg, setBulkMsg] = useState('')
+  const [history, setHistory] = useState(null)
+  const [featured, setFeatured] = useState([])
+  const [featuredLoaded, setFeaturedLoaded] = useState(false)
+  const [featuredPrices, setFeaturedPrices] = useState({})
+  const [search, setSearch] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const [openSet, setOpenSet] = useState(null) // { set, cards }
+  const [setFilter, setSetFilter] = useState('')
+  const [featuredSets, setFeaturedSets] = useState({})
+  const [homeFilter, setHomeFilter] = useState('All Items') // 'All Items' or a category slug
+  const homeCats = useCategories()
+  const liveCatalog = useLiveCatalog()
+  const catalogTotalLive = liveCatalog.total ?? catalogTotal
+  const [exploreCategory, setExploreCategory] = useState(null)
+  const [slide, setSlide] = useState(0)
+  const [chatWith, setChatWith] = useState(null) // profile of the open chat
+  const [unread, setUnread] = useState(0)
+  const [collView, setCollView] = useState('grid') // grid | list | single | binder
+  const [collFolder, setCollFolder] = useState(null) // null = my cards, 'sets' = Sets folder
+  const [collSearch, setCollSearch] = useState('')
+  const [collSort, setCollSort] = useState('Newest')
+  const [collType, setCollType] = useState('All types')
+  const [collPriceFilter, setCollPriceFilter] = useState('All prices')
+  const [addMenu, setAddMenu] = useState(false)
+  const [scanPhotos, setScanPhotos] = useState({}) // card_id -> user's scan photo_url
+  const [lookup, setLookup] = useState({ setId: '', number: '' })
+  const [lookupResult, setLookupResult] = useState(null)
+  const [lookupMsg, setLookupMsg] = useState('')
+  // Profiles (Phase 1)
+  const [myProfile, setMyProfile] = useState(null)
+  const [viewUser, setViewUser] = useState(null) // username being publicly viewed
+  const [publicProfile, setPublicProfile] = useState(null)
+  const [publicCollection, setPublicCollection] = useState(null)
+  const [publicErr, setPublicErr] = useState('')
+  const [usernameInput, setUsernameInput] = useState('')
+  const [usernameMsg, setUsernameMsg] = useState('')
+  const [displayNameInput, setDisplayNameInput] = useState('')
+  const [profileMsg, setProfileMsg] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [showAllScans, setShowAllScans] = useState(false)
+  const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState(null)
+  const [profileMenuSection, setProfileMenuSection] = useState(null)
+  const [profileCustom, setProfileCustom] = useState(() => readCustomization())
+  const [profileShareMsg, setProfileShareMsg] = useState('')
+  const [notificationPrefs, setNotificationPrefs] = useState(() => {
+    try { return { messages: true, priceDrops: false, marketplace: false, ...JSON.parse(localStorage.getItem('iridesmint_notification_prefs') || '{}') } }
+    catch { return { messages: true, priceDrops: false, marketplace: false } }
+  })
+  const [secureEmail, setSecureEmail] = useState('')
+  const [signInEmail, setSignInEmail] = useState('')
+  const [signInMsg, setSignInMsg] = useState('')
+  const [secureMsg, setSecureMsg] = useState('')
+  // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
+  useEffect(() => {
+    const m = takeAuthRedirectError()
+    if (m) { setTab('profile'); setSecureMsg(m) }
+  }, [])
+  const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
+  const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
+
+  const scrollBack = useRef(0)
+  const wasDetail = useRef(false)
+  useLayoutEffect(() => {
+    if (detail && !wasDetail.current) window.scrollTo(0, 0)
+    if (!detail && wasDetail.current) window.scrollTo(0, scrollBack.current)
+    wasDetail.current = !!detail
+  }, [detail])
+  useEffect(() => {
+    const remember = () => { if (!wasDetail.current) scrollBack.current = window.scrollY }
+    // capture the position at the moment of the tap, before the view swaps
+    window.addEventListener('click', remember, true)
+    return () => window.removeEventListener('click', remember, true)
+  }, [])
+
+  function startAuth() {
+    setAuthErr('')
+    ensureAuth().then((s) => {
+      setUid(s.user_id)
+      syncProgress().catch(() => {}) // daily check-in; idempotent, server decides the day
+    }).catch((e) => setAuthErr(e.message || 'Could not start a guest session.'))
+  }
+  useEffect(startAuth, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Coming back to the app (e.g. the next morning) checks in for the new local day.
+  useEffect(() => {
+    let last = Date.now()
+    const onVisible = () => {
+      if (document.hidden || !uid || Date.now() - last < 5 * 60 * 1000) return
+      last = Date.now()
+      syncProgress().catch(() => {})
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [uid])
+
+  // Public profile hash routing: #/u/<username> is shareable.
+  useEffect(() => {
+    const onHash = () => {
+      const m = window.location.hash.match(/^#\/u\/([A-Za-z0-9_]+)/)
+      setViewUser(m ? m[1].toLowerCase() : null)
+    }
+    onHash()
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  function openProfile(username) {
+    const name = String(username || '').trim().toLowerCase()
+    if (!name) return
+    window.location.hash = `#/u/${name}`
+    setViewUser(name)
+  }
+
+  function goTab(t) {
+    setChatWith(null)
+    setProfileSettingsOpen(false)
+    setSettingsSection(null)
+    window.scrollTo(0, 0)
+    setSelected(null); setConfirmBulk(false); setBulkMsg('')
+    setViewUser(null)
+    if (window.location.hash.startsWith('#/u/')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setTab(t)
+  }
+
+
+  function scrollToProfileSetup() {
+    setProfileSettingsOpen(false)
+    setTimeout(() => document.getElementById('profile-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }
+  function openProfileCustomize() {
+    setProfileSettingsOpen(false)
+    setTimeout(() => {
+      const el = document.getElementById('profile-customize')
+      if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+    }, 50)
+  }
+  async function shareMyProfile() {
+    if (!myProfile?.username) { scrollToProfileSetup(); return }
+    const url = `${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`
+    try {
+      if (navigator.share) await navigator.share({ title: 'IridesMint profile', text: `See @${myProfile.username} on IridesMint`, url })
+      else { await navigator.clipboard.writeText(url); setProfileShareMsg('Profile link copied.') }
+    } catch { /* user cancelled share sheet */ }
+  }
+  function toggleNotificationPref(key) {
+    setNotificationPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] }
+      try { localStorage.setItem('iridesmint_notification_prefs', JSON.stringify(next)) } catch { /* private mode */ }
+      return next
+    })
+  }
+
+  // Unread badge: checked on screen changes and every 20s while visible.
+  useEffect(() => {
+    if (!uid) return
+    let live = true
+    const check = () => { if (!document.hidden) getUnreadCount().then((n) => live && setUnread(n)).catch(() => {}) }
+    check()
+    const t = setInterval(check, 20000)
+    return () => { live = false; clearInterval(t) }
+  }, [uid, tab, chatWith])
+
+  // Own profile + securing state, loaded on the Profile tab.
+  useEffect(() => {
+    if (!uid || tab !== 'profile') return
+    setProfileCustom(readCustomization())
+    getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
+    getCurrentUser().then(setSecureUser).catch(() => {})
+    getAuthSettings().then((s) => setGoogleEnabled(!!s?.external?.google)).catch(() => setGoogleEnabled(false))
+  }, [uid, tab])
+
+  // Public profile being viewed (needs sign-in: profiles are readable by
+  // any signed-in user, never logged out).
+  useEffect(() => {
+    if (!viewUser || !uid) return
+    setPublicProfile(null); setPublicCollection(null); setPublicErr('')
+    getProfileByUsername(viewUser).then(async (p) => {
+      setPublicProfile(p)
+      if (!p) { setPublicErr('No collector with that username.'); return }
+      if (!p.collection_public) { setPublicCollection([]); return }
+      try { setPublicCollection(await getPublicCollection(viewUser)) }
+      catch (e) { setPublicErr(`Could not load this collection: ${e.message}`) }
+    }).catch((e) => setPublicErr(`Could not load this profile: ${e.message}`))
+  }, [viewUser, uid])
+
+  // Load sets + catalog total once signed in. Per-set counts are NOT
+  // fetched here: with hundreds of sets that flood starved every other
+  // Home query and the page never populated. Owned-set counts load
+  // lazily below; other set counts load where a set list is opened.
+  useEffect(() => {
+    if (!uid) return
+    getSets().then(setSets).catch(() => {})
+    countAllCards().then(setCatalogTotal).catch(() => {})
+  }, [uid])
+
+  // Counts only for sets the user owns (heat map / completion rings).
+  useEffect(() => {
+    const missing = Object.keys(ownedBySet).filter((id) => setCounts[id] === undefined)
+    if (!missing.length) return
+    let live = true
+    Promise.all(missing.map(async (id) => [id, await countCardsInSet(id).catch(() => null)]))
+      .then((pairs) => {
+        if (!live) return
+        setSetCounts((m) => ({ ...m, ...Object.fromEntries(pairs.filter(([, n]) => n !== null)) }))
+      })
+    return () => { live = false }
+  }, [ownedBySet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Featured row: live lookup + live prices + live set titles
+  useEffect(() => {
+    if (!uid) return
+    Promise.all(todaysSpotlight().map(async (f) => {
+      let row = null
+      if (f.player) {
+        const rows = await identifyCard({ player: f.player }).catch(() => [])
+        // First row that actually belongs to the entry's category.
+        for (const r of rows.slice(0, 5)) {
+          if (!r?.card_id) continue
+          const full = await getCardById(r.card_id).catch(() => null)
+          if (full && (!f.category || full.category === f.category)) { row = r; break }
+        }
+        if (!row) row = rows[0] || null
+      } else {
+        row = await findCard(f.manufacturer, f.seasonYear, f.number, f.setName).catch(() => null)
+      }
+      if (!row?.card_id) {
+        // identify_card returns nothing for some pool names (accented or
+        // variant subject names, e.g. Luka Doncic / Umbreon / Exodia on
+        // Dec 19 2026) — fall back to catalog search, category-matched.
+        const label = f.label || f.player || ''
+        // Full label first, then first word (accented surnames like
+        // Doncic/Doncic-with-caron never ilike-match the plain label).
+        for (const q of [label, label.split(/\s+/)[0]]) {
+          if (!q || q.length < 2) continue
+          const hits = await searchCards(q).catch(() => [])
+          const inCat = hits.filter((c) => !f.category || c.category === f.category)
+          const named = inCat.find((c) => (c.subject_name || c.name || '').toLowerCase().includes(q.split(/\s+/)[0].toLowerCase()))
+          if (named || inCat[0]) return named || inCat[0]
+        }
+        return null
+      }
+      // Resolve to the full card row (category, rookie/auto flags, metadata)
+      return await getCardById(row.card_id).catch(() => null)
+    }))
+      .then(async (cards) => {
+        const found = cards.filter(Boolean)
+        setFeatured(found)
+        setFeaturedPrices(await getLatestPrices(found.map((c) => c.id)))
+        const names = {}
+        await Promise.all(found.map(async (c) => {
+          if (!c.set_id) return
+          const s = await getSetById(c.set_id).catch(() => null)
+          if (s) names[c.id] = displaySetName(s)
+        }))
+        setFeaturedSets(names)
+      }).catch(() => {}).finally(() => setFeaturedLoaded(true))
+  }, [uid])
+
+  useEffect(() => { if (tab !== 'explore') setExploreCategory(null) }, [tab])
+
+  // Promo carousel auto-advance
+  useEffect(() => {
+    const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
+    return () => clearInterval(t)
+  }, [])
+
+  async function refreshCollection() {
+    let items
+    try { items = await getCollection() }
+    catch (e) { setCollErr(`Could not load your collection: ${e.message}`); throw e }
+    setCollErr('')
+    setCollection(items)
+    const bySet = {}
+    for (const it of items) {
+      const sid = it.cards?.set_id
+      if (sid) bySet[sid] = (bySet[sid] || 0) + 1
+    }
+    setOwnedBySet(bySet)
+    setCollPrices(await getLatestPrices(items.map((i) => i.card_id)))
+    // Own photos: a scan session that identified this card carries the photo
+    // the user actually took. Newest session wins; otherwise the tile falls
+    // back to the reference image.
+    const hist = await getScanHistory(100).catch(() => [])
+    const photos = {}
+    for (const h of hist) {
+      if (h.identified_card_id && h.photo_url && !photos[h.identified_card_id]) photos[h.identified_card_id] = h.photo_url
+    }
+    const fresh = await signScanPhotos(Object.values(photos)).catch(() => ({}))
+    // A photo that can't be re-signed is dropped so the reference image shows.
+    setScanPhotos(Object.fromEntries(Object.entries(photos).filter(([, u]) => fresh[u]).map(([id, u]) => [id, fresh[u]])))
+  }
+  useEffect(() => { if (uid && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (uid && tab === 'profile') {
+      getScanHistory().then(async (rows) => {
+        const withCards = await Promise.all(rows.map(async (r) => ({ ...r, card: r.identified_card_id ? await getCardById(r.identified_card_id).catch(() => null) : null })))
+        const fresh = await signScanPhotos(withCards.map((r) => r.photo_url)).catch(() => ({}))
+        setHistory(withCards.map((r) => ({ ...r, photo_url: fresh[r.photo_url] || null })))
+      }).catch(() => {})
+    }
+  }, [uid, tab])
+
+  function stopSelecting() { setSelected(null); setConfirmBulk(false) }
+
+  function toggleSelected(id) {
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id); else next.add(id)
+    setSelected(next)
+    setConfirmBulk(false)
+  }
+
+  function openItem(it) {
+    if (selected) { toggleSelected(it.id); return }
+    if (it.cards?.id) setDetail({ card: it.cards, collectionItem: it })
+  }
+
+  async function removeSelected(ids) {
+    setRemoving(true); setBulkMsg('')
+    try {
+      const r = await deleteCollectionItems(ids)
+      const n = r.deleted.length
+      setBulkMsg(r.failed.length
+        ? `Removed ${n}. ${r.failed.length} could not be removed: ${r.failed[0].message}`
+        : `Removed ${n} item${n === 1 ? '' : 's'}.`)
+      setSelected(r.failed.length ? new Set(r.failed.map((f) => f.id)) : null)
+      await refreshCollection().catch(() => {})
+    } catch (e) { setBulkMsg(`Could not remove: ${e.message}`) }
+    setConfirmBulk(false); setRemoving(false)
+  }
+
+  const searchTimer = useRef(null)
+  const searchSeq = useRef(0)
+  function doSearch(q) {
+    setSearch(q)
+    const seq = ++searchSeq.current
+    clearTimeout(searchTimer.current)
+    if (q.trim().length < 2) { setSearchResults(null); setSearching(false); return }
+    setSearching(true)
+    // Debounced catalog search by name, set, or card number; stale
+    // responses are dropped so fast typing never shows old results.
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const rows = await searchCards(q.trim())
+        if (searchSeq.current === seq) setSearchResults(rows)
+      } catch { if (searchSeq.current === seq) setSearchResults([]) }
+      if (searchSeq.current === seq) setSearching(false)
+    }, 250)
+  }
+
+  async function openSetDetail(set) {
+    const cards = await getCardsForSet(set.id)
+    cards.sort((a, b) => cardNumberSort(a.card_number, b.card_number))
+    setOpenSet({ set, cards })
+    setSetFilter('')
+  }
+
+  async function doLookup() {
+    setLookupMsg('')
+    setLookupResult(null)
+    if (!lookup.setId || !lookup.number.trim()) { setLookupMsg('Pick a set and enter a card number.'); return }
+    try {
+      const rows = await identifyCard({ setId: lookup.setId, cardNumber: lookup.number.trim() })
+      if (!rows[0]) { setLookupMsg('No card with that number in this set.'); return }
+      setLookupResult(rows[0])
+    } catch (e) { setLookupMsg(`Lookup failed: ${e.message}`) }
+  }
+
+  // ---- Card detail overlay (used from every surface) ----
+  if (detail) {
+    return (
+      <div className="app">
+        <CardDetail
+          card={detail.card}
+          featured={detail.featured}
+          collectionItem={detail.collectionItem}
+          onBack={() => setDetail(null)}
+          onSaved={() => { awardLocalXp('collection_add'); refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }}
+          onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
+        />
+      </div>
+    )
+  }
+
+  // Collection filtering / sorting over the user's real items. Unpriced
+  // items contribute nothing to the value and are counted, never $0-forced.
+  const collFiltered = (collection || []).filter((it) => {
+    const c = it.cards || {}
+    const q = collSearch.trim().toLowerCase()
+    if (q && !(`${c.card_number || ''} ${c.subject_name || ''} ${c.name || ''} ${c.set_name || ''}`.toLowerCase().includes(q))) return false
+    const p = collPrices[it.card_id]?.sale_price
+    if (collPriceFilter === 'Priced only' && !p) return false
+    if (collPriceFilter === 'Unpriced only' && p) return false
+    if (collType === 'Rookies only' && !c.is_rookie) return false
+    if (collType === 'Graded only' && !(it.grade_company && it.grade)) return false
+    if (collType === 'Ungraded only' && (it.grade_company && it.grade)) return false
+    if (collType === 'Basketball' && !/basketball/i.test(`${c.category || ''} ${c.sport || ''}`)) return false
+    if (collType === 'Pokémon' && !/pok/i.test(`${c.category || ''} ${c.sport || ''} ${c.set_name || ''}`)) return false
+    return true
+  })
+  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collPrices[b.card_id]?.sale_price) || -1) - (Number(collPrices[a.card_id]?.sale_price) || -1))
+  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
+  else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
+  else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
+  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0) * (it.quantity || 1), 0)
+  const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
+  // Only what is visible can be removed, so a filter never hides a deletion.
+  const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
+  const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
+
+
+  // Profile header stats/chips: real collection, price, set, scan and
+  // customization data only. No follower counts exist in the backend yet.
+  const profileItemCount = (collection || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)
+  const profilePricedItems = (collection || []).filter((it) => Number(collPrices[it.card_id]?.sale_price) > 0)
+  const profileCollectionValue = profilePricedItems.reduce((sum, it) => sum + Number(collPrices[it.card_id].sale_price) * (Number(it.quantity) || 1), 0)
+  const profileUnpricedCount = Math.max(0, (collection?.length || 0) - profilePricedItems.length)
+  const profileIncomplete = !!(myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous))
+  const collectingChips = (() => {
+    const chips = []
+    const add = (label) => {
+      const clean = String(label || '').trim()
+      if (clean && !chips.some((c) => c.toLowerCase() === clean.toLowerCase())) chips.push(clean)
+    }
+    add(profileCustom.favorite)
+    add(profileCustom.goat)
+    const counts = {}
+    for (const it of collection || []) {
+      const slug = it.cards?.category
+      if (slug) counts[slug] = (counts[slug] || 0) + (Number(it.quantity) || 1)
+    }
+    Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([slug]) => {
+      add(homeCats?.find((c) => c.slug === slug)?.name || slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))
+    })
+    return chips.slice(0, 4)
+  })()
+
+  return (
+    <div className="app">
+      <UnlockToast />
+      <main className="main">
+        {authErr && !uid && (
+          <p className="secure-warning" role="alert">
+            Couldn’t sign you in as a guest, so your collection and the catalog can’t load yet. Check your connection and try again.
+            {' '}<button className="view-all" onClick={startAuth}>Retry</button>
+            <span className="muted small"> ({authErr})</span>
+          </p>
+        )}
+        {viewUser && (
+          <PublicProfileView
+            username={viewUser}
+            profile={publicProfile}
+            collection={publicCollection}
+            err={publicErr}
+            onBack={() => goTab('explore')}
+            onMessage={publicProfile && publicProfile.id !== uid ? (p) => { goTab('messages'); setChatWith(p) } : null}
+            onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
+          />
+        )}
+        {!viewUser && tab === 'home' && (
+          <div className="home">
+            {/* Mockup brand header: leaf + IridesMint wordmark */}
+            <div className="brand-head">
+              <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
+              <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
+              <div className="top-icons">
+                <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
+                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
+              </div>
+            </div>
+            <div className="search-row home-search home-search-top">
+              <span className="home-search-ic"><Icon name="search" size={20} /></span>
+              <input className="search-input round" type="search" placeholder="Search cards, players, sets…" aria-label="Search the catalog" value={search} onChange={(e) => doSearch(e.target.value)} />
+              {search && <button className="home-search-clear" aria-label="Clear search" onClick={() => doSearch('')}>×</button>}
+            </div>
+            {searching && <p className="muted">Searching…</p>}
+            {searchResults && (
+              <div className="results">
+                {searchResults.length === 0 && !searching && <p className="muted">No matches for “{search}”.</p>}
+                {searchResults.map((c) => (
+                  <button key={c.id} className="result-row" onClick={() => setDetail({ card: c })}>
+                    <CardThumb cardId={c.id} className="result-thumb" />
+                    <span><b>#{c.card_number} {c.subject_name || c.name}</b><br /><span className="muted">{c.set_name || ''}</span></span>
+                    <span className="cta-chev">›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null) }} />
+            <div className="live-catalog" aria-label="Live catalog size">
+              <span className="live-catalog-label">Catalog <LiveDot live={liveCatalog.live} /></span>
+              <span className="live-catalog-total"><LiveCount value={catalogTotalLive} countFromZero /></span>
+              <span className="live-catalog-sub">cards across {homeCats?.length ?? '…'} categories — updating live as new sets land</span>
+            </div>
+
+            <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
+            {/* Promo carousel — real IridesMint content only, no discount claims */}
+            <div className="carousel">
+              {slide === 0 && (
+                <button className="slide slide-scan" onClick={() => setTab('scan')}>
+                  <span className="slide-big">Scan any<br />card</span>
+                  <span className="slide-sub">See what it is and what it last sold for.</span>
+                  <span className="slide-cta">Open scanner</span>
+                </button>
+              )}
+              {slide === 1 && featured[0] && (
+                <button className="slide slide-featured" onClick={() => setDetail({ card: featured[0], featured: true })}>
+                  <CardThumb cardId={featured[0].id} className="slide-thumb" />
+                  <span className="slide-text">
+                    <span className="slide-big">Iconic<br />rookies</span>
+                    <span className="slide-sub">#{featured[0].card_number} {featured[0].subject_name || featured[0].name} and more — tap to view.</span>
+                  </span>
+                </button>
+              )}
+              {slide === 1 && !featured[0] && (
+                <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
+                  <span className="slide-big">{sets ? sets.length : '…'} sets</span>
+                  <span className="slide-sub">Browse every set in the catalog.</span>
+                  <span className="slide-cta">Browse sets</span>
+                </button>
+              )}
+              {slide === 2 && (
+                <button className="slide slide-catalog" onClick={() => { setTab('collection'); setCollFolder('sets') }}>
+                  <span className="slide-big">{sets ? sets.length : '…'} sets</span>
+                  <span className="slide-sub"><LiveCount value={catalogTotalLive} /> cards and growing — browse every set in the catalog.</span>
+                  <span className="slide-cta">Browse sets</span>
+                </button>
+              )}
+              <div className="dots">
+                {[0, 1, 2].map((i) => (
+                  <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => setSlide(i)} aria-label={`Slide ${i + 1}`} />
+                ))}
+              </div>
+            </div>
+
+            <div className="spot-head"><h2>Browse Categories</h2><LiveDot live={liveCatalog.live} /></div>
+            <CategoryChips live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
+            <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
+            {featuredLoaded && featured.length > 0 ? (
+              <div className="trend-list">
+                {featured.slice(0, 5).map((c) => (
+                  <button key={c.id} className="trend-row" onClick={() => setDetail({ card: c, featured: true })}>
+                    <CardThumb cardId={c.id} className="trend-thumb" />
+                    <span className="trend-main"><b>#{c.card_number} {c.subject_name || c.name}</b><span className="muted">{featuredSets[c.id] || c.set_name || 'Spotlight card'}</span></span>
+                    <span className="trend-price">{featuredPrices[c.id]?.sale_price ? fmtPrice(featuredPrices[c.id].sale_price) : '—'}</span>
+                    <span className="cta-chev">›</span>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="muted">{featuredLoaded ? 'No trending scans yet — scan a card to start the list.' : 'Loading trending scans…'}</p>}
+            <MarketplaceComingSoon />
+            <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null) }}>Open packs</button></section>
+            <div className="topbar">
+              <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
+                <option value="All Items">All Items</option>
+                {(homeCats || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+            </div>
+            {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
+            <button className="cta-banner" onClick={() => setTab('scan')}>
+              <span className="cta-ic"><Icon name="scan" size={30} /></span>
+              <span className="cta-text"><b>Scan your first card</b><br />Free — point your camera and identify any card</span>
+              <span className="cta-chev">›</span>
+            </button>
+
+            {/* Today's Spotlight (daily rotation grid; carousel above keeps "Spotlight") */}
+            <div className="spot-head">
+              <h2>Today's Spotlight</h2>
+              <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>View all</button>
+            </div>
+            {homeFilter !== 'All Items'
+              ? <CardGridPaged key={homeFilter} slug={homeFilter} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} />
+              : !featuredLoaded
+              ? <p className="muted">Loading Today's Spotlight…</p>
+              : featured.length === 0
+              ? <p className="muted">Today's Spotlight cards unavailable right now.</p>
+              : (() => {
+                  const visible = featured.filter((c) => {
+                    if (homeFilter === 'All Items') return true
+                    const hay = `${c.category || ''} ${c.sport || ''} ${featuredSets[c.id] || ''}`.toLowerCase()
+                    if (homeFilter === 'Pokémon') return hay.includes('pok')
+                    return hay.includes('basketball') || !hay.includes('pok')
+                  })
+                  if (visible.length === 0) return <p className="muted">No {homeFilter} cards in Spotlight yet — try All Items.</p>
+                  return (
+                    <div className="spot-grid spot-carousel">
+                      {visible.map((c) => (
+                        <button key={c.id} className="spot-tile" onClick={() => setDetail({ card: c, featured: true })}>
+                          <span className="spot-img-wrap">
+                            <CardThumb cardId={c.id} className="spot-img" />
+                            {spotPills(c).length > 0 && (
+                              <span className="spot-pills">
+                                {spotPills(c).map((p) => <span key={p} className="spot-pill">{p}</span>)}
+                              </span>
+                            )}
+                          </span>
+                          <span className="spot-set">{featuredSets[c.id] || c.set_name || ''}</span>
+                          <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+                          {featuredPrices[c.id]?.sale_price && (
+                            <span className="spot-price">Latest sale {fmtPrice(featuredPrices[c.id].sale_price)}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )
+                })()}
+            {homeFilter === 'All Items' && (
+              <>
+                <Shelf title="Rookie cards" slug={null} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
+                <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
+                {(homeCats || []).slice(0, 6).map((c) => (
+                  <Shelf key={c.slug} title={c.name} slug={c.slug} opts={{ order: 'new' }} onOpen={(card) => setDetail({ card })} onViewAll={() => setHomeFilter(c.slug)} />
+                ))}
+              </>
+            )}
+            <p className="muted small">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price. Reference photos are unlicensed proof-of-concept images.</p>
+          </div>
+        )}
+
+        {!viewUser && tab === 'explore' && (
+          <>
+          <ExploreView
+            onDetail={(card) => setDetail({ card })}
+            onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
+            onOpenProfile={openProfile}
+            initialCategory={exploreCategory}
+          />
+          </>
+        )}
+        {!viewUser && tab === 'collection' && collFolder === 'sets' && (
+          <div className="sets">
+            <button className="btn-ghost" onClick={() => setCollFolder(null)}>‹ My Collection</button>
+            <h1>Sets</h1>
+            {!openSet && (
+              <>
+                {!sets && <p className="muted">Loading sets…</p>}
+                {sets?.length === 0 && <p className="muted">No sets in the catalog yet.</p>}
+                {sets?.map((s) => (
+                  <button key={s.id} className="set-row" onClick={() => openSetDetail(s)}>
+                    <span><b>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</b><br /><span className="muted">{setCounts[s.id] ?? '…'} cards{ownedBySet[s.id] ? ` · ${ownedBySet[s.id]} owned` : ''}</span></span>
+                    <span>›</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {openSet && (
+              <div>
+                <button className="btn-ghost" onClick={() => setOpenSet(null)}>‹ All sets</button>
+                <h2>{[openSet.set.season, openSet.set.manufacturer, openSet.set.name].filter(Boolean).join(' ')}</h2>
+                <input className="search-input" placeholder="Filter by player…" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} />
+                <p className="muted">{openSet.cards.length} cards</p>
+                {openSet.cards
+                  .filter((c) => !setFilter || (c.subject_name || '').toLowerCase().includes(setFilter.toLowerCase()))
+                  .map((c) => (
+                    <button key={c.id} className="result-row" onClick={() => setDetail({ card: c })}>
+                      <CardThumb cardId={c.id} className="result-thumb" />
+                      <span>#{c.card_number} {c.subject_name || c.name}{c.is_rookie ? ' · RC' : ''}</span>
+                      <span className="muted">{ownedBySet[openSet.set.id] && collection?.some((i) => i.card_id === c.id) ? '✓ Owned' : ''}</span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!viewUser && tab === 'scan' && (
+          <div className="scan-tab">
+            <ScanView onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
+            <div className="manual">
+              <h2>Manual lookup</h2>
+              <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
+              <select value={lookup.setId} onChange={(e) => setLookup({ ...lookup, setId: e.target.value })}>
+                <option value="">Pick a set…</option>
+                {sets?.map((s) => <option key={s.id} value={s.id}>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</option>)}
+              </select>
+              <input placeholder="Card number, e.g. 57" value={lookup.number} onChange={(e) => setLookup({ ...lookup, number: e.target.value })} />
+              <button className="btn-primary" onClick={doLookup}>Identify</button>
+              {lookupMsg && <p className="muted">{lookupMsg}</p>}
+              {lookupResult && (
+                <button className="result-row" onClick={async () => { const c = await getCardById(lookupResult.card_id); if (c) setDetail({ card: c }) }}>
+                  <CardThumb cardId={lookupResult.card_id} className="result-thumb" />
+                  <span>#{lookupResult.card_number} {lookupResult.subject_name} — exact match</span>
+                  <span>›</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!viewUser && tab === 'collection' && collFolder !== 'sets' && (
+          <div className="collection">
+            {/* Header: title + add. Select mode sits under the filters. */}
+            <div className="coll-head">
+              <div><h1>My Collection</h1><p className="muted coll-count">{collection ? `${collection.length} card${collection.length===1?'':'s'}` : 'Loading…'}</p></div>
+              <button className="add-btn" onClick={() => setAddMenu(!addMenu)} aria-label="Add a card"><Icon name="plus" size={26} /></button>
+            </div>
+            {addMenu && (
+              <div className="add-menu">
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Scan a card</button>
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Look up by set and number</button>
+                
+              </div>
+            )}
+            <SeasonZeroPacks />
+            {collFolder !== 'sets' && (
+              <>
+                <HomeValueHeader collection={collection} prices={collPrices} />
+                <div className="chip-row" role="tablist" aria-label="Collection filters">
+                  {[['All', 'All types'], ['Rookies', 'Rookies only'], ['Graded', 'Graded only'], ['Ungraded', 'Ungraded only']].map(([label, val]) => (
+                    <button key={val} className={'chip' + (collType === val ? ' on' : '')} onClick={() => setCollType(val)}>{label}</button>
+                  ))}
+                  <button className={'chip' + (collSort === 'Value: high to low' ? ' on' : '')} onClick={() => setCollSort(collSort === 'Value: high to low' ? 'Newest' : 'Value: high to low')}>Sort: Value</button>
+                </div>
+                <button className="folder-row" onClick={() => setCollFolder('sets')}>
+                  <span><b>Browse sets</b><br /><span className="muted">{sets ? `${sets.length} set${sets.length === 1 ? '' : 's'} in the catalog` : 'Browse every set'}</span></span>
+                  <span>›</span>
+                </button>
+                <p className="filtered-line">
+              <b>{fmtPrice(collFilteredValue)}</b> <span>{collCount} card{collCount === 1 ? '' : 's'}</span>
+            </p>
+            {collFilteredUnpriced > 0 && (
+              <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
+            )}
+
+            {/* View toggle: grid / list / single / binder, active underlined */}
+            <div className="view-toggle">
+              {[
+                ['grid', 'grid', 'Grid'],
+                ['list', 'list', 'List'],
+                ['single', 'single', 'Single'],
+                ['binder', 'binder', 'Binder'],
+              ].map(([v, icon, label]) => (
+                <button key={v} className={collView === v ? 'active' : ''} onClick={() => setCollView(v)} aria-label={label} aria-pressed={collView === v}><Icon name={icon} /></button>
+              ))}
+            </div>
+
+            <input className="search-input round" placeholder="Search your cards" aria-label="Search your cards" value={collSearch} onChange={(e) => setCollSearch(e.target.value)} />
+
+            <div className="filter-pills">
+              <select className="filter-pill" value={collSort} onChange={(e) => setCollSort(e.target.value)} aria-label="Sort by">
+                <option>Newest</option>
+                <option>Value: high to low</option>
+                <option>Value: low to high</option>
+                <option>Name A–Z</option>
+                <option>Card number</option>
+              </select>
+              <select className="filter-pill" value={collType} onChange={(e) => setCollType(e.target.value)} aria-label="Product type">
+                <option>All types</option>
+                <option>Basketball</option>
+                <option>Pokémon</option>
+                <option>Rookies only</option>
+                <option>Graded only</option>
+                <option>Ungraded only</option>
+              </select>
+              <select className="filter-pill" value={collPriceFilter} onChange={(e) => setCollPriceFilter(e.target.value)} aria-label="Price">
+                <option>All prices</option>
+                <option>Priced only</option>
+                <option>Unpriced only</option>
+              </select>
+            </div>
+
+            {collection && collection.length > 0 && (
+              <div className="select-bar">
+                {!selected ? (
+                  <button className="view-all" onClick={() => { setSelected(new Set()); setBulkMsg('') }}>Select</button>
+                ) : (
+                  <>
+                    <span>{selectedIds.length} selected</span>
+                    <button className="view-all" disabled={removing} onClick={() => { setSelected(new Set(collFiltered.map((i) => i.id))); setConfirmBulk(false) }}>Select all</button>
+                    {!confirmBulk
+                      ? <button className="view-all err" disabled={!selectedIds.length} onClick={() => setConfirmBulk(true)}>Remove</button>
+                      : <button className="view-all err" disabled={removing || !selectedIds.length} onClick={() => removeSelected(selectedIds)}>{removing ? 'Removing…' : `Confirm remove ${selectedIds.length}`}</button>}
+                    <button className="view-all" disabled={removing} onClick={stopSelecting}>Done</button>
+                  </>
+                )}
+              </div>
+            )}
+            {bulkMsg && <p className="muted" role="status">{bulkMsg}</p>}
+            {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>Retry</button></p>}
+
+            {!collection && !collErr && <p className="muted">Loading…</p>}
+            {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + to add a card by scanning or manual lookup.</p>}
+            {collection && collection.length > 0 && collFiltered.length === 0 && (
+              <p className="muted">No items match these filters.</p>
+            )}
+
+            {collView === 'list' ? (
+              <div className="results">
+                {collFiltered.map((it) => {
+                  const c = it.cards || {}
+                  const p = collPrices[it.card_id]
+                  return (
+                    <button key={it.id} className={selected?.has(it.id) ? 'result-row picked' : 'result-row'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
+                      {scanPhotos[it.card_id]
+                        ? <img className="result-thumb" src={scanPhotos[it.card_id]} alt="" />
+                        : <CardThumb cardId={it.card_id} className="result-thumb" />}
+                      <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}{it.quantity > 1 ? ` · ×${it.quantity}` : ''}<br />
+                        <span className="muted">{p?.sale_price ? `Latest sale ${fmtPrice(p.sale_price)}` : 'No recent sale data'}</span></span>
+                      <span>›</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className={collView === 'binder' ? 'coll-grid binder' : collView === 'single' ? 'coll-grid single' : 'coll-grid'}>
+                {collFiltered.map((it) => {
+                  const c = it.cards || {}
+                  const p = collPrices[it.card_id]
+                  return (
+                    <button key={it.id} className={selected?.has(it.id) ? 'coll-tile picked' : 'coll-tile'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
+                      <span className="coll-img-wrap">
+                        {scanPhotos[it.card_id]
+                          ? <img className="coll-img" src={scanPhotos[it.card_id]} alt="" />
+                          : <CardThumb cardId={it.card_id} className="coll-img" />}
+                      </span>
+                      <span className="coll-set">{c.set_name || ''}</span>
+                      <span className="coll-name">#{c.card_number} {c.subject_name || c.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
+                      {p?.sale_price && <span className="coll-price">{fmtPrice(p.sale_price)}</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+              </>
+            )}
+            {/* Merged Collection + Portfolio: value header + grid above,
+                portfolio sections (value graph, heat map, alerts) and
+                engage sections (wishlist, trade) below; Season Zero pack pulling sits at the top. */}
+            <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />
+            <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />
+          </div>
+        )}
+
+        {!viewUser && tab === 'messages' && (
+          <MessagesView
+            uid={uid}
+            chatWith={chatWith}
+            onOpenChat={setChatWith}
+            onCloseChat={() => setChatWith(null)}
+            onOpenProfile={openProfile}
+            onFindCollectors={() => goTab('explore')}
+            onGoProfile={() => goTab('profile')}
+          />
+        )}
+
+        {!viewUser && tab === 'profile' && (
+          <div className="profile profile-collx">
+            {profileSettingsOpen ? (
+              <section className="settings-view" aria-label="Settings">
+                <div className="settings-head">
+                  <button type="button" className="profile-icon-btn" aria-label="Back to profile" onClick={() => setProfileSettingsOpen(false)}><Icon name="back" size={30} /></button>
+                  <h1>Settings</h1>
+                  <button type="button" className="profile-icon-btn" aria-label="My Payment" onClick={() => setSettingsSection('payment')}><Icon name="money" size={30} /></button>
+                </div>
+                <div className="settings-list">
+                  {[
+                    ['appearance', 'moon', 'Appearance & Display'],
+                    ['account', 'user', 'Account'],
+                    ['notification', 'bell', 'Notification'],
+                    ['shipping', 'box', 'My Shipping'],
+                    ['payment', 'card', 'My Payment'],
+                    ['seller', 'tag', 'Seller'],
+                    ['about', 'info', 'About'],
+                    ['whats-new', 'sparkles', "What's New"],
+                    ['chat', 'chat', 'Chat'],
+                    ['priority-chat', 'chat', 'Priority Chat', 'Soon'],
+                    ['pro', 'gift', 'Pro', 'Soon'],
+                    ['export', 'export', 'Export', 'Soon'],
+                    ['iridesmint-pro', 'crown', 'IridesMint Pro', 'Soon'],
+                  ].map(([key, icon, label, badge]) => (
+                    <div key={key} className="settings-row-wrap">
+                      <button type="button" className="settings-row" aria-expanded={key === 'chat' ? undefined : settingsSection === key}
+                        onClick={() => key === 'chat' ? goTab('messages') : setSettingsSection(settingsSection === key ? null : key)}>
+                        <span className="settings-row-icon"><Icon name={icon} size={29} /></span>
+                        <span className="settings-row-label">{label}</span>
+                        {key === 'chat' && unread > 0 && <span className="badge">{unread}</span>}
+                        {badge && <span className="settings-soon">{badge}</span>}
+                        <span className="profile-chevron" aria-hidden="true">›</span>
+                      </button>
+                      {settingsSection === key && key !== 'chat' && (
+                        <div className="settings-panel">
+                          {key === 'appearance' && (<>
+                            <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in profile customization. Motion follows your device reduced-motion setting.</p>
+                            <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
+                          </>)}
+                          {key === 'account' && (<>
+                            <p>{myProfile?.username ? <>Username <b>@{myProfile.username}</b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Signed in anonymously — secure your account so you never lose your collection.'}</p>
+                            {profileIncomplete && <button type="button" className="btn-primary" onClick={scrollToProfileSetup}>Finish setting up</button>}
+                            <details className="panel profile-settings">
+              <summary><b>Edit profile / Settings</b><span className="muted small">Display name, avatar, visibility, sign-in</span></summary>
+                <div className="settings-sub">
+              <h3>Display name</h3>
+              <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
+              <button className="btn-ghost" onClick={async () => {
+                setProfileMsg('')
+                try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
+                catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
+              }}>Save display name</button>
+              </div>
+                <div className="settings-sub">
+              <h3>Avatar</h3>
+              <p className="muted small">Pick an IridesMint avatar or upload your own photo.</p>
+              <div className="avatar-picker">
+                {DEFAULT_AVATARS.map((a) => (
+                  <button key={a} className={myProfile?.avatar_url === a ? 'avatar-opt selected' : 'avatar-opt'} onClick={async () => {
+                    try { const p = await updateProfile({ avatar_url: a }); setMyProfile(p) }
+                    catch (e) { setProfileMsg(`Could not save avatar: ${e.message}`) }
+                  }} aria-label={`IridesMint avatar ${a}`}>
+                    <img src={a} alt="" />
+                  </button>
+                ))}
+              </div>
+              <label className="btn-ghost avatar-upload">
+                {avatarBusy ? 'Uploading…' : 'Upload your own photo'}
+                <input type="file" accept="image/*" hidden disabled={avatarBusy} onChange={async (e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!f) return
+                  setAvatarBusy(true); setProfileMsg('')
+                  try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Avatar uploaded.') }
+                  catch (err) { setProfileMsg(`Upload failed: ${err.message}`) }
+                  setAvatarBusy(false)
+                }} />
+              </label>
+              {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
+              </div>
+                <div className="settings-sub">
+              <h3>Collection visibility</h3>
+              <p className="muted small">Collections are public by default — anyone signed in to IridesMint can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
+              <div className="seg-toggle">
+                <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
+                <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
+              </div>
+              </div>
+                <div className="settings-sub">
+              <h3>Already have an account?</h3>
+              <p className="muted small">Secured your account on another device or browser? Sign back in here to get your profile and collection. Signing in replaces the guest account on this device — cards saved only as a guest here are not merged.</p>
+              <input className="search-input" type="email" placeholder="you@example.com" aria-label="Sign-in email" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} />
+              <button className="btn-primary" onClick={async () => {
+                setSignInMsg('')
+                if (!/^\S+@\S+\.\S+$/.test(signInEmail.trim())) { setSignInMsg('Enter a valid email address.'); return }
+                try { await signInWithEmailLink(signInEmail.trim()); setSignInMsg('Check your email — we sent a sign-in link. Click it to sign in on this device.') }
+                catch (e) { setSignInMsg(e.message) }
+              }}>Email me a sign-in link</button>
+              {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
+                setSignInMsg('')
+                try {
+                  const url = await signInWithGoogle()
+                  if (url) window.location.href = url
+                } catch (e) {
+                  if (e.message === 'google-not-enabled') setSignInMsg('Google sign-in isn’t available yet. Use email instead.')
+                  else setSignInMsg(`Google sign-in failed: ${e.message}`)
+                }
+              }}>Sign in with Google</button>}
+              {signInMsg && <p className={signInMsg.startsWith('Check your email') ? 'ok' : 'err'}>{signInMsg}</p>}
+              </div>
+            </details>
+                          </>)}
+                          {key === 'notification' && (<>
+                            <p>Push notifications are not wired yet. These preferences are saved on this device only and do not send messages.</p>
+                            {[['messages', 'Messages'], ['priceDrops', 'Wishlist price drops'], ['marketplace', 'Marketplace launch']].map(([pref, label]) => (
+                              <div key={pref} className="settings-toggle-row">
+                                <span>{label}</span>
+                                <button type="button" role="switch" aria-checked={!!notificationPrefs[pref]} aria-label={label}
+                                  className={`ph-switch${notificationPrefs[pref] ? ' ph-on' : ''}`} onClick={() => toggleNotificationPref(pref)} />
+                              </div>
+                            ))}
+                          </>)}
+                          {key === 'shipping' && <p><b>Coming with the marketplace.</b> No shipping address is collected yet, and there are no shipments to track.</p>}
+                          {key === 'payment' && <p><b>Coming with the marketplace.</b> No payment method is saved here yet. Never enter card details anywhere except a secure checkout when payments launch.</p>}
+                          {key === 'seller' && <p><b>Marketplace coming soon.</b> Seller record: 0 sales · 0 listings. Every seller starts at zero — no demo sales, no preview numbers.</p>}
+                          {key === 'about' && (<>
+                            <p><b>IridesMint</b> — Point. Scan. Know. Version 1.0.0.</p>
+                            <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
+                          </>)}
+                          {key === 'whats-new' && (
+                            <ul className="settings-new-list">
+                              <li>CollX-style profile and dedicated Settings view.</li>
+                              <li>Season Zero packs, daily pack, scan streak and compact binder.</li>
+                              <li>Founding OG and Beta insignia.</li>
+                              <li>Marketplace coming soon, radiating iridescent outlines and live catalog counter.</li>
+                              <li>Scanner auto-crop, rotation, OCR boost and “Did you mean?” candidates.</li>
+                            </ul>
+                          )}
+                          {key === 'priority-chat' && <p><b>Coming soon.</b> Regular Chat is available now from the row above; priority support is not live yet.</p>}
+                          {key === 'pro' && <p><b>Coming soon.</b> Pro rewards are not available yet and nothing can be purchased here.</p>}
+                          {key === 'export' && <p><b>Coming soon.</b> Collection export is not available yet.</p>}
+                          {key === 'iridesmint-pro' && <p><b>IridesMint Pro is coming soon.</b> No subscription is available yet and no payment will be taken here.</p>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (<>
+            <div className="profile-top-actions" aria-label="Profile actions">
+              <button type="button" className="profile-icon-btn" aria-label={myProfile?.username ? 'Share profile with a collector' : 'Claim a username to share your profile'} onClick={shareMyProfile}><Icon name="userPlus" size={29} /></button>
+              <button type="button" className="profile-icon-btn profile-gear-btn" aria-label="Settings" onClick={() => setProfileSettingsOpen(true)}><Icon name="gear" size={31} /></button>
+              <button type="button" className="profile-icon-btn" aria-label={myProfile?.username ? 'Share profile' : 'Claim a username to share your profile'} onClick={shareMyProfile}><Icon name="share" size={29} /></button>
+            </div>
+            {profileShareMsg && <p className="ok profile-share-msg" role="status">{profileShareMsg}</p>}
+            {/* Account setup first (Dec 19): claim + secure before stats/XP/showcase.
+                Done users get a compact status, no nagging, no duplicate fields. */}
+            {myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous) && (
+              <section id="profile-setup" className="panel profile-setup" aria-label="Finish setting up your account">
+                <h2>Finish setting up</h2>
+                <p className="muted small">Two quick steps so collectors can find you and you never lose your collection.</p>
+                {myProfile.username
+                  ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>1. Claim your username</h3>
+                <>
+                  <p className="muted small">Get a public profile collectors can visit and share.</p>
+                  <input className="search-input" placeholder="3–20 letters, numbers or _" aria-label="Username" value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setUsernameMsg('')
+                    const r = await claimUsername(usernameInput)
+                    if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
+                    else setUsernameMsg(r.error)
+                  }}>Claim username</button>
+                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+                </>
+              </div>
+                    </>)}
+                {!secureUser.is_anonymous
+                  ? <p className="ok">✓ Account secured{secureUser.email ? ` with ${secureUser.email}` : ''}</p>
+                  : (<>
+                <div className="settings-sub">
+              <h3>2. Secure your account</h3>
+              <p className="muted small">Link email or Google so a new device never wipes your profile and collection.</p>
+                <>
+                  <input className="search-input" type="email" placeholder="you@example.com" value={secureEmail} onChange={(e) => setSecureEmail(e.target.value)} />
+                  <button className="btn-primary" onClick={async () => {
+                    setSecureMsg('')
+                    if (!/^\S+@\S+\.\S+$/.test(secureEmail.trim())) { setSecureMsg('Enter a valid email address.'); return }
+                    try { await secureWithEmail(secureEmail.trim()); setSecureMsg('Check your email — we sent a confirmation link. Click it to secure this account.') }
+                    catch (e) { setSecureMsg(`Could not send the link: ${e.message}`) }
+                  }}>Send secure link to my email</button>
+                  {googleEnabled === false && <p className="muted small">Google sign-in isn’t available yet — use email instead.</p>}
+                  {googleEnabled !== false && <button className="btn-ghost" onClick={async () => {
+                    setSecureMsg('')
+                    try {
+                      const url = await linkWithGoogle()
+                      if (url) window.location.href = url
+                      else setSecureMsg('Google sign-in opened — follow the prompts to link your account.')
+                    } catch (e) {
+                      if (e.message === 'google-not-enabled') setSecureMsg('Google sign-in isn’t available yet. Use email instead.')
+                      else setSecureMsg(`Google link failed: ${e.message}`)
+                    }
+                  }}>Continue with Google</button>}
+                  {secureMsg && <p className={secureMsg.startsWith('Check your email') ? 'ok' : 'err'}>{secureMsg}</p>}
+                </>
+              </div>
+                    </>)}
+              </section>
+            )}
+            {myProfile?.username && secureUser && !secureUser.is_anonymous && (
+              <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+            )}
+            <div className="pub-head profile-hero profile-collx-hero">
+              {myProfile?.avatar_url
+                ? <img className="avatar avatar-lg profile-collx-avatar" src={myProfile.avatar_url} alt="" />
+                : <span className="avatar avatar-lg avatar-ph profile-collx-avatar">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
+              <div className="profile-collx-identity">
+                <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
+                <p className="muted profile-username">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
+                {(myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row">{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
+                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
+              </div>
+            </div>
+            <div className="stats profile-stat-strip" aria-label="Collection statistics">
+              <div><b>{collection ? profileItemCount.toLocaleString() : '…'}</b><span>Items</span></div>
+              <div><b>{collection ? fmtPrice(profileCollectionValue) : '…'}</b><span>Value</span></div>
+              <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
+              <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
+            </div>
+            {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
+            <section className="profile-collecting" aria-label="What I'm Collecting">
+              <div className="profile-section-head">
+                <h2>What I’m Collecting</h2>
+                <button type="button" className="profile-edit-link" onClick={openProfileCustomize}>Edit</button>
+              </div>
+              <div className="profile-collecting-chips">
+                {collectingChips.length > 0
+                  ? collectingChips.map((chip) => <span key={chip} className="profile-collecting-chip" title={chip}>{chip}</span>)
+                  : <button type="button" className="profile-collecting-chip profile-collecting-empty" onClick={openProfileCustomize}>Add your favorites</button>}
+              </div>
+            </section>
+            <button type="button" className="profile-main-cta" onClick={() => profileIncomplete ? scrollToProfileSetup() : goTab('scan')}>
+              <span className="profile-cta-icon"><Icon name={profileIncomplete ? 'userPlus' : 'scan'} size={27} /></span>
+              <span>{profileIncomplete ? 'Finish setting up your account' : 'Scan a card'}</span>
+              <span className="profile-chevron" aria-hidden="true">›</span>
+            </button>
+            <nav className="profile-menu" aria-label="Profile menu">
+              <button type="button" className="profile-menu-row" onClick={() => goTab('messages')}>
+                <span className="profile-menu-icon"><Icon name="chat" size={27} /></span><span>Messages</span>
+                {unread > 0 && <span className="badge">{unread}</span>}<span className="profile-chevron" aria-hidden="true">›</span>
+              </button>
+              {[
+                ['money', 'money', 'My Money', 'No IridesMint balance yet — the marketplace is not live. Your collection value above is separate.'],
+                ['listings', 'tag', 'My Listings', '0 listings. Marketplace coming soon; nothing is listed for sale yet.'],
+                ['purchases', 'bag', 'My Purchases', '0 purchases. Marketplace coming soon.'],
+                ['sales', 'tag', 'My Sales', '0 sales. Seller XP starts at zero until real, completed sales exist.'],
+                ['deals', 'cart', 'My Deals', '0 deals. Offers and trades arrive with the marketplace.'],
+                ['buyers', 'users', 'My Buyers', '0 buyers. Buyer tools arrive with the marketplace.'],
+              ].map(([key, icon, label, panel]) => (
+                <div key={key} className="profile-menu-wrap">
+                  <button type="button" className="profile-menu-row" aria-expanded={profileMenuSection === key}
+                    onClick={() => setProfileMenuSection(profileMenuSection === key ? null : key)}>
+                    <span className="profile-menu-icon"><Icon name={icon} size={27} /></span><span>{label}</span>
+                    <span className="settings-soon">Soon</span><span className="profile-chevron" aria-hidden="true">›</span>
+                  </button>
+                  {profileMenuSection === key && <div className="profile-menu-panel">{panel}</div>}
+                </div>
+              ))}
+            </nav>
+            <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />
+
+            <h2>Recent scans</h2>
+            {!history && <p className="muted">Loading…</p>}
+            {history?.length === 0 && <p className="muted">No scans yet.</p>}
+            {(showAllScans ? history : history?.slice(0, 5))?.map((h) => (
+              <button key={h.id} className="result-row" onClick={() => h.card && setDetail({ card: h.card })}>
+                {h.photo_url ? <img className="result-thumb" src={h.photo_url} alt="" /> : <span className="thumb-missing result-thumb">—</span>}
+                <span>{h.card ? `#${h.card.card_number} ${h.card.subject_name || h.card.name}` : h.status === 'done' ? 'Identified (card unavailable)' : h.status}<br />
+                  <span className="muted">{fmtDate(h.created_at)}{h.confidence != null ? ` · ${Math.round(h.confidence * 100)}%` : ''}{h.ocr_verified ? ' · OCR ✓' : ''}</span></span>
+                <span>›</span>
+              </button>
+            ))}
+            {history?.length > 5 && (
+              <button className="btn-ghost" aria-expanded={showAllScans} onClick={() => setShowAllScans((v) => !v)}>
+                {showAllScans ? 'Show fewer scans' : `Show all ${history.length} scans`}
+              </button>
+            )}
+            </>)}
+          </div>
+        )}
+      </main>
+
+      {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
+        <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
+        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
+        <button className={'scan-fab' + (!viewUser && tab === 'scan' ? ' active' : '')} onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={30} /><span>Scan</span></button>
+        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
+        <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
+      </nav>}
+    </div>
+  )
+}
