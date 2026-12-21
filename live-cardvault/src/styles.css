@@ -1054,9 +1054,9 @@ h2{font-size:17px;margin:14px 0 8px}
 /* Badge celebration toast (Dec 21): bottom sheet-style toast above the
    bottom nav so it never covers the logo, header actions, or search. */
 .unlock-toast{animation:unlock-toast-in .28s ease-out}
-.unlock-toast>div{min-width:0}
+.unlock-toast>div{flex:1 1 auto;min-width:0}
 .unlock-toast ul{margin:2px 0 0;padding-left:18px;line-height:1.35}
-.unlock-toast .btn-ghost{flex:none;min-width:56px;min-height:44px;margin:0;padding:10px 16px}
+.unlock-toast .btn-ghost{flex:none;width:auto;min-width:56px;min-height:44px;margin:0;padding:10px 16px}
 @keyframes unlock-toast-in{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (max-width:380px){.unlock-toast{width:calc(100% - 20px);bottom:calc(88px + env(safe-area-inset-bottom));padding:9px 10px}}
 @media (prefers-reduced-motion:reduce){.unlock-toast{animation:none!important}}

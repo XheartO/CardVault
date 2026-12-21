@@ -16,6 +16,7 @@ test('badge celebration keeps accessible dismiss and reduced motion', () => {
   assert.match(progress, /className="unlock-toast" role="status" aria-live="polite"/)
   assert.match(progress, /Badge unlocked/)
   assert.match(progress, /aria-label="Dismiss badge notification">OK<\/button>/)
-  assert.match(styles, /\.unlock-toast \.btn-ghost\{[^}]*min-height:44px/)
+  assert.match(styles, /\.unlock-toast \.btn-ghost\{[^}]*width:auto[^}]*min-height:44px/)
+  assert.match(styles, /\.unlock-toast>div\{flex:1 1 auto;min-width:0\}/)
   assert.match(styles, /@media \(prefers-reduced-motion:reduce\)\{\.unlock-toast\{animation:none!important\}\}/)
 })
