@@ -21,6 +21,7 @@ const liveSubs = new Set()
 let pollTimer = null
 let polling = false
 let started = false
+let liveEnabled = false
 
 function emitLive() { liveSubs.forEach((fn) => fn(liveState)) }
 
@@ -38,7 +39,7 @@ async function staggeredCounts(slugs) {
 }
 
 async function refreshLiveCounts() {
-  if (polling || (typeof document !== 'undefined' && document.hidden)) return
+  if (!liveEnabled || polling || (typeof document !== 'undefined' && document.hidden)) return
   polling = true
   try {
     if (!liveState.cats) {
@@ -68,28 +69,41 @@ async function refreshLiveCounts() {
   } finally { polling = false }
 }
 
+function onLiveVisibility() {
+  if (!liveEnabled) return
+  if (!document.hidden) refreshLiveCounts()
+  else if (liveState.live) { liveState = { ...liveState, live: false }; emitLive() }
+}
+
 function ensureLivePoller() {
-  if (started) return
+  if (started || !liveEnabled) return
   started = true
   refreshLiveCounts()
   pollTimer = setInterval(refreshLiveCounts, LIVE_POLL_MS)
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) refreshLiveCounts()
-      else if (liveState.live) { liveState = { ...liveState, live: false }; emitLive() }
-    })
-  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onLiveVisibility)
 }
 
-/** Whole live catalog state: { cats, total, live, updatedAt }. */
-export function useLiveCatalog() {
+function stopLivePoller() {
+  if (pollTimer) clearInterval(pollTimer)
+  pollTimer = null
+  started = false
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onLiveVisibility)
+  if (liveState.live) { liveState = { ...liveState, live: false }; emitLive() }
+}
+
+/** Whole live catalog state: { cats, total, live, updatedAt }.
+ * Member-only: polling does not start until enabled=true (a secured,
+ * username-claimed member is inside the app), and stops on sign-out. */
+export function useLiveCatalog(enabled = false) {
   const [state, setState] = useState(liveState)
   useEffect(() => {
-    ensureLivePoller()
+    liveEnabled = !!enabled
     liveSubs.add(setState)
     setState(liveState)
+    if (enabled) ensureLivePoller()
+    else stopLivePoller()
     return () => { liveSubs.delete(setState) }
-  }, [])
+  }, [enabled])
   return state
 }
 
@@ -97,8 +111,8 @@ export function useLiveCatalog() {
  * Zero-count categories are hidden (visibleCategories) and reappear
  * automatically once cards land. Until the first poll completes this stays
  * null so an empty category never flashes on screen. */
-export function useCategories() {
-  const { cats, updatedAt } = useLiveCatalog()
+export function useCategories(enabled = false) {
+  const { cats, updatedAt } = useLiveCatalog(enabled)
   if (!cats || updatedAt == null) return null
   return visibleCategories(cats)
 }
@@ -179,7 +193,7 @@ export function CardGridPaged({ slug, opts, onOpen }) {
 
 /** Category tiles: name and live card count. Taps call onPick(category). */
 export function CategoryTiles({ onPick, active }) {
-  const cats = useCategories()
+  const cats = useCategories(true)
   if (!cats) return <p className="muted">Loading categories…</p>
   return (
     <div className="cat-grid">

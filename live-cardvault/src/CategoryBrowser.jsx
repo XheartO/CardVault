@@ -75,7 +75,7 @@ function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
 export default function CategoryBrowser({ focus, onOpenSet }) {
   const [categories, setCategories] = useState(null)
   const [sets, setSets] = useState(null)
-  const liveCatalog = useLiveCatalog()
+  const liveCatalog = useLiveCatalog(true)
   const counts = Object.fromEntries((liveCatalog.cats || []).map((c) => [c.slug, c.count]))
   const [filter, setFilter] = useState('all')
   const [openSlugs, setOpenSlugs] = useState({})

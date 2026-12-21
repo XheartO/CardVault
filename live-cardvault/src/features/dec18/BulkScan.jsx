@@ -1,17 +1,20 @@
 // Bulk scan: one binder-page photo is cropped into a grid (with overlap)
 // and every cell runs through the existing scan pipeline sequentially;
 // or pick several single-card photos and queue those. Results dedupe by
-// card, show real latest prices, and save-all writes to the collection.
+// card, show honest price estimates (or Price pending), and save-all
+// writes to the collection.
 // Honest limits, stated in the UI: grid crops assume cards roughly fill
 // their cells; uncertain matches are flagged, never auto-saved silently.
 import { useRef, useState } from 'react'
 import {
   downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
-  getCardById, getCardImage, imageUrl, getLatestPrices, saveToCollection, fmtPrice,
+  getCardById, getCardImage, imageUrl, getPriceEstimateDataForCards, saveToCollection, fmtPrice,
 } from '../../supabase.js'
 import { isIdentified } from '../../scanRules.js'
 import { gridCells, dedupeBulkResults, bulkSummary, BULK_MAX_CELLS } from './dec18.js'
 import './dec18.css'
+import PriceEstimate from '../../PriceEstimate.jsx'
+import { summarizePriceEstimate } from '../../priceEstimate.js'
 
 const GRIDS = [
   { id: '2x2', label: '2 × 2 page (4 cards)', cols: 2, rows: 2 },
@@ -67,7 +70,7 @@ export default function BulkScan({ setId, onSaved }) {
   const [results, setResults] = useState([])
   const [selected, setSelected] = useState(new Set())
   const [thumbs, setThumbs] = useState({})
-  const [prices, setPrices] = useState({})
+  const [priceDataByCard, setPriceDataByCard] = useState({})
   const [msg, setMsg] = useState('')
   const [saving, setSaving] = useState(false)
   const cancelRef = useRef(false)
@@ -97,10 +100,10 @@ export default function BulkScan({ setId, onSaved }) {
     const ids = identified.map((r) => r.card.id)
     if (ids.length) {
       const [priceRows, imgRows] = await Promise.all([
-        getLatestPrices(ids).catch(() => ({})),
+        getPriceEstimateDataForCards(ids).catch(() => ({})),
         Promise.all(ids.map(async (id) => [id, await getCardImage(id).catch(() => null)])),
       ])
-      setPrices(priceRows)
+      setPriceDataByCard(priceRows)
       setThumbs(Object.fromEntries(imgRows.filter(([, r]) => r).map(([id, r]) => [id, imageUrl(r.storage_path)])))
     }
     setPhase('done')
@@ -133,7 +136,12 @@ export default function BulkScan({ setId, onSaved }) {
   }
 
   const { identified, unidentified } = dedupeBulkResults(results)
-  const withPrices = identified.map((r) => ({ ...r, price: prices[r.card.id] || null }))
+  const withPrices = identified.map((r) => {
+    const data = priceDataByCard[r.card.id]
+    const estimate = data ? summarizePriceEstimate(data).headline : null
+    // Totals only sum USD estimates; other currencies still show on the row.
+    return { ...r, price: estimate && estimate.currency === 'USD' ? { sale_price: estimate.estimate } : null }
+  })
   const summary = bulkSummary(withPrices.concat(unidentified))
 
   async function saveAll() {
@@ -203,8 +211,8 @@ export default function BulkScan({ setId, onSaved }) {
           <p className="muted small">
             {summary.identifiedCount} identified
             {summary.unidentifiedCount ? ` · ${summary.unidentifiedCount} not identified` : ''}
-            {summary.pricedCount ? ` · ${fmtPrice(summary.totalValue)} latest-sale value` : ''}
-            {summary.unpricedCount ? ` · ${summary.unpricedCount} without sale data` : ''}
+            {summary.pricedCount ? ` · ${fmtPrice(summary.totalValue)} estimated value` : ''}
+            {summary.unpricedCount ? ` · ${summary.unpricedCount} price pending` : ''}
           </p>
           {withPrices.map((r) => (
             <label key={r.card.id} className="d18-bulk-row">
@@ -219,8 +227,9 @@ export default function BulkScan({ setId, onSaved }) {
                 <br />
                 <span className="muted small">
                   {r.label}{r.confidence != null ? ` · ${Math.round(r.confidence * 100)}%` : ''}
-                  {r.price?.sale_price ? ` · latest sale ${fmtPrice(r.price.sale_price)}` : ' · no recent sale'}
                 </span>
+                <br />
+                <PriceEstimate card={r.card} data={priceDataByCard[r.card.id] || null} compact fetchIfMissing={false} />
                 {!r.identified && <><br /><span className="d18-uncertain">Uncertain match — check before saving</span></>}
               </span>
             </label>

@@ -236,8 +236,8 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
-  const cats = useCategories()
-  const liveCatalog = useLiveCatalog()
+  const cats = useCategories(true)
+  const liveCatalog = useLiveCatalog(true)
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
   const [pane, setPane] = useState('discover') // discover | categories | grades | rookies | collectors
   const [catPane, setCatPane] = useState('rookies') // rookies | sets | new

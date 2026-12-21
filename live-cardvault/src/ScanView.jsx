@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
-  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber,
+  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber, getPriceEstimateDataForCards,
 } from './supabase'
 import CardDetail from './CardDetail'
 import Icon from './Icon'
@@ -12,6 +12,7 @@ import { pickOcrCard, decideAnswer } from './ocrTieBreak'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
 import { awardLocalXp } from './features/profile/leveling'
 import BulkScan from './features/dec18/BulkScan.jsx'
+import PriceEstimate from './PriceEstimate.jsx'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -32,6 +33,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [picked, setPicked] = useState(null)
   const [flashOn, setFlashOn] = useState(false)
   const [scanMode, setScanMode] = useState('single') // single | bulk
+  const [priceDataByCard, setPriceDataByCard] = useState({})
   async function toggleFlash() {
     const track = streamRef.current?.getVideoTracks?.()[0]
     if (!track?.applyConstraints) { setStatus('Flash is not available on this camera.'); return }
@@ -54,6 +56,23 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
   const sets = useSets()
   const [setId, setSetId] = useState('') // kept between scans
+
+  // Price estimates for every card the result screen might show:
+  // identified answer, Did-you-mean candidates, pick-two, top matches.
+  useEffect(() => {
+    if (phase !== 'result') return undefined
+    const ids = [...new Set([
+      ...topCards.map((c) => c.id),
+      disagreeCard?.id,
+      ocrCard?.id,
+    ].filter(Boolean))]
+    if (!ids.length) return undefined
+    let live = true
+    getPriceEstimateDataForCards(ids)
+      .then((byCard) => { if (live) setPriceDataByCard((prev) => ({ ...prev, ...byCard })) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [phase, topCards, disagreeCard, ocrCard])
 
   async function startCamera() {
     setCamError('')
@@ -88,7 +107,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
 
   async function runScan(blob) {
-    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
+    setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null); setPriceDataByCard({})
     setPhase('uploading')
     setStatus('Uploading photo…')
     try {
@@ -102,7 +121,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
   // Re-run the photo already uploaded, searching only the set the user picked.
   async function rescanInSet() {
     if (!session?.photo_url || !setId) return
-    setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null)
+    setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null); setPriceDataByCard({})
     setPhase('polling'); setStatus('Searching that set…')
     try {
       await runSession(session.photo_url, setId)
@@ -226,6 +245,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
                   {(number || setName) && (
                     <span className="candidate-meta">{[number ? `#${number}` : '', setName].filter(Boolean).join(' · ')}</span>
                   )}
+                  <PriceEstimate card={c} data={priceDataByCard[c.id] || null} compact fetchIfMissing={false} />
                 </span>
                 {similarityPct != null && <span className="candidate-sim">{similarityPct}% match</span>}
               </button>
@@ -265,7 +285,10 @@ export default function ScanView({ onOpenCard, onSaved }) {
             {[top1, conflict ? ocrCard : disagreeCard].filter(Boolean).map((c) => (
               <button key={c.id} className="pick-card" onClick={() => { if (c === top1) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, 2); awardLocalXp('verified_scan'); setPicked(c) }}>
                 <PickThumb cardId={c.id} />
-                <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
+                <span className="candidate-main">
+                  <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
+                  <PriceEstimate card={c} data={priceDataByCard[c.id] || null} compact fetchIfMissing={false} />
+                </span>
               </button>
             ))}
           </div>
@@ -282,6 +305,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
+            <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} />
             <div className="scan-sticky-actions">
               <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
               <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}>Rescan</button>
@@ -301,6 +325,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
                 <span className="candidate-main">
                   <span className="candidate-name">#{rank} {number ? `#${number} ` : ''}{name}</span>
                   {setName && <span className="candidate-meta">{setName}</span>}
+                  <PriceEstimate card={c} data={priceDataByCard[c.id] || null} compact fetchIfMissing={false} />
                 </span>
                 <span className="muted">{similarityPct != null ? `${similarityPct}%` : ''}</span>
               </button>

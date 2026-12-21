@@ -1,8 +1,8 @@
-// Supabase data layer for CardVault standalone.
-// Data flow mirrors ~/workspace/cardvault/worker/verify_scope_fix.py exactly:
-// anonymous signup -> storage upload -> signed URL -> scan_sessions insert ->
-// poll until the worker fills in candidates / OCR. All reads via PostgREST
-// with the anon key + the user's JWT. No data is ever invented here.
+// Supabase data layer for IridesMint standalone.
+// Member-only: an existing session is restored/refreshed, but a new
+// anonymous guest account is never auto-created. Existing guest sessions
+// remain available only for the secure/upgrade path. All reads via
+// PostgREST with the anon key + the user's JWT. No data is invented here.
 
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -20,6 +20,10 @@ function loadSession() {
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null') } catch { return null }
 }
 function storeSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)) }
+function clearStoredSession() {
+  try { localStorage.removeItem(SESSION_KEY) } catch { /* private mode */ }
+  setsCache = null
+}
 
 function sessionFromAuth(auth) {
   return {
@@ -38,44 +42,64 @@ async function authFetch(path, body) {
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    const err = new Error(`Auth ${res.status}: ${JSON.stringify(data)}`)
+    const message = data?.msg || data?.message || data?.error_description || data?.error || `Auth request failed (${res.status})`
+    const err = new Error(message)
     err.status = res.status
+    err.code = data?.error_code || data?.code || data?.error || null
     throw err
   }
   return data
 }
 
-/** Anonymous sign-in (POST /auth/v1/signup with {}), refreshed when expired. */
+function memberRequiredError() {
+  const err = new Error('Sign in required to enter IridesMint.')
+  err.code = 'member_required'
+  err.status = 401
+  return err
+}
+
+/** Restore an existing session only. Member-only IridesMint never creates
+ * a fresh anonymous account as a side effect of opening the app or making
+ * a data request. An existing guest session is preserved so it can be
+ * secured/upgraded without losing its profile or collection. */
 let authInFlight = null
-export function ensureAuth() {
-  // One auth request at a time: parallel callers used to each create their
-  // own anonymous account (or spend the same refresh token).
+export function restoreSession() {
   if (!authInFlight) authInFlight = resolveSession().finally(() => { authInFlight = null })
   return authInFlight
 }
 
-async function resolveSession() {
-  let s = loadSession()
-  if (s && s.expires_at > Date.now() + 60_000) return s
-  if (s?.refresh_token) {
-    try {
-      const auth = await authFetch('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
-      s = sessionFromAuth(auth)
-      storeSession(s)
-      return s
-    } catch (e) {
-      // A new account would hide this user's collection. Only start over
-      // when the server definitively rejects the refresh token; on network
-      // errors, rate limits and server errors keep the session and fail.
-      if (![400, 401, 403].includes(e.status)) throw e
-    }
-  }
-  const auth = await authFetch('/auth/v1/signup', {})
-  s = sessionFromAuth(auth)
-  storeSession(s)
-  return s
+export async function ensureAuth() {
+  const session = await restoreSession()
+  if (!session) throw memberRequiredError()
+  return session
 }
 
+async function resolveSession() {
+  let s = loadSession()
+  if (!s?.access_token || !s?.user_id) return null
+  if (s.expires_at > Date.now() + 60_000) return s
+  if (!s.refresh_token) {
+    clearStoredSession()
+    return null
+  }
+  try {
+    const auth = await authFetch('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh_token })
+    s = sessionFromAuth(auth)
+    storeSession(s)
+    return s
+  } catch (e) {
+    // Definitive rejection means the stored session is dead. Network,
+    // rate-limit, and server errors keep it so a later retry can recover
+    // the same account instead of hiding the user's collection.
+    if ([400, 401, 403].includes(e.status)) {
+      clearStoredSession()
+      return null
+    }
+    throw e
+  }
+}
+
+export function hasStoredSession() { return !!loadSession()?.access_token }
 export function currentUserId() { return loadSession()?.user_id || null }
 
 /** Generic PostgREST call. opts: { method, body, prefer, count } */
@@ -339,6 +363,45 @@ export async function getPriceHistoryForCards(cardIds, limit = 2000) {
     `/price_history?select=card_id,price,captured_on,condition_kind&card_id=in.(${ids.join(',')})&condition_kind=eq.raw&order=captured_on.desc&limit=${limit}`,
   )
   return data || []
+}
+
+const PRICE_OBS_COLS = 'id,card_id,variant_id,source,sale_price,currency,grade_company,grade,observed_at,sale_type,condition,is_verified'
+const VARIANT_COLS = 'id,card_id,variant_name,rarity,language,finish,serial_number,parallel_color,print_run,is_default,image_distinct'
+const PRICE_HISTORY_COLS = 'card_id,variant_id,condition_kind,grade_company,grade,price,currency,source,sample_count,captured_on'
+
+/** Everything the scan price-estimate panel needs for one card:
+ * variants, recent observations (raw + graded), and daily history. */
+export async function getPriceEstimateData(cardId) {
+  const [variants, observations, history] = await Promise.all([
+    api(`/card_variants?select=${VARIANT_COLS}&card_id=eq.${cardId}&order=is_default.desc,variant_name.asc`)
+      .then(({ data }) => data || []).catch(() => []),
+    api(`/price_observations?select=${PRICE_OBS_COLS}&card_id=eq.${cardId}&order=observed_at.desc&limit=250`)
+      .then(({ data }) => data || []),
+    api(`/price_history?select=${PRICE_HISTORY_COLS}&card_id=eq.${cardId}&order=captured_on.desc&limit=250`)
+      .then(({ data }) => data || []).catch(() => []),
+  ])
+  return { variants, observations, history }
+}
+
+/** Batch price-estimate inputs for Did-you-mean / manual / bulk rows.
+ * One query per table for the whole set, grouped by card_id. */
+export async function getPriceEstimateDataForCards(cardIds) {
+  const ids = [...new Set((cardIds || []).filter(Boolean))]
+  const out = Object.fromEntries(ids.map((id) => [id, { variants: [], observations: [], history: [] }]))
+  if (!ids.length) return out
+  const inList = ids.join(',')
+  const [variants, observations, history] = await Promise.all([
+    api(`/card_variants?select=${VARIANT_COLS}&card_id=in.(${inList})&order=is_default.desc,variant_name.asc&limit=500`)
+      .then(({ data }) => data || []).catch(() => []),
+    api(`/price_observations?select=${PRICE_OBS_COLS}&card_id=in.(${inList})&order=observed_at.desc&limit=1000`)
+      .then(({ data }) => data || []).catch(() => []),
+    api(`/price_history?select=${PRICE_HISTORY_COLS}&card_id=in.(${inList})&order=captured_on.desc&limit=1000`)
+      .then(({ data }) => data || []).catch(() => []),
+  ])
+  for (const row of variants) out[row.card_id]?.variants.push(row)
+  for (const row of observations) out[row.card_id]?.observations.push(row)
+  for (const row of history) out[row.card_id]?.history.push(row)
+  return out
 }
 
 // ---- Collection ----
@@ -817,7 +880,7 @@ async function adoptAuthCallback(r) {
       expires_in: session.expires_in,
       user: { id: session.user_id },
     }))
-    notifyAuthReturn({ ok: true, userId: session.user_id })
+    notifyAuthReturn({ ok: true, userId: session.user_id, authType: r.authType || r.verifyType || null })
     return true
   } catch (e) {
     const msg = e?.message || 'Sign-in failed. Please try again.'
@@ -934,7 +997,7 @@ export async function signInWithEmailLink(email) {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     if (data?.error_code === 'otp_disabled' || /signups not allowed/i.test(data?.msg || '')) {
-      throw new Error('No IridesMint account uses that email yet. Use the email you secured your account with, or secure this guest account above instead.')
+      throw new Error('No IridesMint account uses that email yet. Create an account instead.')
     }
     throw new Error(data?.msg || data?.message || `Sign-in link failed (${res.status})`)
   }
@@ -951,6 +1014,125 @@ export async function signInWithGoogle() {
   const redirectTo = authRedirectUrl({ isNative: isNativeApp(), origin: window.location.origin, pathname: window.location.pathname })
   markAuthPending()
   return openAuthUrl(`${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`)
+}
+
+function currentAuthRedirect() {
+  return authRedirectUrl({
+    isNative: isNativeApp(),
+    origin: typeof window !== 'undefined' ? window.location.origin : '',
+    pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+  })
+}
+
+function adoptPasswordAuth(auth) {
+  if (!auth?.access_token || !auth?.refresh_token || !auth?.user?.id) return null
+  const session = sessionFromAuth(auth)
+  storeSession(session)
+  return session
+}
+
+/** Create a secured email/password account. When email confirmation is
+ * enabled GoTrue returns a user without a session; the caller must show
+ * the check-your-email state instead of entering the app. */
+export async function signUpWithEmailPassword(email, password) {
+  const redirectTo = currentAuthRedirect()
+  markAuthPending()
+  const auth = await authFetch(`/auth/v1/signup?redirect_to=${encodeURIComponent(redirectTo)}`, {
+    email: String(email).trim(),
+    password: String(password),
+  })
+  const session = adoptPasswordAuth(auth)
+  return {
+    session,
+    user: auth?.user || null,
+    needsEmailConfirmation: !session,
+  }
+}
+
+/** Returning member sign-in with email + password. */
+export async function signInWithEmailPassword(email, password) {
+  const auth = await authFetch('/auth/v1/token?grant_type=password', {
+    email: String(email).trim(),
+    password: String(password),
+  })
+  const session = adoptPasswordAuth(auth)
+  if (!session) throw new Error('Sign-in returned without a session. Please try again.')
+  return { session, user: auth.user }
+}
+
+/** Resend the signup confirmation email. */
+export async function resendConfirmationEmail(email) {
+  markAuthPending()
+  return authFetch('/auth/v1/resend', {
+    type: 'signup',
+    email: String(email).trim(),
+    options: { email_redirect_to: currentAuthRedirect() },
+  })
+}
+
+/** Send a password-recovery email. The callback returns with
+ * type=recovery; the gate then asks for a new password. */
+export async function requestPasswordReset(email) {
+  markAuthPending()
+  return authFetch('/auth/v1/recover', {
+    email: String(email).trim(),
+    options: { redirect_to: currentAuthRedirect() },
+  })
+}
+
+/** Set/change the signed-in user's password (recovery + account setup). */
+export async function updatePassword(password) {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/auth/v1/user`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: String(password) }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(data?.msg || data?.message || `Password update failed (${res.status})`)
+    err.status = res.status
+    err.code = data?.error_code || data?.code || null
+    throw err
+  }
+  return data
+}
+
+/** Secure an existing anonymous guest with email + password while
+ * preserving its user_id, profile, badges, and collection. GoTrue sends
+ * an email confirmation; the account becomes secured after the click. */
+export async function secureGuestWithEmailPassword(email, password) {
+  const s = await ensureAuth()
+  const redirectTo = currentAuthRedirect()
+  const res = await fetch(`${BASE}/auth/v1/user?redirect_to=${encodeURIComponent(redirectTo)}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: String(email).trim(), password: String(password) }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(data?.msg || data?.message || `Account securing failed (${res.status})`)
+    err.status = res.status
+    err.code = data?.error_code || data?.code || null
+    throw err
+  }
+  markAuthPending()
+  return data
+}
+
+/** Sign out locally and revoke the refresh token server-side when
+ * possible. Local state is cleared even if the network call fails. */
+export async function signOut() {
+  const s = loadSession()
+  try {
+    if (s?.access_token) {
+      await fetch(`${BASE}/auth/v1/logout`, {
+        method: 'POST',
+        headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` },
+      })
+    }
+  } catch { /* local sign-out still proceeds */ }
+  clearStoredSession()
 }
 
 // ---- Messages (rules are enforced in the database, see

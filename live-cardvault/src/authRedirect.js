@@ -33,16 +33,18 @@ export function parseAuthRedirect(hash = '', search = '') {
   const get = (k) => h.get(k) ?? q.get(k)
   const error = get('error') || get('error_description')
   const accessToken = get('access_token')
-  if (!error && !accessToken) return { present: false, error: null, session: null }
-  if (error) return { present: true, error: friendlyAuthError(get('error_code') || get('error'), get('error_description')), session: null }
+  const authType = get('type') || null
+  if (!error && !accessToken) return { present: false, error: null, session: null, authType }
+  if (error) return { present: true, error: friendlyAuthError(get('error_code') || get('error'), get('error_description')), session: null, authType }
   const refresh = get('refresh_token')
   const userId = jwtSubject(accessToken)
-  if (!refresh || !userId) return { present: true, error: 'Sign-in returned an unreadable session. Please try again.', session: null }
+  if (!refresh || !userId) return { present: true, error: 'Sign-in returned an unreadable session. Please try again.', session: null, authType }
   const expiresIn = Number(get('expires_in')) || 3600
   return {
     present: true,
     error: null,
     session: { access_token: accessToken, refresh_token: refresh, user_id: userId, expires_in: expiresIn },
+    authType,
   }
 }
 
@@ -102,7 +104,7 @@ export function isNativeAuthUrl(url = '') {
  * code or token_hash+type in the query. Returns parseAuthRedirect's shape
  * plus { code, tokenHash, verifyType } for server exchange when present. */
 export function parseNativeAuthUrl(url = '') {
-  if (!isNativeAuthUrl(url)) return { present: false, error: null, session: null, code: null, tokenHash: null, verifyType: null }
+  if (!isNativeAuthUrl(url)) return { present: false, error: null, session: null, code: null, tokenHash: null, verifyType: null, authType: null }
   const u = new URL(String(url))
   const parsed = parseAuthRedirect(u.hash, u.search)
   const q = new URLSearchParams(strip(u.search, '?'))
@@ -111,6 +113,6 @@ export function parseNativeAuthUrl(url = '') {
   const tokenHash = q.get('token_hash') || h.get('token_hash')
   const verifyType = q.get('type') || h.get('type')
   if (parsed.present) return { ...parsed, code, tokenHash, verifyType }
-  if (code || tokenHash) return { present: true, error: null, session: null, code, tokenHash, verifyType }
-  return { present: true, error: 'Sign-in returned without a session. Please try again.', session: null, code: null, tokenHash: null, verifyType }
+  if (code || tokenHash) return { present: true, error: null, session: null, code, tokenHash, verifyType, authType: verifyType }
+  return { present: true, error: 'Sign-in returned without a session. Please try again.', session: null, code: null, tokenHash: null, verifyType, authType: verifyType }
 }

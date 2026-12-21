@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon'
 import {
-  ensureAuth, currentUserId, getSets, countCardsInSet, countAllCards, getCardsForSet,
+  restoreSession, signOut, getPriceEstimateDataForCards, getSets, countCardsInSet, countAllCards, getCardsForSet,
   getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
   getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
@@ -25,6 +25,9 @@ import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
 import { awardLocalXp, readCustomization } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
+import MemberGate from './MemberGate.jsx'
+import PriceEstimate from './PriceEstimate.jsx'
+import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_GATE_STATES } from './memberGate.js'
 import { todaysSpotlight } from './spotlight'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
@@ -155,6 +158,9 @@ export default function App() {
   const [tab, setTab] = useState('home')
   const [uid, setUid] = useState(null)
   const [authErr, setAuthErr] = useState('')
+  const [authLoading, setAuthLoading] = useState(true)
+  const [gateMessage, setGateMessage] = useState('')
+  const [recoveryPending, setRecoveryPending] = useState(false)
   const [detail, setDetail] = useState(null) // { card, featured?, collectionItem? }
   const [sets, setSets] = useState(null)
   const [setCounts, setSetCounts] = useState({})
@@ -181,8 +187,10 @@ export default function App() {
   const [homePane, setHomePane] = useState('for-you') // for-you | spotlight | more
   const [homeShelf, setHomeShelf] = useState('rookie')
   const [setListFilter, setSetListFilter] = useState('')
-  const homeCats = useCategories()
-  const liveCatalog = useLiveCatalog()
+  const [memberState, setMemberState] = useState(MEMBER_GATE_STATES.LOADING)
+  const memberReady = isMemberState(memberState)
+  const homeCats = useCategories(memberReady)
+  const liveCatalog = useLiveCatalog(memberReady)
   const catalogTotalLive = liveCatalog.total ?? catalogTotal
   const [exploreCategory, setExploreCategory] = useState(null)
   const [slide, setSlide] = useState(0)
@@ -200,6 +208,7 @@ export default function App() {
   const [lookup, setLookup] = useState({ setId: '', number: '' })
   const [lookupResult, setLookupResult] = useState(null)
   const [lookupMsg, setLookupMsg] = useState('')
+  const [lookupPriceData, setLookupPriceData] = useState(null)
   // Profiles (Phase 1)
   const [myProfile, setMyProfile] = useState(null)
   const [viewUser, setViewUser] = useState(null) // username being publicly viewed
@@ -226,10 +235,10 @@ export default function App() {
   const [signInEmail, setSignInEmail] = useState('')
   const [signInMsg, setSignInMsg] = useState('')
   const [secureMsg, setSecureMsg] = useState('')
-  // Back from a Google link that failed (e.g. that Google account is already linked elsewhere).
+  // Back from an auth link that failed: show it on the member gate.
   useEffect(() => {
     const m = takeAuthRedirectError()
-    if (m) { setTab('profile'); setSecureMsg(m) }
+    if (m) setGateMessage(m)
   }, [])
   const [secureUser, setSecureUser] = useState(null) // GoTrue user (is_anonymous, identities, email)
   const [googleEnabled, setGoogleEnabled] = useState(null) // null = unknown yet
@@ -248,41 +257,108 @@ export default function App() {
     return () => window.removeEventListener('click', remember, true)
   }, [])
 
-  function startAuth() {
+  async function refreshMemberState({ recoveryDone = false } = {}) {
+    setAuthLoading(true)
     setAuthErr('')
-    ensureAuth().then((s) => {
-      setUid(s.user_id)
-      syncProgress().catch(() => {}) // daily check-in; idempotent, server decides the day
-    }).catch((e) => setAuthErr(e.message || 'Could not start a guest session.'))
+    try {
+      const session = await restoreSession()
+      const settingsPromise = getAuthSettings()
+        .then((settings) => setGoogleEnabled(!!settings?.external?.google))
+        .catch(() => setGoogleEnabled(false))
+      if (!session) {
+        setUid(null)
+        setSecureUser(null)
+        setMyProfile(null)
+        setMemberState(MEMBER_GATE_STATES.SIGNED_OUT)
+        await settingsPromise
+        return MEMBER_GATE_STATES.SIGNED_OUT
+      }
+      setUid(session.user_id)
+      const [user, profile] = await Promise.all([
+        getCurrentUser(),
+        getMyProfile().catch(() => null),
+        settingsPromise,
+      ])
+      setSecureUser(user)
+      setMyProfile(profile)
+      setDisplayNameInput(profile?.display_name || '')
+      const nextState = deriveMemberGateState({
+        user,
+        profile,
+        recovery: recoveryPending && !recoveryDone,
+      })
+      setMemberState(nextState)
+      if (recoveryDone) setRecoveryPending(false)
+      if (isMemberState(nextState)) syncProgress().catch(() => {})
+      return nextState
+    } catch (e) {
+      const message = friendlyMemberAuthError(e, 'Could not restore your IridesMint session. Check your connection and try again.')
+      setAuthErr(message)
+      setMemberState(MEMBER_GATE_STATES.ERROR)
+      return MEMBER_GATE_STATES.ERROR
+    } finally {
+      setAuthLoading(false)
+    }
   }
-  useEffect(startAuth, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function handleSignedOut() {
+    setUid(null)
+    setSecureUser(null)
+    setMyProfile(null)
+    setCollection(null)
+    setCollPrices({})
+    setDetail(null)
+    setViewUser(null)
+    setChatWith(null)
+    setUnread(0)
+    setTab('home')
+    setRecoveryPending(false)
+    setMemberState(MEMBER_GATE_STATES.SIGNED_OUT)
+    setGateMessage('Signed out. Log in to enter IridesMint.')
+  }
+
+  async function handleSignOut() {
+    await signOut()
+    handleSignedOut()
+  }
+
+  useEffect(() => { refreshMemberState() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onAuthReturn = (e) => {
       if (e.detail?.ok) {
-        if (e.detail.userId) setUid(e.detail.userId)
-        setTab('profile')
-        setSecureMsg('Account secured — welcome back.')
-        getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
-        getCurrentUser().then(setSecureUser).catch(() => {})
+        if (e.detail.authType === 'recovery') {
+          setRecoveryPending(true)
+          setGateMessage('Set a new password to finish recovering your account.')
+        } else {
+          setGateMessage('Account secured — welcome back.')
+        }
+        // refreshMemberState reads recoveryPending state; for a recovery
+        // callback set the gate explicitly after the refresh resolves.
+        refreshMemberState().then((nextState) => {
+          if (e.detail.authType === 'recovery' && nextState !== MEMBER_GATE_STATES.SIGNED_OUT) {
+            setMemberState(MEMBER_GATE_STATES.RECOVERY)
+          }
+        }).catch(() => {})
       } else if (e.detail?.error) {
-        setTab('profile'); setSecureMsg(e.detail.error)
+        setGateMessage(e.detail.error)
+        refreshMemberState().catch(() => {})
       }
     }
     window.addEventListener('iridesmint:auth-return', onAuthReturn)
     return () => window.removeEventListener('iridesmint:auth-return', onAuthReturn)
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coming back to the app (e.g. the next morning) checks in for the new local day.
   useEffect(() => {
     let last = Date.now()
     const onVisible = () => {
-      if (document.hidden || !uid || Date.now() - last < 5 * 60 * 1000) return
+      if (document.hidden || !memberReady || Date.now() - last < 5 * 60 * 1000) return
       last = Date.now()
       syncProgress().catch(() => {})
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [uid])
+  }, [memberReady])
 
   // Public profile hash routing: #/u/<username> is shareable.
   useEffect(() => {
@@ -344,27 +420,27 @@ export default function App() {
 
   // Unread badge: checked on screen changes and every 20s while visible.
   useEffect(() => {
-    if (!uid) return
+    if (!memberReady) return
     let live = true
     const check = () => { if (!document.hidden) getUnreadCount().then((n) => live && setUnread(n)).catch(() => {}) }
     check()
     const t = setInterval(check, 20000)
     return () => { live = false; clearInterval(t) }
-  }, [uid, tab, chatWith])
+  }, [memberReady, tab, chatWith])
 
   // Own profile + securing state, loaded on the Profile tab.
   useEffect(() => {
-    if (!uid || tab !== 'profile') return
+    if (!memberReady || tab !== 'profile') return
     setProfileCustom(readCustomization())
     getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
     getCurrentUser().then(setSecureUser).catch(() => {})
     getAuthSettings().then((s) => setGoogleEnabled(!!s?.external?.google)).catch(() => setGoogleEnabled(false))
-  }, [uid, tab])
+  }, [memberReady, tab])
 
   // Public profile being viewed (needs sign-in: profiles are readable by
   // any signed-in user, never logged out).
   useEffect(() => {
-    if (!viewUser || !uid) return
+    if (!viewUser || !memberReady) return
     setPublicProfile(null); setPublicCollection(null); setPublicErr('')
     getProfileByUsername(viewUser).then(async (p) => {
       setPublicProfile(p)
@@ -373,17 +449,17 @@ export default function App() {
       try { setPublicCollection(await getPublicCollection(viewUser)) }
       catch (e) { setPublicErr(`Could not load this collection: ${e.message}`) }
     }).catch((e) => setPublicErr(`Could not load this profile: ${e.message}`))
-  }, [viewUser, uid])
+  }, [viewUser, memberReady])
 
   // Load sets + catalog total once signed in. Per-set counts are NOT
   // fetched here: with hundreds of sets that flood starved every other
   // Home query and the page never populated. Owned-set counts load
   // lazily below; other set counts load where a set list is opened.
   useEffect(() => {
-    if (!uid) return
+    if (!memberReady) return
     getSets().then(setSets).catch(() => {})
     countAllCards().then(setCatalogTotal).catch(() => {})
-  }, [uid])
+  }, [memberReady])
 
   // Counts only for sets the user owns (heat map / completion rings).
   useEffect(() => {
@@ -400,7 +476,7 @@ export default function App() {
 
   // Featured row: live lookup + live prices + live set titles
   useEffect(() => {
-    if (!uid) return
+    if (!memberReady) return
     Promise.all(todaysSpotlight().map(async (f) => {
       let row = null
       if (f.player) {
@@ -446,7 +522,7 @@ export default function App() {
         }))
         setFeaturedSets(names)
       }).catch(() => {}).finally(() => setFeaturedLoaded(true))
-  }, [uid])
+  }, [memberReady])
 
   useEffect(() => { if (tab !== 'explore') setExploreCategory(null) }, [tab])
 
@@ -481,17 +557,17 @@ export default function App() {
     // A photo that can't be re-signed is dropped so the reference image shows.
     setScanPhotos(Object.fromEntries(Object.entries(photos).filter(([, u]) => fresh[u]).map(([id, u]) => [id, fresh[u]])))
   }
-  useEffect(() => { if (uid && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [uid, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (memberReady && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [memberReady, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (uid && tab === 'profile') {
+    if (memberReady && tab === 'profile') {
       getScanHistory().then(async (rows) => {
         const withCards = await Promise.all(rows.map(async (r) => ({ ...r, card: r.identified_card_id ? await getCardById(r.identified_card_id).catch(() => null) : null })))
         const fresh = await signScanPhotos(withCards.map((r) => r.photo_url)).catch(() => ({}))
         setHistory(withCards.map((r) => ({ ...r, photo_url: fresh[r.photo_url] || null })))
       }).catch(() => {})
     }
-  }, [uid, tab])
+  }, [memberReady, tab])
 
   function stopSelecting() { setSelected(null); setConfirmBulk(false) }
 
@@ -550,12 +626,43 @@ export default function App() {
   async function doLookup() {
     setLookupMsg('')
     setLookupResult(null)
+    setLookupPriceData(null)
     if (!lookup.setId || !lookup.number.trim()) { setLookupMsg('Pick a set and enter a card number.'); return }
     try {
       const rows = await identifyCard({ setId: lookup.setId, cardNumber: lookup.number.trim() })
       if (!rows[0]) { setLookupMsg('No card with that number in this set.'); return }
       setLookupResult(rows[0])
+      getPriceEstimateDataForCards([rows[0].card_id])
+        .then((byCard) => setLookupPriceData(byCard[rows[0].card_id] || { variants: [], observations: [], history: [] }))
+        .catch(() => setLookupPriceData({ variants: [], observations: [], history: [] }))
     } catch (e) { setLookupMsg(`Lookup failed: ${e.message}`) }
+  }
+
+  // Member-only gate: no catalog, scan, collection, packs, marketplace,
+  // messages, public profile, or card detail renders before a secured
+  // account with a claimed username is inside.
+  if (authLoading || memberState === MEMBER_GATE_STATES.LOADING) {
+    return (
+      <div className="member-gate member-gate-loading" role="status" aria-label="Loading IridesMint">
+        <img className="member-brand-leaf" src={brandLeaf} alt="" width="64" height="86" />
+        <p className="member-wordmark"><span>Irides</span><span>Mint</span></p>
+        <p className="muted">Point. Scan. Know.</p>
+        <div className="spinner" aria-hidden="true" />
+      </div>
+    )
+  }
+  if (!memberReady) {
+    return (
+      <MemberGate
+        state={memberState}
+        user={secureUser}
+        profile={myProfile}
+        googleEnabled={googleEnabled}
+        initialMessage={authErr || gateMessage}
+        onRefresh={refreshMemberState}
+        onSignedOut={handleSignedOut}
+      />
+    )
   }
 
   // ---- Card detail overlay (used from every surface) ----
@@ -631,13 +738,6 @@ export default function App() {
     <div className="app">
       <UnlockToast />
       <main className="main">
-        {authErr && !uid && (
-          <p className="secure-warning" role="alert">
-            Couldn’t sign you in as a guest, so your collection and the catalog can’t load yet. Check your connection and try again.
-            {' '}<button className="view-all" onClick={startAuth}>Retry</button>
-            <span className="muted small"> ({authErr})</span>
-          </p>
-        )}
         {viewUser && (
           <PublicProfileView
             username={viewUser}
@@ -887,13 +987,17 @@ export default function App() {
               <input placeholder="Card number, e.g. 57" value={lookup.number} onChange={(e) => setLookup({ ...lookup, number: e.target.value })} />
               <button className="btn-primary" onClick={doLookup}>Identify</button>
               {lookupMsg && <p className="muted">{lookupMsg}</p>}
-              {lookupResult && (
+              {lookupResult && (<>
                 <button className="result-row" onClick={async () => { const c = await getCardById(lookupResult.card_id); if (c) setDetail({ card: c }) }}>
                   <CardThumb cardId={lookupResult.card_id} className="result-thumb" />
                   <span>#{lookupResult.card_number} {lookupResult.subject_name} — exact match</span>
                   <span>›</span>
                 </button>
-              )}
+                <PriceEstimate
+                  card={{ id: lookupResult.card_id, card_number: lookupResult.card_number, subject_name: lookupResult.subject_name }}
+                  data={lookupPriceData}
+                />
+              </>)}
             </details>
           </div>
         )}
@@ -1098,8 +1202,9 @@ export default function App() {
                             <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
                           </>)}
                           {key === 'account' && (<>
-                            <p>{myProfile?.username ? <>Username <b>@{myProfile.username}</b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Signed in anonymously — secure your account so you never lose your collection.'}</p>
+                            <p>{myProfile?.username ? <>Username <b>@{myProfile.username}</b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Member account secured.'}</p>
                             {profileIncomplete && <button type="button" className="btn-primary" onClick={scrollToProfileSetup}>Finish setting up</button>}
+                            <button type="button" className="btn-ghost member-settings-signout" onClick={handleSignOut}>Sign out</button>
                             <details className="panel profile-settings">
               <summary><b>Edit profile / Settings</b><span className="muted small">Display name, avatar, visibility, sign-in</span></summary>
                 <div className="settings-sub">
@@ -1148,7 +1253,7 @@ export default function App() {
               </div>
                 <div className="settings-sub">
               <h3>Already have an account?</h3>
-              <p className="muted small">Secured your account on another device or browser? Sign back in here to get your profile and collection. Signing in replaces the guest account on this device — cards saved only as a guest here are not merged.</p>
+              <p className="muted small">Use a sign-in link or Google to switch to another secured IridesMint account on this device.</p>
               <input className="search-input" type="email" placeholder="you@example.com" aria-label="Sign-in email" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} />
               <button className="btn-primary" onClick={async () => {
                 setSignInMsg('')

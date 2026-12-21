@@ -8,6 +8,7 @@ import Icon from './Icon'
 import ItemForm, { EMPTY_ITEM } from './ItemForm'
 import { ShareCardButton } from './features/engage/EngageHub.jsx'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
+import PriceEstimate from './PriceEstimate.jsx'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -202,13 +203,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           {card.card_number ? `#${card.card_number} ` : ''}{card.subject_name || card.name || 'Unknown card'}
         </h1>
 
-        <div className="detail-price">
-          {priceLoaded
-            ? latest
-              ? <>{fmtPrice(latest.sale_price)} <span className="price-sub">latest recorded sale{latest.grade_company && latest.grade ? ` · ${latest.grade_company} ${latest.grade}` : ''}{latest.observed_at ? ` · ${fmtDate(latest.observed_at)}` : ''}</span></>
-              : 'No recent sale data'
-            : 'Checking prices…'}
-        </div>
+        <PriceEstimate card={card} />
 
         {pills.length > 0 && (
           <div className="pills">

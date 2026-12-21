@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getSets, identifyCard, getCardById } from './supabase'
+import { getSets, identifyCard, getCardById, getPriceEstimateDataForCards } from './supabase'
+import PriceEstimate from './PriceEstimate.jsx'
 import { namesToTry } from './scanRules'
 
 export const setLabel = (s) => [s.season, s.manufacturer, s.name].filter(Boolean).join(' ')
@@ -30,11 +31,12 @@ export default function SetMatches({ setId, candidates, ocr, onPick, renderThumb
   const [query, setQuery] = useState('')
   const [rows, setRows] = useState(null)
   const [failed, setFailed] = useState(false)
+  const [priceDataByCard, setPriceDataByCard] = useState({})
   const names = namesToTry(candidates, ocr?.raw_text).join('|')
 
   useEffect(() => {
     let live = true
-    setRows(null); setFailed(false)
+    setRows(null); setFailed(false); setPriceDataByCard({})
     const q = query.trim()
     const isNumber = /^#?\d+[a-z]?$/i.test(q)
     const lookups = q
@@ -48,7 +50,12 @@ export default function SetMatches({ setId, candidates, ocr, onPick, renderThumb
         const found = (await Promise.all(lookups.map(identifyCard))).flat()
         const ids = [...new Set(found.map((r) => r.card_id))].slice(0, 20)
         const cards = (await Promise.all(ids.map(getCardById))).filter((c) => c && c.set_id === setId)
-        if (live) setRows(cards)
+        if (live) {
+          setRows(cards)
+          getPriceEstimateDataForCards(cards.map((c) => c.id))
+            .then((byCard) => { if (live) setPriceDataByCard(byCard) })
+            .catch(() => {})
+        }
       } catch { if (live) { setRows([]); setFailed(true) } }
     }, q ? 350 : 0)
     return () => { live = false; clearTimeout(timer) }
@@ -62,7 +69,10 @@ export default function SetMatches({ setId, candidates, ocr, onPick, renderThumb
       {rows?.map((c) => (
         <button key={c.id} className="pick-card" onClick={() => onPick(c)}>
           {renderThumb(c.id)}
-          <span>#{c.card_number} {c.subject_name || c.name}</span>
+          <span className="candidate-main">
+            <span>#{c.card_number} {c.subject_name || c.name}</span>
+            <PriceEstimate card={c} data={priceDataByCard[c.id] || null} compact fetchIfMissing={false} />
+          </span>
         </button>
       ))}
     </div>
