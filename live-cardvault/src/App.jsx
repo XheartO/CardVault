@@ -18,6 +18,7 @@ import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } fr
 import { LiveCount, LiveDot } from './LiveCount.jsx'
 import MessagesView from './MessagesView'
 import ProfileHub from './features/profile/ProfileHub'
+import FounderBadge from './features/profile/FounderBadge.jsx'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
@@ -105,7 +106,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
             <div>
               <h1>{name}</h1>
               <p className="muted">@{profile.username}</p>
-              {(profile.is_og || profile.is_beta_tester) && <p className="og-row">{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
+              {(profile.is_founder || profile.is_og || profile.is_beta_tester) && <p className="og-row founder-row">{profile.is_founder && <FounderBadge compact />}{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
               <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
             </div>
           </div>
@@ -1279,7 +1280,7 @@ export default function App() {
               <div className="profile-collx-identity">
                 <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
                 <p className="muted profile-username">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
-                {(myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row">{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
+                {(myProfile?.is_founder || myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row founder-row">{myProfile.is_founder && <FounderBadge compact />}{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
                 <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
               </div>
             </div>

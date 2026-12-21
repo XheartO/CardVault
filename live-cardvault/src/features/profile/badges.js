@@ -70,6 +70,7 @@ export const BADGE_DEFS = [
   { id: 'helpful-reviewer', category: 'community', name: 'Helpful Reviewer', icon: '💬', rarity: 'rare', metric: 'helpfulReviews', threshold: 10, description: '10 reviews marked helpful by other collectors.' },
   { id: 'founding-og', category: 'community', name: 'Founding OG', icon: '🍃', rarity: 'legendary', metric: 'foundingOg', threshold: 1, description: 'Started in season zero — here from the beginning.' },
   { id: 'beta-tester', category: 'community', name: 'Beta Insignia', icon: '🧪', rarity: 'epic', metric: 'betaTester', threshold: 1, description: 'Closed-beta tester who helped test IridesMint before launch.' },
+  { id: 'founder', category: 'community', name: 'Founder', icon: '👑', rarity: 'legendary', metric: 'founder', threshold: 1, hidden: true, description: 'Creator of IridesMint. One-of-one, server-granted.' },
 
   // Seasonal / hidden — dated, limited-time, or secret.
   { id: 'launch-season', category: 'seasonal', name: 'Launch Season', icon: '🍃', rarity: 'rare', metric: 'launchSeason', threshold: 1, description: 'Collected during the IridesMint launch season.' },
@@ -143,6 +144,7 @@ export function deriveBadgeStats({ collection = [], progress = null, seller = nu
     helpfulReviews: 0, // no reviews backend yet
     foundingOg: profile?.is_og ? 1 : 0, // server-granted season-zero flag (0018)
     betaTester: profile?.is_beta_tester ? 1 : 0, // server-granted closed-beta flag (0018)
+    founder: profile?.is_founder ? 1 : 0, // one-of-one server-granted Founder flag (0021)
     mintFestival: 0, // no seasonal events have run yet
     nightScans: 0, // hidden; needs scan timestamps from the server
   }

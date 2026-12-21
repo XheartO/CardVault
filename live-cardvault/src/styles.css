@@ -690,6 +690,13 @@ input:focus,select:focus,textarea:focus,.search-input:focus{
 .og-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
 .og-badge,.beta-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;letter-spacing:.04em;color:#fff;border-radius:999px;padding:5px 11px;border:1px solid transparent;background-image:linear-gradient(rgba(5,5,7,.55),rgba(5,5,7,.55)),var(--iridescent);background-origin:border-box;background-clip:padding-box,border-box;box-shadow:0 0 14px rgba(217,70,239,.35),0 0 18px rgba(34,211,238,.22)}
 .beta-badge{background-image:linear-gradient(rgba(5,5,7,.65),rgba(5,5,7,.65)),linear-gradient(115deg,#22d3ee,#34d399,#a78bfa)}
+/* Founder insignia (0021): one-of-one black/gold shield, distinct from OG/Beta */
+.founder-row{align-items:center}
+.founder-badge{display:inline-flex;align-items:center;gap:8px;color:#fff7d6;border-radius:999px;padding:6px 13px 6px 8px;border:1px solid transparent;background-image:linear-gradient(120deg,rgba(12,10,4,.96),rgba(24,18,5,.94) 55%,rgba(8,20,18,.94)),conic-gradient(from 140deg,#f5c542,#fff0b3,#34d399,#22d3ee,#a78bfa,#f5c542);background-origin:border-box;background-clip:padding-box,border-box;box-shadow:0 0 18px rgba(245,197,66,.42),0 0 26px rgba(52,211,153,.20),inset 0 0 14px rgba(245,197,66,.12);font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;line-height:1}
+.founder-badge-text{display:inline-flex;flex-direction:column;gap:2px}
+.founder-badge-text small{font-size:9px;font-weight:800;letter-spacing:.13em;color:#f5c542;text-transform:uppercase}
+.founder-badge-compact{padding:4px 10px 4px 6px;font-size:12px;gap:6px}
+.founder-mark{flex:none;filter:drop-shadow(0 0 5px rgba(245,197,66,.65))}
 
 /* ---- Mockup-ad design pass (Dec 19, Travis: "make the app look like
    our mockup ads", ref workspace/user/files/134_0_t6fm.webp) ----

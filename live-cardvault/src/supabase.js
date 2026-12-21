@@ -620,7 +620,7 @@ export const DEFAULT_AVATARS = [
   '/avatars/avatar-6.png',
 ]
 
-const PROFILE_COLS = 'id,username,display_name,avatar_url,created_at,collection_public,is_og,og_since,is_beta_tester,beta_joined_at'
+const PROFILE_COLS = 'id,username,display_name,avatar_url,created_at,collection_public,is_founder,founder_since,is_og,og_since,is_beta_tester,beta_joined_at'
 
 /** The signed-in user's own profile row (created by trigger on signup). */
 export async function getMyProfile() {

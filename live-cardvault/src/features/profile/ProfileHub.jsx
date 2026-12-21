@@ -6,6 +6,7 @@ import {
   readCustomization, writeCustomization, togglePinned, accentById, bannerById,
 } from './leveling'
 import { BADGE_CATEGORIES, RARITIES, deriveBadgeStats, evaluateBadges, badgeSummary } from './badges'
+import FounderBadge from './FounderBadge.jsx'
 import './profile.css'
 
 // IridesMint ProfileHub — Lane A (profile + dual leveling + badges).
@@ -132,7 +133,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   )
   const badges = useMemo(() => evaluateBadges(stats, collector.badges), [stats, collector.badges])
   const summary = useMemo(() => badgeSummary(badges), [badges])
-  const pinnedBadges = badges.filter((b) => custom.pinnedBadgeIds.includes(b.id) && b.unlocked && b.id !== 'founding-og' && b.id !== 'beta-tester')
+  const pinnedBadges = badges.filter((b) => custom.pinnedBadgeIds.includes(b.id) && b.unlocked && b.id !== 'founder' && b.id !== 'founding-og' && b.id !== 'beta-tester')
   const visibleBadges = badgeCat === 'all' ? badges : badges.filter((b) => b.category === badgeCat)
 
   const accent = accentById(custom.accent)
@@ -231,6 +232,8 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
       {/* ---- Identity strip (single header lives in App) ---- */}
       <section className="ph-identity-strip" style={{ background: banner.css }} aria-label="Collector identity">
         <div className="ph-rank-badges">
+          {/* Founder: one-of-one, permanent, always pinned first. */}
+          {profile?.is_founder && <FounderBadge />}
           <span className="ph-rank-badge">
             {collector.flair || collector.rank?.flair || '🃏'} {collector.rank?.name || 'Collector'}
             <small>Collector Lv {collector.level}</small>
@@ -353,7 +356,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             const pinned = custom.pinnedBadgeIds.includes(b.id)
             return (
               <article key={b.id}
-                className={`ph-badge ph-rarity-border-${b.rarity}${b.unlocked ? '' : ' ph-locked'}`}
+                className={`ph-badge ph-rarity-border-${b.rarity}${b.id === 'founder' && b.unlocked ? ' ph-badge-founder' : ''}${b.unlocked ? '' : ' ph-locked'}`}
                 aria-label={mystery ? 'Hidden badge, locked' : `${b.name}, ${RARITIES[b.rarity].name}, ${b.unlocked ? 'unlocked' : `locked, ${b.progress} of ${b.threshold}`}`}>
                 {b.unlocked && (
                   <button type="button" className={`ph-pin-btn${pinned ? ' ph-pinned' : ''}`}

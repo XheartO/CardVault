@@ -172,3 +172,8 @@
 .ph-card{padding:12px;margin:9px 0;border-radius:16px}
 .ph-badge-grid{gap:7px}
 .ph-shelf{gap:8px}
+
+/* Founder (0021): pinned identity + badge-wall treatment */
+.ph-rank-badges .founder-badge { padding: 7px 14px 7px 9px; }
+.ph-badge-founder { background: linear-gradient(145deg, rgba(245,197,66,.18), rgba(52,211,153,.10) 55%, rgba(167,139,250,.14)), var(--surface2, #1f1f2b); box-shadow: 0 0 20px rgba(245,197,66,.28), inset 0 0 18px rgba(245,197,66,.10); }
+.ph-badge-founder .ph-badge-icon { filter: drop-shadow(0 0 8px rgba(245,197,66,.75)); }
