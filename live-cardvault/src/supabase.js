@@ -778,6 +778,36 @@ export async function submitUserReview(transactionId, rating, comment = null) {
   return data
 }
 
+/** Follow counts/state for an account (migration 0025). */
+export async function getFollowState(userId) {
+  const { data } = await api('/rpc/get_follow_state', {
+    method: 'POST', body: { p_user_id: userId },
+  })
+  return data
+}
+
+export async function followUser(userId) {
+  const { data } = await api('/rpc/follow_user', {
+    method: 'POST', body: { p_user_id: userId },
+  })
+  return data
+}
+
+export async function unfollowUser(userId) {
+  const { data } = await api('/rpc/unfollow_user', {
+    method: 'POST', body: { p_user_id: userId },
+  })
+  return data
+}
+
+/** Followers/following list (claimed accounts, safe columns only). */
+export async function getFollowList(userId, kind, limit = 50) {
+  const { data } = await api('/rpc/get_follow_list', {
+    method: 'POST', body: { p_user_id: userId, p_kind: kind, p_limit: limit },
+  })
+  return data?.people || []
+}
+
 /** Username / display-name search (ilike). Profiles are readable by any
  * signed-in user under the existing SELECT policy. */
 export async function searchProfiles(q) {
