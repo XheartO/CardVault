@@ -404,6 +404,39 @@ export async function getPriceEstimateDataForCards(cardIds) {
   return out
 }
 
+/** Async scan-triggered price lookup (migration 0022). Enqueues a
+ * background refresh for the exact card/variant; identification and the
+ * stored estimate render immediately, the panel polls the job and
+ * refetches observations when it completes. */
+export async function requestPriceLookup(cardId, variantId = null, scanSessionId = null) {
+  const { data } = await api('/rpc/request_price_lookup', {
+    method: 'POST',
+    body: { p_card_id: cardId, p_variant_id: variantId, p_scan_session_id: scanSessionId },
+  })
+  return data
+}
+
+export async function getPriceLookup(jobId) {
+  const { data } = await api('/rpc/get_price_lookup', {
+    method: 'POST',
+    body: { p_job_id: jobId },
+  })
+  return data
+}
+
+/** Submit browser-fetched structured observations for the member's own
+ * job; the RPC re-validates source/bounds/outliers/dedupe server-side. */
+export async function submitPriceLookup(jobId, status, observations, attempts) {
+  const { data } = await api('/rpc/submit_price_lookup', {
+    method: 'POST',
+    body: {
+      p_job_id: jobId, p_status: status,
+      p_observations: observations || [], p_attempts: attempts || [],
+    },
+  })
+  return data
+}
+
 // ---- Collection ----
 
 export async function getCollection() {

@@ -123,7 +123,7 @@ test('scan, manual, bulk, and detail surfaces render estimates or Price pending'
   assert.match(setSearch, /PriceEstimate card=\{c\}/)
   assert.match(bulk, /PriceEstimate card=\{r\.card\}/)
   assert.match(bulk, /estimated value/)
-  assert.match(detail, /<PriceEstimate card=\{card\} \/>/)
+  assert.match(detail, /<PriceEstimate card=\{card\} triggerLookup/)
   for (const text of ['Price pending', 'No recent sales yet', 'CardSight', 'Variant / finish', 'price-sparkline']) {
     assert.match(panel, new RegExp(text.replace('/', '\\/')))
   }

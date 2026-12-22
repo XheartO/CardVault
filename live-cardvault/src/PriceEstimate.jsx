@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import { getPriceEstimateData, fmtDate } from './supabase'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getPriceEstimateData, fmtDate, requestPriceLookup, submitPriceLookup } from './supabase'
 import {
   compactPriceEstimate, formatMoney, freshnessLabel, summarizePriceEstimate, variantLabel,
 } from './priceEstimate.js'
+import {
+  shouldRequestPriceLookup, priceLookupStatusLabel, isPriceLookupTerminal,
+} from './priceLookup.js'
+import { fetchLivePrice } from './priceAdapters.js'
 
 function Sparkline({ points, currency }) {
   if (!points || points.length < 2) return null
@@ -46,13 +50,17 @@ function SummaryMeta({ summary }) {
 
 /** Prominent price estimate for an identified scan / card detail.
  * `data` can be supplied by a batch caller; otherwise it is fetched. */
-export default function PriceEstimate({ card, data: suppliedData = null, compact = false, fetchIfMissing = true }) {
+export default function PriceEstimate({ card, data: suppliedData = null, compact = false, fetchIfMissing = true, triggerLookup = false, scanSessionId = null }) {
   const [data, setData] = useState(suppliedData)
   const [error, setError] = useState('')
   const [selectedVariantId, setSelectedVariantId] = useState(null)
+  const [lookupJob, setLookupJob] = useState(null)
+  const lookupKeyRef = useRef('')
 
   useEffect(() => {
     setSelectedVariantId(null)
+    setLookupJob(null)
+    lookupKeyRef.current = ''
     if (suppliedData || !fetchIfMissing) {
       setData(suppliedData)
       setError('')
@@ -73,6 +81,51 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
     history: data.history,
     selectedVariantId,
   }) : null), [data, selectedVariantId])
+
+  // Async price refresh: enqueue once per card/variant when the stored
+  // estimate is missing or stale, poll the job, then refetch observations.
+  // The identification + stored estimate already rendered — this only
+  // fills in fresher pricing behind them.
+  useEffect(() => {
+    if (!triggerLookup || compact || !card?.id || !summary) return undefined
+    if (!shouldRequestPriceLookup(summary)) return undefined
+    const variantId = summary.selectedVariantId || null
+    const key = `${card.id}:${variantId || 'default'}`
+    if (lookupKeyRef.current === key) return undefined
+    lookupKeyRef.current = key
+    let live = true
+    // Enqueue (deduped/cached server-side), fetch the structured source
+    // from this browser, submit for server-side validation, then refetch
+    // observations. Identification already rendered; this fills in price.
+    ;(async () => {
+      try {
+        const job = await requestPriceLookup(card.id, variantId, scanSessionId)
+        if (!live || !job) return
+        setLookupJob(job)
+        if (isPriceLookupTerminal(job)) {
+          if (job.status === 'done' && !job.cached) {
+            const rows = await getPriceEstimateData(card.id).catch(() => null)
+            if (live && rows) setData(rows)
+          }
+          return
+        }
+        setLookupJob({ ...job, status: 'running' })
+        const livePrice = await fetchLivePrice(card, summary.selectedVariant)
+        if (!live) return
+        const done = await submitPriceLookup(
+          job.job_id, livePrice.status, livePrice.observations, livePrice.attempts)
+        if (!live) return
+        setLookupJob(done)
+        if (done?.status === 'done') {
+          const rows = await getPriceEstimateData(card.id).catch(() => null)
+          if (live && rows) setData(rows)
+        }
+      } catch {
+        if (live) setLookupJob({ status: 'failed' })
+      }
+    })()
+    return () => { live = false }
+  }, [triggerLookup, compact, card?.id, summary, scanSessionId])
 
   if (!card) return null
   if (!data && !error) {
@@ -124,6 +177,12 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
         )}
       </div>
 
+      {lookupJob && priceLookupStatusLabel(lookupJob) && (
+        <p className="price-estimate-meta price-lookup-status" role="status">
+          {priceLookupStatusLabel(lookupJob)}
+        </p>
+      )}
+
       {headline ? (
         <>
           <p className="price-estimate-range">
@@ -143,7 +202,7 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
       ) : (
         <>
           <p className="price-estimate-range"><b>No recent sales yet.</b> {summary.pendingReason}</p>
-          <p className="price-estimate-meta">Next pricing source: CardSight, once connected. Until then IridesMint will not invent a value.</p>
+          <p className="price-estimate-meta">A live price check runs automatically after a scan. Sports and other categories without a structured source stay pending until CardSight is connected — IridesMint will not invent a value.</p>
         </>
       )}
 

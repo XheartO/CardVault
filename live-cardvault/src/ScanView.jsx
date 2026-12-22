@@ -305,7 +305,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
-            <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} />
+            <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} triggerLookup scanSessionId={session.id} />
             <div className="scan-sticky-actions">
               <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
               <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}>Rescan</button>

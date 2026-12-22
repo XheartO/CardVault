@@ -203,7 +203,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           {card.card_number ? `#${card.card_number} ` : ''}{card.subject_name || card.name || 'Unknown card'}
         </h1>
 
-        <PriceEstimate card={card} />
+        <PriceEstimate card={card} triggerLookup scanSessionId={scanSessionId} />
 
         {pills.length > 0 && (
           <div className="pills">
