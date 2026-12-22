@@ -1159,3 +1159,19 @@ h2{font-size:17px;margin:14px 0 8px}
 .rating-stars .star{color:rgba(255,255,255,.25)}
 .rating-stars .star.full{color:#f5c542}
 .rating-stars .star.half{color:#f5c542;opacity:.55}
+
+/* Follow accounts: counts, Follow/Following, lists (Dec 21, 2026) */
+.follow-social{margin:10px 0}
+.follow-counts{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.follow-count{display:flex;align-items:baseline;gap:6px;background:none;border:0;color:inherit;cursor:pointer;padding:6px 2px;min-height:44px}
+.follow-count b{font-size:17px;font-variant-numeric:tabular-nums}
+.follow-count span{font-size:13px;color:var(--muted)}
+.follow-btn{margin-left:auto;min-height:44px;padding:10px 22px;border-radius:999px;border:1px solid transparent;background:linear-gradient(120deg,#7c3aed,#06b6d4);color:#fff;font-weight:700;cursor:pointer}
+.follow-btn.on{background:transparent;border-color:var(--border);color:var(--muted)}
+.follow-btn:disabled{opacity:.6}
+.follow-follows-you{margin:2px 0 0}
+.follow-list{margin-top:8px;border:1px solid var(--border);border-radius:14px;padding:6px 10px;background:var(--surface)}
+.follow-person{display:flex;align-items:center;gap:10px;padding:6px 0}
+.follow-person-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;background:none;border:0;color:inherit;cursor:pointer;text-align:left;padding:4px 0;min-height:44px}
+.follow-person-text{display:flex;flex-direction:column;min-width:0}
+.follow-message-btn{min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border);background:transparent;color:inherit;cursor:pointer;font-weight:600}
