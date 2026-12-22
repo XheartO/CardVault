@@ -1,0 +1,144 @@
+// CardSight price lookup — server-side only (Dec 21, 2026).
+// The CardSight API key lives in the CARDSIGHT_API_KEY Edge Function
+// secret and never ships to the client. Flow: member enqueues a
+// price_lookup_job (0022), then calls this function with the job id.
+// We verify the caller owns the job, search CardSight for an exact
+// catalog match, fetch pricing, cache raw auction observations, and
+// complete the job. Free tier: 750 calls/mo, 4 req/sec — at most
+// 2 calls per job, deduped/cached 12h by request_price_lookup.
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const CARDSIGHT_KEY = Deno.env.get("CARDSIGHT_API_KEY") || "";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+async function rest(path: string, init: RequestInit = {}, key = SERVICE_KEY) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+    ...init,
+    headers: { apikey: key, Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json", Prefer: "return=representation",
+      ...(init.headers || {}) },
+  });
+  const text = await res.text();
+  return { status: res.status, data: text ? JSON.parse(text) : null };
+}
+
+const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const PARALLEL_WORDS = /refractor|x-?fractor|parallel|wave|prism|pulsar|skylight|negative|orange|blue|red|green|gold|purple|pink|teal|aqua|magenta|geometric|sapphire|frozen|border|shimmer|holo|foil|prizm|silver|rainbow|laser|scope/i;
+const BAD_TITLE = /\blot\b|psa |bgs |sgc |cgc |graded|reprint|proxy|custom|damaged/i;
+
+async function cardsight(path: string, params: Record<string, string>) {
+  const url = `https://api.cardsight.ai${path}?${new URLSearchParams(params)}`;
+  const res = await fetch(url, { headers: { "X-API-Key": CARDSIGHT_KEY, Accept: "application/json" } });
+  if (!res.ok) throw new Error(`cardsight_http_${res.status}`);
+  return res.json();
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!CARDSIGHT_KEY) return json({ status: "not_configured",
+    detail: "CARDSIGHT_API_KEY secret not set on this function" }, 503);
+
+  const auth = req.headers.get("Authorization") || "";
+  const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`,
+    { headers: { apikey: SERVICE_KEY, Authorization: auth } });
+  if (!userRes.ok) return json({ error: "sign_in_required" }, 401);
+  const user = await userRes.json();
+
+  const { job_id } = await req.json().catch(() => ({}));
+  if (!job_id) return json({ error: "job_id_required" }, 400);
+
+  const jobQ = await rest(`/price_lookup_jobs?id=eq.${job_id}&select=*`);
+  const job = jobQ.data?.[0];
+  if (!job || job.requested_by !== user.id) return json({ error: "job_not_found" }, 404);
+  if (["done", "no_source", "failed"].includes(job.status))
+    return json({ job_id, status: job.status, already_completed: true });
+
+  const cardQ = await rest(`/cards?id=eq.${job.card_id}&select=id,category,name,subject_name,card_number,set_name,year,metadata`);
+  const card = cardQ.data?.[0];
+  if (!card) return json({ error: "card_not_found" }, 404);
+  let variant = null;
+  if (job.variant_id) {
+    const vQ = await rest(`/card_variants?id=eq.${job.variant_id}&select=id,variant_name,finish,is_default`);
+    variant = vQ.data?.[0] || null;
+  }
+
+  const complete = async (status: string, attempts: unknown, inserted = 0, error: string | null = null) => {
+    await rest(`/price_lookup_jobs?id=eq.${job_id}`, { method: "PATCH",
+      body: JSON.stringify({ status, attempts, error,
+        completed_at: new Date().toISOString(),
+        result: { observations_inserted: inserted, via: "cardsight_edge" } }) });
+    return json({ job_id, status, observations_inserted: inserted });
+  };
+
+  try {
+    const q = [card.year, card.set_name, card.subject_name || card.name, card.card_number]
+      .filter(Boolean).join(" ");
+    const search = await cardsight("/v1/catalog/search", { q, take: "10" });
+    const name = norm(card.subject_name || card.name), number = norm(card.card_number);
+    const year = String(card.year || "").slice(0, 4);
+    const setTokens = norm(card.set_name).split(" ")
+      .filter((t) => t && !["basketball","football","baseball","hockey","soccer","set","base"].includes(t));
+    const match = (search.results || []).find((r: any) =>
+      r.type === "card" && norm(r.name) === name && norm(r.cardNumber) === number &&
+      (!year || String(r.year || "").startsWith(year)) &&
+      (!setTokens.length || setTokens.some((t) => norm(`${r.releaseName} ${r.setName}`).includes(t))));
+    if (!match) return complete("no_source",
+      [{ source: "cardsight", outcome: "no_exact_match", query: q }]);
+
+    const vname = norm(variant?.variant_name || variant?.finish);
+    const isDefault = !variant || variant.is_default || ["", "base", "normal", "default"].includes(vname);
+    const params: Record<string, string> = { period: "90d" };
+    if (isDefault) params.parallel_id = "null";
+    const pricing = await cardsight(`/v1/pricing/${match.id}`, params);
+    const records = pricing?.raw?.records || [];
+    const pool = isDefault
+      ? records.filter((r: any) => !r.parallel_id && !PARALLEL_WORDS.test(r.title || "") && !BAD_TITLE.test(r.title || ""))
+      : records.filter((r: any) => norm(r.parallel_name) === vname && !BAD_TITLE.test(r.title || ""));
+    if (!isDefault && !pool.length) return complete("no_source",
+      [{ source: "cardsight", outcome: `variant_not_priced:${vname}`, cardsight_card_id: match.id }]);
+
+    let rows: any[] = [];
+    for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "market"]]) {
+      rows = pool.filter((r: any) => r.listing_type === listingType && Number(r.price) > 0)
+        .slice(0, 25)
+        .map((r: any) => ({
+          card_id: job.card_id, variant_id: job.variant_id, source: "cardsight",
+          sale_price: Number(r.price), currency: "USD",
+          observed_at: r.date || new Date().toISOString(),
+          source_record_id: `cardsight:${match.id}:${listingType}:${r.url || r.date}`,
+          source_url: r.url || null, sale_type: saleType, condition: "raw",
+          is_verified: false,
+        }));
+      if (rows.length) break;
+    }
+    if (!rows.length) return complete("no_source",
+      [{ source: "cardsight", outcome: "no_price_at_source", cardsight_card_id: match.id }]);
+
+    // Dedupe against already-cached CardSight records for this card/variant.
+    const existing = await rest(
+      `/price_observations?card_id=eq.${job.card_id}&source=eq.cardsight&select=source_record_id,variant_id&limit=1000`);
+    const seen = new Set((existing.data || [])
+      .filter((r: any) => (r.variant_id || null) === (job.variant_id || null))
+      .map((r: any) => r.source_record_id));
+    const fresh = rows.filter((r) => !seen.has(r.source_record_id));
+    if (fresh.length) {
+      const ins = await rest("/price_observations", { method: "POST", body: JSON.stringify(fresh) });
+      if (ins.status >= 300) throw new Error(`insert_failed_${ins.status}`);
+    }
+    return complete("done",
+      [{ source: "cardsight", outcome: "ok", cardsight_card_id: match.id, calls: 2 }],
+      fresh.length);
+  } catch (e) {
+    return complete("failed",
+      [{ source: "cardsight", outcome: `fetch_error:${(e as Error).message}` }],
+      0, "cardsight lookup failed");
+  }
+});

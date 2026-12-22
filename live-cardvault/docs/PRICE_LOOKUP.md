@@ -52,11 +52,23 @@ Sports (basketball/football/baseball/hockey/soccer), One Piece, Star
 Wars, Digimon, Flesh and Blood have no lawful no-key structured sold/
 market source wired yet:
 
-- **CardSight AI** is the chosen unlock (free tier 750 calls/mo) but the
-  account/API key is still pending Travis's device verification. The
-  adapter slot is ready: source `cardsight` is already whitelisted in
-  `complete_price_lookup`; add the fetch in `worker/price_adapters.py`
-  once the key exists in the Secure Vault.
+- **CardSight AI** (free tier 750 calls/mo, 4 req/sec) is wired
+  server-side Dec 21, 2026: the `cardsight-price-lookup` Supabase Edge
+  Function holds `CARDSIGHT_API_KEY` as a function secret (never in the
+  client), exact-matches the catalog card (name/number/year/release,
+  reprint traps rejected), fetches `GET /v1/pricing/{card_id}?period=90d`
+  (`parallel_id=null` for base), filters untagged parallels/graded/lots
+  by title, caches raw auction sales first (fixed asks only as labelled
+  market fallback), and completes the job. At most 2 calls per job;
+  12h job cache dedupes. The worker adapter in
+  `worker/price_adapters.py` mirrors this for Oracle
+  (`CARDSIGHT_API_KEY` env, server only). Verified examples Dec 21:
+  LeBron #127 base auction median $1.25 (25 cached sales), Jordan #57
+  raw auction median $6,200 (3 clean sales); Piplup MEP 042 is not in
+  CardSight's catalog, so TCGdex remains its source. Until Travis sets
+  the `CARDSIGHT_API_KEY` Edge Function secret in Supabase, the
+  function returns 503 `not_configured` and the app falls back
+  honestly; seeded CardSight observations already price LeBron/Jordan.
 - eBay sold data needs Marketplace Insights access (restricted) or an
   approved app; Browse API returns active asks, not sales. Scraping
   sold listings or Google results is explicitly not used.

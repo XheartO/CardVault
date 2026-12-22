@@ -119,5 +119,5 @@ export async function fetchLivePrice(card, variant, fetchImpl = getJson) {
   }
   return { observations: [], status: 'no_source',
     attempts: [{ source: 'none', outcome: 'no_structured_source', category,
-      detail: 'No lawful no-key structured price source for this category yet; awaiting CardSight.' }] }
+      detail: 'No no-key structured source; CardSight server lookup attempted next.' }] }
 }

@@ -426,6 +426,24 @@ export async function getPriceLookup(jobId) {
 
 /** Submit browser-fetched structured observations for the member's own
  * job; the RPC re-validates source/bounds/outliers/dedupe server-side. */
+/** CardSight lookup runs server-side in the cardsight-price-lookup Edge
+ * Function — the API key is a function secret, never in the client.
+ * Returns the completed job, or null when the function/secret is not
+ * configured yet so the caller can fall back honestly. */
+export async function runCardSightPriceLookup(jobId) {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/functions/v1/cardsight-price-lookup`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`,
+      'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId }),
+  })
+  const data = await res.json().catch(() => null)
+  if (res.status === 503 || res.status === 404) return null
+  if (!res.ok) throw new Error(data?.error || `CardSight lookup failed (${res.status})`)
+  return data
+}
+
 export async function submitPriceLookup(jobId, status, observations, attempts) {
   const { data } = await api('/rpc/submit_price_lookup', {
     method: 'POST',
@@ -740,6 +758,24 @@ export async function getPublicCollection(username) {
   if (!name) return []
   const { data } = await api('/rpc/get_public_collection', { method: 'POST', body: { p_username: name } })
   return data || []
+}
+
+/** Buyer/seller 5-star aggregates (migration 0024). */
+export async function getUserRatings(userId) {
+  const { data } = await api('/rpc/get_user_ratings', {
+    method: 'POST', body: { p_user_id: userId },
+  })
+  return data
+}
+
+/** Review the counterparty of a completed transaction (1-5 stars).
+ * Server enforces participant-only, completed-only, one per deal. */
+export async function submitUserReview(transactionId, rating, comment = null) {
+  const { data } = await api('/rpc/submit_user_review', {
+    method: 'POST',
+    body: { p_transaction_id: transactionId, p_rating: rating, p_comment: comment },
+  })
+  return data
 }
 
 /** Username / display-name search (ilike). Profiles are readable by any

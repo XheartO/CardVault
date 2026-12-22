@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getPriceEstimateData, fmtDate, requestPriceLookup, submitPriceLookup } from './supabase'
+import { getPriceEstimateData, fmtDate, requestPriceLookup, submitPriceLookup, runCardSightPriceLookup } from './supabase'
 import {
   compactPriceEstimate, formatMoney, freshnessLabel, summarizePriceEstimate, variantLabel,
 } from './priceEstimate.js'
@@ -112,8 +112,17 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
         setLookupJob({ ...job, status: 'running' })
         const livePrice = await fetchLivePrice(card, summary.selectedVariant)
         if (!live) return
-        const done = await submitPriceLookup(
-          job.job_id, livePrice.status, livePrice.observations, livePrice.attempts)
+        // No no-key structured source (sports etc.): CardSight runs
+        // server-side via Edge Function; the key never reaches here.
+        let done = null
+        if (livePrice.status === 'no_source') {
+          done = await runCardSightPriceLookup(job.job_id).catch(() => null)
+          if (!live) return
+        }
+        if (!done) {
+          done = await submitPriceLookup(
+            job.job_id, livePrice.status, livePrice.observations, livePrice.attempts)
+        }
         if (!live) return
         setLookupJob(done)
         if (done?.status === 'done') {

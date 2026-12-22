@@ -7,6 +7,7 @@ import {
 } from './leveling'
 import { BADGE_CATEGORIES, RARITIES, deriveBadgeStats, evaluateBadges, badgeSummary } from './badges'
 import FounderBadge from './FounderBadge.jsx'
+import UserRatings from '../../UserRatings.jsx'
 import './profile.css'
 
 // IridesMint ProfileHub — Lane A (profile + dual leveling + badges).
@@ -252,6 +253,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             </span>
           )}
         </div>
+        {profile?.id && <UserRatings userId={profile.id} />}
         {custom.bio && <p className="ph-bio">{custom.bio}</p>}
         {(custom.favorite || custom.goat) && (
           <div className="ph-identity">

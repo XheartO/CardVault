@@ -83,3 +83,14 @@ test('migration 0022 keeps claim/complete worker-only', () => {
   assert.match(sql, /revoke all on function public\.complete_price_lookup\(uuid, text, jsonb, jsonb, text\) from public, anon/)
   assert.match(sql, /enable row level security/)
 })
+
+test('CardSight runs server-side only, key never in client', () => {
+  const supa = readFileSync(new URL('../src/supabase.js', import.meta.url), 'utf8')
+  const panel = readFileSync(new URL('../src/PriceEstimate.jsx', import.meta.url), 'utf8')
+  const edge = readFileSync(new URL(
+    '../supabase/functions/cardsight-price-lookup/index.ts', import.meta.url), 'utf8')
+  assert.match(supa, /functions\/v1\/cardsight-price-lookup/)
+  assert.match(panel, /runCardSightPriceLookup/)
+  assert.match(edge, /CARDSIGHT_API_KEY/)
+  assert.doesNotMatch(supa + panel, /api\.cardsight\.ai|X-API-Key/)
+})

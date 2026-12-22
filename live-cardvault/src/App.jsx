@@ -27,6 +27,7 @@ import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
 import MemberGate from './MemberGate.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
+import UserRatings from './UserRatings.jsx'
 import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_GATE_STATES } from './memberGate.js'
 import { todaysSpotlight } from './spotlight'
 
@@ -111,6 +112,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
               <p className="muted">@{profile.username}</p>
               {(profile.is_founder || profile.is_og || profile.is_beta_tester) && <p className="og-row founder-row">{profile.is_founder && <FounderBadge compact />}{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
               <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
+              <UserRatings userId={profile.id} />
             </div>
           </div>
           <PublicProgress userId={profile.id} />

@@ -1150,3 +1150,12 @@ h2{font-size:17px;margin:14px 0 8px}
 @media (prefers-reduced-motion:reduce){
   .member-gate *,.price-estimate *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* Buyer/seller 5-star ratings (0024) */
+.user-ratings{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0}
+.rating-row{display:inline-flex;align-items:center;gap:6px}
+.rating-role{font-weight:700;font-size:.85em;text-transform:uppercase;letter-spacing:.04em}
+.rating-stars{letter-spacing:1px}
+.rating-stars .star{color:rgba(255,255,255,.25)}
+.rating-stars .star.full{color:#f5c542}
+.rating-stars .star.half{color:#f5c542;opacity:.55}

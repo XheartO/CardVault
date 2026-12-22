@@ -47,6 +47,7 @@ export function friendlyPriceSource(source) {
     scryfall: 'Scryfall',
     ygoprodeck: 'YGOPRODeck',
     'price_observations:latest': 'IridesMint daily snapshot',
+    cardsight: 'eBay sales via CardSight',
   }
   return map[s] || s
 }
