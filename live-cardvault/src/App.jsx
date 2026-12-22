@@ -26,6 +26,7 @@ import { awardLocalXp, readCustomization } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
 import MemberGate from './MemberGate.jsx'
+import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
@@ -642,6 +643,9 @@ export default function App() {
     } catch (e) { setLookupMsg(`Lookup failed: ${e.message}`) }
   }
 
+  const legalPage = typeof window !== 'undefined' ? legalRouteFromPath(window.location.pathname) : null
+  if (legalPage) return <LegalPage page={legalPage} />
+
   // Member-only gate: no catalog, scan, collection, packs, marketplace,
   // messages, public profile, or card detail renders before a secured
   // account with a claimed username is inside.
@@ -1183,6 +1187,11 @@ export default function App() {
                     ['payment', 'card', 'My Payment'],
                     ['seller', 'tag', 'Seller'],
                     ['about', 'info', 'About'],
+                    ['privacy', 'info', 'Privacy Policy'],
+                    ['terms', 'info', 'Terms of Use'],
+                    ['support', 'chat', 'Support'],
+                    ['delete-account', 'user', 'Delete Account'],
+                    ['copyright', 'info', 'Copyright & Takedown'],
                     ['whats-new', 'sparkles', "What's New"],
                     ['chat', 'chat', 'Chat'],
                     ['priority-chat', 'chat', 'Priority Chat', 'Soon'],
@@ -1298,6 +1307,11 @@ export default function App() {
                             <p><b>IridesMint</b> — Point. Scan. Know. Version 1.0.0.</p>
                             <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
                           </>)}
+                          {key === 'privacy' && <p>Read the <a href="/privacy">Privacy Policy</a>. Scan photos are private and purged after 90 days.</p>}
+                          {key === 'terms' && <p>Read the <a href="/terms">Terms of Use</a>. Season Zero is a beta; catalog and prices are still growing.</p>}
+                          {key === 'support' && <p>Get help on the <a href="/support">Support page</a> or email support@iridesmint.com.</p>}
+                          {key === 'delete-account' && <p>See <a href="/delete-account">Delete account</a> for how to permanently delete your account and personal data.</p>}
+                          {key === 'copyright' && <p>See <a href="/copyright">Copyright &amp; Takedown</a>. IridesMint is unofficial and not endorsed by card rights holders.</p>}
                           {key === 'whats-new' && (
                             <ul className="settings-new-list">
                               <li>CollX-style profile and dedicated Settings view.</li>

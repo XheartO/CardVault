@@ -1176,3 +1176,13 @@ h2{font-size:17px;margin:14px 0 8px}
 .follow-person-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;background:none;border:0;color:inherit;cursor:pointer;text-align:left;padding:4px 0;min-height:44px}
 .follow-person-text{display:flex;flex-direction:column;min-width:0}
 .follow-message-btn{min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border);background:transparent;color:inherit;cursor:pointer;font-weight:600}
+
+.legal-page{max-width:760px;margin:0 auto;padding:28px 20px 64px;color:#f5f3ff;line-height:1.65}
+.legal-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-size:28px}
+.legal-brand em{color:#5eead4;font-style:normal}
+.legal-kicker{color:#c4b5fd;text-transform:uppercase;letter-spacing:.12em;font-size:12px;font-weight:700}
+.legal-page h1{font-size:40px;line-height:1.1;margin:8px 0}
+.legal-page h2{margin-top:30px}
+.legal-page a{color:#5eead4}
+.legal-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:44px;padding-top:20px;border-top:1px solid rgba(196,181,253,.35)}
+.member-legal-links a{color:#5eead4}

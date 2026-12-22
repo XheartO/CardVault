@@ -2,5 +2,27 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd live-cardvault && npm install",
   "buildCommand": "cd live-cardvault && npm run build",
-  "outputDirectory": "live-cardvault/dist"
+  "outputDirectory": "live-cardvault/dist",
+  "rewrites": [
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/support",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/delete-account",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/copyright",
+      "destination": "/index.html"
+    }
+  ]
 }

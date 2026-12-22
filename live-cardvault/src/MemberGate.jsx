@@ -402,7 +402,8 @@ export default function MemberGate({
             {busy === 'signout' ? 'Signing out…' : 'Sign out'}
           </button>
         )}
-        <p className="member-fineprint">Catalog, scanning, collection, packs, and marketplace are available after sign-in and username setup.</p>
+        <p className="member-fineprint">Season Zero beta — catalog and prices are still growing, so some cards, backs, and prices may be missing. Catalog, scanning, collection, and packs are available after sign-in and username setup.</p>
+        <p className="member-fineprint member-legal-links"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/copyright">Copyright</a></p>
       </main>
     </div>
   )
