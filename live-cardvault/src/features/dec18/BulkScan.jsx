@@ -74,12 +74,14 @@ export default function BulkScan({ setId, onSaved }) {
   const [msg, setMsg] = useState('')
   const [saving, setSaving] = useState(false)
   const cancelRef = useRef(false)
+  const jobsRef = useRef([])
   const binderRef = useRef(null)
   const multiRef = useRef(null)
 
   async function runQueue(jobs) {
     // jobs: [{ label, makeBlob }]
     cancelRef.current = false
+    jobsRef.current = jobs
     setPhase('running'); setResults([]); setSelected(new Set()); setMsg('')
     const out = []
     for (let i = 0; i < jobs.length; i += 1) {
@@ -133,6 +135,29 @@ export default function BulkScan({ setId, onSaved }) {
       label: `Photo ${i + 1} of ${files.length}`,
       makeBlob: () => downscaleImage(f),
     })))
+  }
+
+  async function retryFailed() {
+    const failedIdx = results.map((r, i) => (r.error || !r.card ? i : -1)).filter((i) => i >= 0)
+    if (!failedIdx.length || phase === 'running') return
+    setPhase('running'); setMsg('')
+    const out = [...results]
+    for (const i of failedIdx) {
+      setProgress({ done: i, total: out.length, label: out[i].label })
+      try { out[i] = { ...await scanOne(await jobsRef.current[i].makeBlob(), setId), label: out[i].label } }
+      catch (e) { out[i] = { card: null, confidence: null, label: out[i].label, error: e.message } }
+      setResults([...out])
+    }
+    const ids = [...new Set(out.filter((r) => r.card).map((r) => r.card.id))]
+    if (ids.length) {
+      const [priceRows, imgRows] = await Promise.all([
+        getPriceEstimateDataForCards(ids).catch(() => ({})),
+        Promise.all(ids.map(async (id) => [id, await getCardImage(id).catch(() => null)])),
+      ])
+      setPriceDataByCard(priceRows)
+      setThumbs(Object.fromEntries(imgRows.filter(([, r]) => r).map(([id, r]) => [id, imageUrl(r.storage_path)])))
+    }
+    setPhase('done')
   }
 
   const { identified, unidentified } = dedupeBulkResults(results)
@@ -214,6 +239,7 @@ export default function BulkScan({ setId, onSaved }) {
             {summary.pricedCount ? ` · ${fmtPrice(summary.totalValue)} estimated value` : ''}
             {summary.unpricedCount ? ` · ${summary.unpricedCount} price pending` : ''}
           </p>
+          {unidentified.length > 0 && phase !== 'running' && <button type="button" className="btn-ghost" onClick={retryFailed}>Retry {unidentified.length} failed / unidentified — successes are kept</button>}
           {withPrices.map((r) => (
             <label key={r.card.id} className="d18-bulk-row">
               <input

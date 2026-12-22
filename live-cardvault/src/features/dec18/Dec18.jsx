@@ -45,8 +45,8 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
   if (!collection) return null
   const change = summary.change
   return (
-    <button type="button" className="d18-value" onClick={onOpenCollection} aria-label="Your collection value — open collection">
-      <span className="d18-value-label">Total collection value</span>
+    <button type="button" className="d18-value" onClick={onOpenCollection} aria-label="Estimated collection value from recorded sales — open valuation breakdown">
+      <span className="d18-value-label">Estimated collection value</span>
       <span className="d18-value-total">{summary.pricedCount ? fmtPrice(summary.total) : '—'}</span>
       {change != null ? (
         <span className={`d18-value-change ${change >= 0 ? 'd18-up' : 'd18-down'}`}>
@@ -64,7 +64,7 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
       )}
       <span className="d18-value-sub">
         {items.length} card{items.length === 1 ? '' : 's'}
-        {summary.unpricedCount > 0 ? ` · ${summary.unpricedCount} without sale data excluded` : ''}
+        {summary.unpricedCount > 0 ? ` · ${summary.unpricedCount} without sale data excluded` : ''} · estimate from recorded sales, not verified sale proceeds · tap for breakdown
         {change != null ? ` · vs ${summary.changeBasis === 'price-history' ? 'previous price-history day' : summary.changeSince}` : ''}
       </span>
     </button>

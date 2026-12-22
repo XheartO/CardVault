@@ -13,6 +13,7 @@ import { recordScanFeedback } from './features/scanfeedback/feedback'
 import { awardLocalXp } from './features/profile/leveling'
 import BulkScan from './features/dec18/BulkScan.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
+import { analyzeFrameQuality } from './scanQuality.js'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -34,6 +35,11 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [flashOn, setFlashOn] = useState(false)
   const [scanMode, setScanMode] = useState('single') // single | bulk
   const [priceDataByCard, setPriceDataByCard] = useState({})
+  const [quality, setQuality] = useState(null)
+  const [captured, setCaptured] = useState(false)
+  const busyRef = useRef(false)
+  const lastBlobRef = useRef(null)
+  const startedRef = useRef(0)
   async function toggleFlash() {
     const track = streamRef.current?.getVideoTracks?.()[0]
     if (!track?.applyConstraints) { setStatus('Flash is not available on this camera.'); return }
@@ -94,6 +100,27 @@ export default function ScanView({ onOpenCard, onSaved }) {
     return () => streamRef.current?.getTracks().forEach((t) => t.stop())
   }, [])
 
+  // On-device frame guidance: sample only the guide area, twice a second.
+  useEffect(() => {
+    if (phase !== 'camera' || scanMode !== 'single' || camError) return undefined
+    const canvas = document.createElement('canvas'); canvas.width = 72; canvas.height = 100
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    const tick = () => {
+      const v = videoRef.current
+      if (!v?.videoWidth || !ctx) return
+      const gw = v.videoWidth * 0.62, gh = gw * 1.4
+      const gx = (v.videoWidth - gw) / 2, gy = Math.max(0, (v.videoHeight - gh) / 2)
+      try {
+        ctx.drawImage(v, gx, gy, gw, Math.min(gh, v.videoHeight), 0, 0, 72, 100)
+        const img = ctx.getImageData(0, 0, 72, 100)
+        setQuality(analyzeFrameQuality(img.data, 72, 100))
+      } catch { /* guidance is advisory only */ }
+    }
+    tick()
+    const t = setInterval(tick, 500)
+    return () => clearInterval(t)
+  }, [phase, scanMode, camError])
+
   function captureBlob() {
     const video = videoRef.current
     if (!video || !video.videoWidth) throw new Error('Camera is not ready yet')
@@ -107,15 +134,20 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
 
   async function runScan(blob) {
+    if (busyRef.current) return // accidental double-taps never submit twice
+    busyRef.current = true
+    lastBlobRef.current = blob
+    startedRef.current = Date.now()
+    setCaptured(true); setTimeout(() => setCaptured(false), 900)
     setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null); setPriceDataByCard({})
     setPhase('uploading')
-    setStatus('Uploading photo…')
+    setStatus('Photo captured ✓ Uploading…')
     try {
       await runSession(await uploadScanPhoto(blob), setId)
     } catch (e) {
-      setStatus(`Scan failed: ${e.message}`)
+      setStatus(`Scan failed: ${e.message}. Check your connection, then retry the same photo or retake.`)
       setPhase('failed')
-    }
+    } finally { busyRef.current = false }
   }
 
   // Re-run the photo already uploaded, searching only the set the user picked.
@@ -137,7 +169,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
     setPhase('polling')
     setStatus('Identifying your card…')
     const row = await pollScanSession(sid, (r) => {
-      if (r.status === 'pending') setStatus('Identifying your card…')
+      const secs = Math.max(0, Math.round((Date.now() - startedRef.current) / 1000))
+      if (r.status === 'pending') setStatus(`Identifying your card… ${secs}s${secs > 25 ? ' — slow connection or busy scanner, still working' : ''}`)
     })
     setSession(row)
     if (row.status === 'failed') { setPhase('failed'); return }
@@ -256,7 +289,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <div className="not-identified" role="status">
             <h3>Not identified</h3>
             {hintLine}
-            <p>We couldn&apos;t tell for sure which card this is. {setId ? 'Pick it from the set below, or retake the photo.' : 'Choose its set below, or retake the photo flat, without glare.'}</p>
+            <p>We couldn&apos;t tell for sure which card this is, so nothing was confirmed automatically. {setId ? 'Pick it from the set below, or retake the photo.' : 'Choose its set below, or retake the photo flat, without glare.'}</p>
           </div>
         )}
         {(identified || showPickTwo) && hintLine}
@@ -354,7 +387,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
       <div className="scan-state">
         <h2>Scan didn&apos;t work</h2>
         <p>{status}</p>
-        <button className="btn-primary" onClick={() => { setPhase('camera'); startCamera() }}>Try again</button>
+        {lastBlobRef.current && <button className="btn-primary" onClick={() => runScan(lastBlobRef.current)}>Retry same photo</button>}
+        <button className="btn-ghost" onClick={() => { setPhase('camera'); startCamera() }}>Retake photo</button>
         <button className="btn-ghost" onClick={() => fileRef.current?.click()}>Upload a photo instead</button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
@@ -363,17 +397,17 @@ export default function ScanView({ onOpenCard, onSaved }) {
 
   if (phase === 'uploading' || phase === 'polling') {
     return (
-      <div className="scan-state">
+      <div className="scan-state" role="status" aria-live="polite">
         <div className="spinner" />
         <h2>{status}</h2>
-        <p className="muted">This usually takes a few seconds. Don&apos;t close the app.</p>
+        <p className="muted">Captured ✓ · usually a few seconds. Don&apos;t close the app — slow networks keep waiting, no need to tap again.</p>
       </div>
     )
   }
 
   return (
     <div className="scanner scanner-clean">
-      <div className="scan-head"><div><h1>Scan</h1><p className="muted">Align card in frame</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+      <div className="scan-head"><div><h1>Scan</h1><p className="muted">Align card in frame — front or back, no set needed · Point. Shoot. Slabracadabra</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
       <div className="segmented-tabs scan-mode-tabs" role="tablist" aria-label="Scan mode">
         {[['single', 'Single card'], ['bulk', 'Bulk / binder']].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={scanMode === id}
@@ -384,7 +418,12 @@ export default function ScanView({ onOpenCard, onSaved }) {
       {scanMode === 'bulk' ? (
         <BulkScan setId={setId} onSaved={onSaved} />
       ) : (<>
-      <div className="scan-set-row"><SetPicker sets={sets} value={setId} onChange={setSetId} /></div>
+      <details className="scan-advanced">
+        <summary>Advanced: {setId ? 'set filter on' : 'narrow to a set (optional)'}</summary>
+        <p className="muted small">Automatic identification is the default — you never need to know the set. Use this only if a scan keeps matching the wrong set.</p>
+        <SetPicker sets={sets} value={setId} onChange={setSetId} />
+        {setId && <button type="button" className="btn-ghost" onClick={() => setSetId('')}>Clear set filter</button>}
+      </details>
       <div className="viewfinder">
         {camError ? (
           <div className="cam-error">
@@ -395,7 +434,8 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <video ref={videoRef} autoPlay playsInline muted />
         )}
         <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
-        <p className="guide-hint">Line the card up inside the frame</p>
+        <p className={`guide-hint quality-${quality?.level || 'unknown'}`} role="status" aria-live="polite">{quality?.message || 'Line the card up inside the frame — front or back'}</p>
+        {captured && <div className="capture-flash" aria-hidden="true" />}
         <div className="scan-control-bar">
           <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /><span>Upload</span></button>
           <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />

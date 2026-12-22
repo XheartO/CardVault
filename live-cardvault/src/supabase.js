@@ -305,17 +305,20 @@ export async function searchCards(query, limit = 24) {
   const q = sanitizeSearchTerm(query)
   if (q.length < 2) return []
   const like = encodeURIComponent(`*${q}*`)
+  let failures = 0
   const byName = api(`/cards?select=*&or=(subject_name.ilike.${like},name.ilike.${like},card_number.eq.${encodeURIComponent(q)})&limit=${limit}`)
-    .then(({ data }) => data || []).catch(() => [])
+    .then(({ data }) => data || []).catch(() => { failures += 1; return [] })
   const bySet = (async () => {
-    const all = await getSets().catch(() => [])
+    const all = await getSets().catch(() => { failures += 1; return [] })
     const t = q.toLowerCase()
     const hit = all.filter((s) => [s.name, s.manufacturer, s.season].filter(Boolean).join(' ').toLowerCase().includes(t)).slice(0, 8)
     if (!hit.length) return []
-    const { data } = await api(`/cards?select=*&set_id=in.(${hit.map((s) => s.id).join(',')})&limit=${limit}`).catch(() => ({ data: [] }))
+    const { data } = await api(`/cards?select=*&set_id=in.(${hit.map((s) => s.id).join(',')})&limit=${limit}`).catch(() => { failures += 1; return { data: [] } })
     return data || []
   })()
   const [nameRows, setRows, allSets] = await Promise.all([byName, bySet, getSets().catch(() => [])])
+  // A dead network must read as an error, never as "no matches".
+  if (!nameRows.length && !setRows.length && failures >= 2) throw new Error('catalog search unavailable')
   const setNames = Object.fromEntries((allSets || []).map((s) => [s.id, displaySetName(s)]))
   return mergeSearchResults([nameRows, setRows], q, limit)
     .map((c) => ({ ...c, set_name: c.set_name || setNames[c.set_id] || '' }))

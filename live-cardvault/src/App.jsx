@@ -32,6 +32,7 @@ import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
 import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_GATE_STATES } from './memberGate.js'
 import { todaysSpotlight } from './spotlight'
+import { catalogCategoryLabel } from './scanQuality.js'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
 // pick resolves live (set lookup or player identify), prices fetched live.
@@ -185,6 +186,8 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
+  const [searchError, setSearchError] = useState('')
+  const [carouselPaused, setCarouselPaused] = useState(false)
   const [openSet, setOpenSet] = useState(null) // { set, cards }
   const [setFilter, setSetFilter] = useState('')
   const [featuredSets, setFeaturedSets] = useState({})
@@ -533,9 +536,10 @@ export default function App() {
 
   // Promo carousel auto-advance
   useEffect(() => {
+    if (carouselPaused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
     const t = setInterval(() => setSlide((s) => (s + 1) % 3), 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [carouselPaused])
 
   async function refreshCollection() {
     let items
@@ -608,15 +612,15 @@ export default function App() {
     setSearch(q)
     const seq = ++searchSeq.current
     clearTimeout(searchTimer.current)
-    if (q.trim().length < 2) { setSearchResults(null); setSearching(false); return }
-    setSearching(true)
+    if (q.trim().length < 2) { setSearchResults(null); setSearching(false); setSearchError(''); return }
+    setSearching(true); setSearchError('')
     // Debounced catalog search by name, set, or card number; stale
     // responses are dropped so fast typing never shows old results.
     searchTimer.current = setTimeout(async () => {
       try {
         const rows = await searchCards(q.trim())
         if (searchSeq.current === seq) setSearchResults(rows)
-      } catch { if (searchSeq.current === seq) setSearchResults([]) }
+      } catch { if (searchSeq.current === seq) { setSearchResults(null); setSearchError('Search could not reach the catalog. Check your connection and try again.') } }
       if (searchSeq.current === seq) setSearching(false)
     }, 250)
   }
@@ -771,13 +775,14 @@ export default function App() {
             </div>
             <div className="search-row home-search home-search-top">
               <span className="home-search-ic"><Icon name="search" size={20} /></span>
-              <input className="search-input round" type="search" placeholder="Search cards, players, sets…" aria-label="Search the catalog" value={search} onChange={(e) => doSearch(e.target.value)} />
+              <input className="search-input round" type="search" placeholder="Search cards, players, sets…" aria-label="Search the catalog" enterKeyHint="search" autoComplete="off" value={search} onChange={(e) => doSearch(e.target.value)} />
               {search && <button className="home-search-clear" aria-label="Clear search" onClick={() => doSearch('')}>×</button>}
             </div>
-            {searching && <p className="muted">Searching…</p>}
+            {searching && <p className="muted" role="status">Searching cards, players and sets…</p>}
+            {searchError && !searching && <p className="search-error" role="alert">{searchError} <button type="button" className="view-all" onClick={() => doSearch(search)}>Retry</button></p>}
             {searchResults && (
               <div className="results">
-                {searchResults.length === 0 && !searching && <p className="muted">No matches for “{search}”.</p>}
+                {searchResults.length === 0 && !searching && <p className="muted">No matches for “{search}”. Try a player name, set name, or card number.</p>}
                 {searchResults.map((c) => (
                   <button key={c.id} className="result-row" onClick={() => setDetail({ card: c })}>
                     <CardThumb cardId={c.id} className="result-thumb" />
@@ -788,11 +793,11 @@ export default function App() {
               </div>
             )}
             <div className="home-summary">
-            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null); setCollectionPane('cards') }} />
+            <HomeValueHeader collection={collection} prices={collPrices} onOpenCollection={() => { goTab('collection'); setCollFolder(null); setCollectionPane('insights') }} />
             <div className="live-catalog" aria-label="Live catalog size">
               <span className="live-catalog-label">Catalog <LiveDot live={liveCatalog.live} /></span>
               <span className="live-catalog-total"><LiveCount value={catalogTotalLive} countFromZero /></span>
-              <span className="live-catalog-sub">cards across {homeCats?.length ?? '…'} categories — updating live as new sets land</span>
+              <span className="live-catalog-sub">cards across {catalogCategoryLabel(homeCats?.length, liveCatalog.cats?.length)}</span>
             </div>
             </div>
             <SegmentedTabs label="Home sections" value={homePane} onChange={setHomePane} options={[['for-you', 'For You'], ['spotlight', 'Spotlight'], ['more', 'More']]} />
@@ -800,7 +805,7 @@ export default function App() {
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
-            <div className="carousel">
+            <div className="carousel" onTouchStart={() => setCarouselPaused(true)} onMouseEnter={() => setCarouselPaused(true)} onMouseLeave={() => setCarouselPaused(false)}>
               {slide === 0 && (
                 <button className="slide slide-scan" onClick={() => setTab('scan')}>
                   <span className="slide-big">Scan any<br />card</span>
@@ -833,7 +838,7 @@ export default function App() {
               )}
               <div className="dots">
                 {[0, 1, 2].map((i) => (
-                  <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => setSlide(i)} aria-label={`Slide ${i + 1}`} />
+                  <button key={i} className={slide === i ? 'dot on' : 'dot'} onClick={() => { setSlide(i); setCarouselPaused(true) }} aria-label={`Slide ${i + 1}`} aria-current={slide === i ? 'true' : undefined} />
                 ))}
               </div>
             </div>
@@ -843,7 +848,7 @@ export default function App() {
             <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
             {featuredLoaded && featured.length > 0 ? (
               <div className="trend-list">
-                {featured.slice(0, 3).map((c) => (
+                {(featured.length > 3 ? featured.slice(1, 4) : featured.slice(0, 3)).map((c) => (
                   <button key={c.id} className="trend-row" onClick={() => setDetail({ card: c, featured: true })}>
                     <CardThumb cardId={c.id} className="trend-thumb" />
                     <span className="trend-main"><b>#{c.card_number} {c.subject_name || c.name}</b><span className="muted">{featuredSets[c.id] || c.set_name || 'Spotlight card'}</span></span>
