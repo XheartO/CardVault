@@ -752,6 +752,7 @@ export default function App() {
       offs.push(registerBackHandler('app-sets', () => setCollFolder(null), { priority: 55, label: 'Back to My Collection' }))
     }
     if (tab === 'home' && searchResults) offs.push(registerBackHandler('app-home-search', () => doSearch(''), { priority: 50, label: 'Back' }))
+    if (tab === 'home' && homePane !== 'for-you') offs.push(registerBackHandler('app-home-pane', () => setHomePane('for-you'), { priority: 30, label: 'Back to For You' }))
     if (selected) offs.push(registerBackHandler('app-selecting', stopSelecting, { priority: 45, label: 'Back' }))
     if (addMenu) offs.push(registerBackHandler('app-add-menu', () => setAddMenu(false), { priority: 45, label: 'Back' }))
     if (tabHistoryRef.current.length) {
@@ -767,7 +768,7 @@ export default function App() {
       offs.push(registerBackHandler('app-tab-home', () => goTab('home', { recordHistory: false }), { priority: 10, label: 'Back' }))
     }
     return () => offs.forEach((off) => off())
-  }, [memberReady, detail, chatWith, viewUser, profileSettingsOpen, settingsSection, openSet, tab, collFolder, searchResults, selected, addMenu])
+  }, [memberReady, detail, chatWith, viewUser, profileSettingsOpen, settingsSection, openSet, tab, collFolder, searchResults, selected, addMenu, homePane])
 
   const legalPage = typeof window !== 'undefined' ? legalRouteFromPath(window.location.pathname) : null
   if (legalPage) return <LegalPage page={legalPage} />
@@ -936,7 +937,7 @@ export default function App() {
             <SegmentedTabs label="Home sections" value={homePane} onChange={setHomePane} options={[['for-you', 'For You'], ['spotlight', 'Spotlight'], ['more', 'More']]} />
             {homePane === 'for-you' && (<>
 
-            <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => goTab('explore')}>See All ›</button></div>
+            <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => { setHomeFilter('All Items'); setHomePane('spotlight') }} aria-label="See all Spotlight featured cards">See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
             <div className="carousel" onTouchStart={() => setCarouselPaused(true)} onMouseEnter={() => setCarouselPaused(true)} onMouseLeave={() => setCarouselPaused(false)}>
               {slide === 0 && (
@@ -1053,7 +1054,7 @@ export default function App() {
             {/* Today's Spotlight (daily rotation grid; carousel above keeps "Spotlight") */}
             <div className="spot-head">
               <h2>Today's Spotlight</h2>
-              <button className="view-all" onClick={() => { setTab('collection'); setCollFolder('sets') }}>View all</button>
+              <button className="view-all" onClick={() => setHomeFilter('All Items')} aria-label="Show all Spotlight featured cards">View all</button>
             </div>
             {homeFilter !== 'All Items'
               ? <CardGridPaged key={homeFilter} slug={homeFilter} opts={{ rookie: true, order: 'new' }} onOpen={(c) => setDetail({ card: c })} />

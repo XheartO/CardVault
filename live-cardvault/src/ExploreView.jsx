@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
+import { Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import CategoryBrowser from './CategoryBrowser'
 import { categoryPanes, defaultCategoryPane, isSportsCategory } from './categories.js'
 import { registerBackHandler } from './navigation.js'
@@ -353,8 +353,8 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
       {!view && !searchResults && (
         <div>
           {pane === 'discover' && (<>
-          <h2>Browse categories</h2>
-          <CategoryTiles onPick={openCategory} />
+          {/* Categories live only in the top carousel chips (with live card
+              counts) — no duplicate category tile section below. */}
           {cats && cats.length > 0 && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={onDetail} onViewAll={() => setView({ kind: 'latest' })} />}
           </>)}
           {pane === 'grades' && (<>
