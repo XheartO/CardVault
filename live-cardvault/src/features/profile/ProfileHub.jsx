@@ -244,7 +244,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
           {/* Seller trust badge: always shown, never hideable (profile brief). */}
           <span className="ph-rank-badge ph-seller" title="Seller trust badge — always visible once you sell">
             {seller.rank?.flair || '🌱'} {seller.rank?.name || 'Sprout Seller'}
-            <small>Seller Lv {seller.level} · pre-marketplace</small>
+            <small>Seller Lv {seller.level} · beta deals</small>
           </span>
           {pinnedBadges.length > 0 && (
             <span className="ph-pinned-badges" aria-label="Pinned badges">
@@ -322,7 +322,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
             {seller.disputesLost > 0 && <span className="ph-chip">⚠️ <b>{nf(seller.disputesLost)}</b> dispute{seller.disputesLost === 1 ? '' : 's'} lost</span>}
           </div>
           <p className="ph-note">
-            <b>Pre-marketplace:</b> seller XP is earned from completed, dispute-free sales once the marketplace
+            <b>Marketplace beta:</b> seller XP wiring to completed deals is still rolling out; seller XP is earned from completed, dispute-free sales once the marketplace
             launches — it can never be bought or ground out by collecting, and your seller badge stays visible
             on your profile and listings so buyers can trust it. Until then every seller starts at zero —
             no demo sales, no preview numbers.

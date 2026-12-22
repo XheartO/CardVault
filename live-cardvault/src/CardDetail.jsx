@@ -12,14 +12,14 @@ import PriceEstimate from './PriceEstimate.jsx'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
-// adapted to CardVault (near-black + purple, no seller, no marketplace):
+// adapted to IridesMint (near-black + iridescent, marketplace beta):
 //   photo fills the top, back arrow top-left, heart/comment/share/more pill
 //   top-right (display-only icons — no likes/comments backend, no counts),
 //   orange Featured pill where applicable, set title, large card name,
 //   large price, tag pills from the card's own real data only,
 //   Details table (Database Match, View More Sales, label/value rows,
 //   View All), sticky Save to Collection button at the bottom.
-//   No "Ask CollX AI" section. No seller row. No Buy Now.
+//   Marketplace beta: listings for this card + Sell yours entry points.
 // ---------------------------------------------------------------------------
 
 // Join values, dropping case-insensitive duplicates
@@ -59,7 +59,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged, scanSessionId }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged, scanSessionId, onSell, onListings }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -212,6 +212,12 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
 
         <div className="detail-share-row"><ShareCardButton card={card} price={latest} imageUrl={img} /></div>
+        {(onSell || onListings) && (
+          <div className="mkt-actions detail-marketplace-actions">
+            {onListings && <button type="button" className="btn-ghost" onClick={onListings}>Marketplace listings for this card</button>}
+            {onSell && <button type="button" className="btn-primary" onClick={onSell}>{collectionItem ? 'Sell yours' : 'Sell this card'}</button>}
+          </div>
+        )}
         <div className="segmented-tabs detail-tabs" role="tablist" aria-label="Card detail sections">
           {[['overview', 'Overview'], ['sales', 'Sales'], ['details', 'Details']].map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={detailPane === id}

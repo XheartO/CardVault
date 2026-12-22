@@ -62,7 +62,7 @@ export default function LegalPage({ page }) {
       <h2>Acceptable use</h2>
       <p>No fraud, counterfeit sales, harassment, spam, scraping, bulk image downloading, circumvention of security, or uploading content you do not have rights to share. Reviews must reflect real completed transactions; self-rating and review manipulation are prohibited.</p>
       <h2>Marketplace</h2>
-      <p>Marketplace transactions are not live yet. When they launch, additional seller, payment, shipping, and dispute terms will apply before any transaction. Season Zero pack creatures are virtual, earned in-app, and have no cash or real-world value.</p>
+      <p>Marketplace is an invite-only beta. IridesMint does not process payments, hold funds, or charge marketplace fees yet; buyer and seller arrange payment between themselves and assume that risk. List only cards you own, with your own photos of the exact card and honest condition. Sellers must ship with tracking after confirming payment; buyers confirm delivery before rating. Counterfeits, stolen goods, and misrepresented variants/grades are prohibited and may be removed. Season Zero pack creatures are virtual, earned in-app, and have no cash or real-world value.</p>
       <h2>Card names and images</h2>
       <p>Card names, artwork, team/league marks, and game properties belong to their respective owners. IridesMint is unofficial and is not endorsed by those owners. See <a href="/copyright">Copyright</a>.</p>
       <h2>Changes and termination</h2>
@@ -83,7 +83,7 @@ export default function LegalPage({ page }) {
       </ul>
       <p>Never send your password, API keys, or full payment-card details by email.</p>
       <h2>Known beta limits</h2>
-      <p>Some categories are thin, some card backs and prices are missing, marketplace checkout is not live, and push notifications are not wired yet. A missing price should say “Price pending,” never invent a number.</p>
+      <p>Some categories are thin, some card backs and prices are missing, marketplace payment processing is not live, and push notifications are not wired yet. A missing price should say “Price pending,” never invent a number.</p>
     </Shell>
   )
   if (page === 'delete-account') return (

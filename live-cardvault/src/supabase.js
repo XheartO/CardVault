@@ -1344,6 +1344,83 @@ export async function reportMessage(messageId) {
   }
 }
 
+// ---- Marketplace (migration 0028; invite-beta, no payment processing) ----
+
+const rpc = async (fn, body = {}) => (await api(`/rpc/${fn}`, { method: 'POST', body })).data
+
+export const getMarketplaceListings = (opts = {}) => rpc('get_marketplace_listings', {
+  p_search: opts.search || null,
+  p_category: opts.category || null,
+  p_seller_id: opts.sellerId || null,
+  p_card_id: opts.cardId || null,
+  p_sort: opts.sort || 'newest',
+  p_limit: opts.limit || 48,
+  p_offset: opts.offset || 0,
+}).then((r) => r?.listings || [])
+
+export const getMyMarketplace = () => rpc('get_my_marketplace')
+export const createMarketplaceListing = (body) => rpc('create_marketplace_listing', body)
+export const updateMarketplaceListing = (listingId, patch) => rpc('update_marketplace_listing', {
+  p_listing_id: listingId,
+  p_price: patch.price ?? null,
+  p_shipping_price: patch.shippingPrice ?? null,
+  p_shipping_method: patch.shippingMethod ?? null,
+  p_accepts_offers: patch.acceptsOffers ?? null,
+  p_description: patch.description ?? null,
+})
+export const endMarketplaceListing = (listingId) =>
+  rpc('end_marketplace_listing', { p_listing_id: listingId })
+export const buyMarketplaceListing = (listingId) =>
+  rpc('buy_marketplace_listing', { p_listing_id: listingId })
+export const makeMarketplaceOffer = (listingId, amount, message) =>
+  rpc('make_marketplace_offer', { p_listing_id: listingId, p_amount: amount, p_message: message || null })
+export const respondMarketplaceOffer = (offerId, action, counterAmount) =>
+  rpc('respond_marketplace_offer', {
+    p_offer_id: offerId, p_action: action, p_counter_amount: counterAmount ?? null,
+  })
+export const advanceMarketplaceTransaction = (transactionId, action, opts = {}) =>
+  rpc('advance_marketplace_transaction', {
+    p_transaction_id: transactionId, p_action: action,
+    p_carrier: opts.carrier || null, p_tracking_number: opts.trackingNumber || null,
+    p_reason: opts.reason || null,
+  })
+export const reportMarketplaceListing = (listingId, reason) =>
+  rpc('report_marketplace_listing', { p_listing_id: listingId, p_reason: reason })
+export const markMarketplaceNotificationsRead = () =>
+  rpc('mark_marketplace_notifications_read')
+
+export async function getCardVariants(cardId) {
+  const { data } = await api(
+    `/card_variants?select=${VARIANT_COLS}&card_id=eq.${cardId}&order=is_default.desc,variant_name.asc`,
+  )
+  return data || []
+}
+
+/** Upload seller listing photos into their own listing-photos folder.
+ * Downscaled JPEGs; returns storage paths for create_marketplace_listing. */
+export async function uploadListingPhotos(files) {
+  const s = await ensureAuth()
+  const paths = []
+  for (const file of files.slice(0, 8)) {
+    const blob = await downscaleImage(file).catch(() => file)
+    const path = `${s.user_id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`
+    const up = await fetch(`${BASE}/storage/v1/object/listing-photos/${path}`, {
+      method: 'POST',
+      headers: {
+        apikey: ANON, Authorization: `Bearer ${s.access_token}`,
+        'Content-Type': 'image/jpeg', 'x-upsert': 'false',
+      },
+      body: blob,
+    })
+    if (!up.ok) throw new Error(`Photo upload failed (${up.status})`)
+    paths.push(path)
+  }
+  return paths
+}
+
+export const listingPhotoUrl = (path) =>
+  path ? `${BASE}/storage/v1/object/public/listing-photos/${path}` : null
+
 // ---- Progression (server-authoritative; see migrations/2026-12-11-progression.sql) ----
 // The client never sends XP amounts or days. progress_sync() looks at verified
 // server-side rows and the server clock, and is safe to call any number of times.

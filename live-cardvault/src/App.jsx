@@ -17,6 +17,7 @@ import ExploreView from './ExploreView'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import { LiveCount, LiveDot } from './LiveCount.jsx'
 import MessagesView from './MessagesView'
+import MarketplaceView from './MarketplaceView.jsx'
 import ProfileHub from './features/profile/ProfileHub'
 import FounderBadge from './features/profile/FounderBadge.jsx'
 import CollectionHub from './features/collection/CollectionHub.jsx'
@@ -52,30 +53,22 @@ function spotPills(card) {
   return [...new Set(pills)]
 }
 
-/** Marketplace teaser (Dec 19): honest stub — not live, no listings.
- * Notify interest is a local-only toggle on this device; it does not
- * send anything or sign the user up for messages. */
-function MarketplaceComingSoon() {
-  const [interested, setInterested] = useState(() => {
-    try { return localStorage.getItem('iridesmint_marketplace_interest') === '1' } catch { return false }
-  })
-  function toggle() {
-    setInterested((v) => {
-      try { localStorage.setItem('iridesmint_marketplace_interest', v ? '0' : '1') } catch { /* private mode */ }
-      return !v
-    })
-  }
+/** Marketplace beta entry (Dec 22): live listings/offers/deals for
+ * invite-beta members. No payment processing or fees yet. */
+function MarketplaceEntry({ onOpen }) {
   return (
-    <section className="marketplace-soon" aria-label="Marketplace coming soon">
+    <section className="marketplace-soon" aria-label="Marketplace beta">
       <div className="marketplace-soon-head">
         <h2>Marketplace</h2>
-        <span className="marketplace-soon-badge">Coming soon</span>
+        <span className="marketplace-soon-badge">Invite beta</span>
       </div>
-      <p>Buy, sell, and trade right inside IridesMint — with seller XP and trust badges earned from real deals. Not live yet; your collection is getting ready first.</p>
-      <button type="button" className={interested ? 'marketplace-notify on' : 'marketplace-notify'} aria-pressed={interested} onClick={toggle}>
-        {interested ? '✓ You’re on the list on this device' : 'Notify me when it lands'}
+      <p>Buy, sell, and make offers right inside IridesMint — exact variant, raw or graded, seller photos, tracked deals, buyer/seller ratings. No IridesMint payment or fees yet.</p>
+      <button type="button" className="marketplace-notify on" onClick={() => onOpen('browse')}>
+        Browse listings
       </button>
-      <span className="marketplace-soon-note">Saved on this device only — no messages sent.</span>
+      <button type="button" className="marketplace-notify" onClick={() => onOpen('sell')}>
+        Sell a card
+      </button>
     </section>
   )
 }
@@ -97,7 +90,7 @@ function CardThumb({ cardId, className }) {
 /** Read-only public profile: header + stats + the owner's public
  * collection (safe columns only — never purchase_price or notes).
  * Tapping a card opens the existing CardDetail; no save/add buttons. */
-function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage, onOpenProfile }) {
+function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage, onOpenProfile, onMarketplace }) {
   const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
   const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
   const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
@@ -123,6 +116,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
           <FollowSocial userId={profile.id} onOpenProfile={onOpenProfile} onMessage={onMessage} />
           <PublicProgress userId={profile.id} />
           {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
+          {onMarketplace && <button className="btn-ghost message-btn" onClick={() => onMarketplace(profile)}>View marketplace listings</button>}
           <div className="stats">
             <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
             <div><b>{setCount}</b><span>sets</span></div>
@@ -205,6 +199,10 @@ export default function App() {
   const [exploreCategory, setExploreCategory] = useState(null)
   const [slide, setSlide] = useState(0)
   const [chatWith, setChatWith] = useState(null) // profile of the open chat
+  const [marketplacePane, setMarketplacePane] = useState('browse')
+  const [marketplaceSeller, setMarketplaceSeller] = useState(null)
+  const [marketplaceCard, setMarketplaceCard] = useState(null)
+  const [sellPreset, setSellPreset] = useState(null)
   const [unread, setUnread] = useState(0)
   const [collView, setCollView] = useState('grid') // grid | list | single | binder
   const [collFolder, setCollFolder] = useState(null) // null = my cards, 'sets' = Sets folder
@@ -443,6 +441,15 @@ export default function App() {
     setTab(t)
   }
 
+
+  function openMarketplace(pane = 'browse', opts = {}) {
+    setMarketplacePane(pane)
+    setMarketplaceSeller(opts.seller || null)
+    setMarketplaceCard(opts.cardId || null)
+    setSellPreset(opts.sellPreset || null)
+    setDetail(null)
+    goTab('marketplace')
+  }
 
   function scrollToProfileSetup() {
     setProfileSettingsOpen(false)
@@ -803,6 +810,8 @@ export default function App() {
           onBack={() => setDetail(null)}
           onSaved={() => { awardLocalXp('collection_add'); refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }}
           onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
+          onSell={() => openMarketplace('sell', { sellPreset: { card: detail.card, collectionItem: detail.collectionItem || null } })}
+          onListings={() => openMarketplace('browse', { cardId: detail.card.id })}
         />
       </div>
     )
@@ -881,6 +890,7 @@ export default function App() {
             onBack={closeProfile}
             onMessage={publicProfile && publicProfile.id !== uid ? (p) => { goTab('messages'); setChatWith(p) } : null}
             onOpenProfile={openProfile}
+            onMarketplace={(p) => openMarketplace('browse', { seller: p })}
             onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
           />
         )}
@@ -891,6 +901,7 @@ export default function App() {
               <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
               <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
+                <button onClick={() => openMarketplace('browse')} aria-label="Marketplace" title="Marketplace"><Icon name="tag" /></button>
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
                 <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
               </div>
@@ -1018,10 +1029,11 @@ export default function App() {
               </section>
             )}
             <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null); setCollectionPane('packs') }}>Open packs</button></section>
+            <MarketplaceEntry onOpen={openMarketplace} />
             <p className="muted small home-beta-note">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price.</p>
             </>)}
             {homePane === 'more' && (<>
-            <MarketplaceComingSoon />
+            <MarketplaceEntry onOpen={openMarketplace} />
             <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null); setCollectionPane('packs') }}>Open packs</button></section>
             </>)}
             {homePane === 'spotlight' && (<>
@@ -1321,6 +1333,21 @@ export default function App() {
           </div>
         )}
 
+        {!viewUser && tab === 'marketplace' && (
+          <MarketplaceView
+            uid={uid}
+            collection={collection}
+            history={history}
+            initialPane={marketplacePane}
+            sellerFilter={marketplaceSeller}
+            cardFilter={marketplaceCard}
+            sellPreset={sellPreset}
+            onMessage={(p) => { goTab('messages'); setChatWith(p) }}
+            onOpenProfile={openProfile}
+            onOpenCard={async (cardId) => { const c = await getCardById(cardId); if (c) setDetail({ card: c }) }}
+          />
+        )}
+
         {!viewUser && tab === 'messages' && (
           <MessagesView
             uid={uid}
@@ -1456,7 +1483,7 @@ export default function App() {
                           </>)}
                           {key === 'notification' && (<>
                             <p>Push notifications are not wired yet. These preferences are saved on this device only and do not send messages.</p>
-                            {[['messages', 'Messages'], ['priceDrops', 'Wishlist price drops'], ['marketplace', 'Marketplace launch']].map(([pref, label]) => (
+                            {[['messages', 'Messages'], ['priceDrops', 'Wishlist price drops'], ['marketplace', 'Marketplace offers & deals']].map(([pref, label]) => (
                               <div key={pref} className="settings-toggle-row">
                                 <span>{label}</span>
                                 <button type="button" role="switch" aria-checked={!!notificationPrefs[pref]} aria-label={label}
@@ -1464,9 +1491,9 @@ export default function App() {
                               </div>
                             ))}
                           </>)}
-                          {key === 'shipping' && <p><b>Coming with the marketplace.</b> No shipping address is collected yet, and there are no shipments to track.</p>}
-                          {key === 'payment' && <p><b>Coming with the marketplace.</b> No payment method is saved here yet. Never enter card details anywhere except a secure checkout when payments launch.</p>}
-                          {key === 'seller' && <p><b>Marketplace coming soon.</b> Seller record: 0 sales · 0 listings. Every seller starts at zero — no demo sales, no preview numbers.</p>}
+                          {key === 'shipping' && <p><b>Marketplace beta shipping:</b> sellers ship with tracking and enter it in Deals. No shipping address is collected in-app yet — arrange it in Messages, and never share more than the deal needs.</p>}
+                          {key === 'payment' && <p><b>No IridesMint payment yet.</b> Marketplace beta deals arrange payment between buyer and seller; IridesMint charges no fees and never holds money. Never enter card details in chat.</p>}
+                          {key === 'seller' && (<><p><b>Marketplace invite beta is live.</b> List from your collection, a scan, or manual lookup — exact variant, seller photos required.</p><button type="button" className="btn-primary" onClick={() => openMarketplace('sell')}>Sell a card</button></>)}
                           {key === 'about' && (<>
                             <p><b>IridesMint</b> — Point. Scan. Know. Version 1.0.0.</p>
                             <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
@@ -1481,7 +1508,7 @@ export default function App() {
                               <li>CollX-style profile and dedicated Settings view.</li>
                               <li>Season Zero packs, daily pack, scan streak and compact binder.</li>
                               <li>Founding OG and Beta insignia.</li>
-                              <li>Marketplace coming soon, radiating iridescent outlines and live catalog counter.</li>
+                              <li>Marketplace invite beta: listings, offers, tracked deals, ratings.</li>
                               <li>Scanner auto-crop, rotation, OCR boost and “Did you mean?” candidates.</li>
                             </ul>
                           )}
@@ -1605,21 +1632,19 @@ export default function App() {
                 {unread > 0 && <span className="badge">{unread}</span>}<span className="profile-chevron" aria-hidden="true">›</span>
               </button>
               {[
-                ['money', 'money', 'My Money', 'No IridesMint balance yet — the marketplace is not live. Your collection value above is separate.'],
-                ['listings', 'tag', 'My Listings', '0 listings. Marketplace coming soon; nothing is listed for sale yet.'],
-                ['purchases', 'bag', 'My Purchases', '0 purchases. Marketplace coming soon.'],
-                ['sales', 'tag', 'My Sales', '0 sales. Seller XP starts at zero until real, completed sales exist.'],
-                ['deals', 'cart', 'My Deals', '0 deals. Offers and trades arrive with the marketplace.'],
-                ['buyers', 'users', 'My Buyers', '0 buyers. Buyer tools arrive with the marketplace.'],
-              ].map(([key, icon, label, panel]) => (
-                <div key={key} className="profile-menu-wrap">
-                  <button type="button" className="profile-menu-row" aria-expanded={profileMenuSection === key}
-                    onClick={() => setProfileMenuSection(profileMenuSection === key ? null : key)}>
-                    <span className="profile-menu-icon"><Icon name={icon} size={27} /></span><span>{label}</span>
-                    <span className="settings-soon">Soon</span><span className="profile-chevron" aria-hidden="true">›</span>
-                  </button>
-                  {profileMenuSection === key && <div className="profile-menu-panel">{panel}</div>}
-                </div>
+                ['money', 'money', 'My Money', 'deals'],
+                ['listings', 'tag', 'My Listings', 'sell'],
+                ['purchases', 'bag', 'My Purchases', 'deals'],
+                ['sales', 'tag', 'My Sales', 'deals'],
+                ['deals', 'cart', 'My Deals', 'offers'],
+                ['buyers', 'users', 'My Buyers', 'offers'],
+              ].map(([key, icon, label, pane]) => (
+                <button key={key} type="button" className="profile-menu-row"
+                  onClick={() => openMarketplace(pane)}>
+                  <span className="profile-menu-icon"><Icon name={icon} size={27} /></span><span>{label}</span>
+                  <span className="settings-soon">Beta</span>
+                  <span className="profile-chevron" aria-hidden="true">›</span>
+                </button>
               ))}
             </nav>
             )}

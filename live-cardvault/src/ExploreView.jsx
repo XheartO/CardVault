@@ -12,7 +12,7 @@ import {
 } from './supabase'
 
 // Explore — browse the catalog, CollX Explore layout, CardVault theme.
-// Nothing here is "Shop": CardVault has no marketplace, so every row is a
+// Catalog rows are not listings; live listings live in Marketplace beta.
 // way to browse real catalog data. No grades, brands, cards or prices are
 // ever invented — every tile and count comes from live Supabase rows.
 
@@ -426,7 +426,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
             <p className="muted small">Browse public collectors and peek at what they are collecting.</p>
             <button type="button" className="btn-primary" onClick={() => setView({ kind: 'collectors' })}>Browse collectors</button>
           </section>
-          <p className="muted small">Browse the catalog — IridesMint marketplace is coming soon, so nothing here is for sale yet. Prices shown are real recorded sales; cards with no sales show no price.</p>
+          <p className="muted small">Browse the catalog — live beta listings are in Marketplace (Home → Marketplace). Prices shown are real recorded sales; cards with no sales show no price.</p>
           </>)}
         </div>
       )}

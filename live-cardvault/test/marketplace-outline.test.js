@@ -6,13 +6,13 @@ const path = require('node:path')
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8')
 const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8')
 
-test('Home has honest Marketplace coming soon teaser', () => {
-  assert.match(app, /MarketplaceComingSoon/)
-  assert.match(app, /Coming soon/)
-  assert.match(app, /Not live yet/)
-  assert.match(app, /seller XP and trust/)
-  assert.match(app, /Saved on this device only/)
-  assert.doesNotMatch(app, /marketplace-soon[\s\S]{0,400}Latest sale/)
+test('Home has honest Marketplace invite-beta entry', () => {
+  assert.match(app, /MarketplaceEntry/)
+  assert.match(app, /Invite beta/)
+  assert.match(app, /Browse listings/)
+  assert.match(app, /Sell a card/)
+  assert.match(app, /No IridesMint payment or fees yet/)
+  assert.doesNotMatch(app, /Marketplace coming soon/)
 })
 
 test('radiating iridescent outlines cover categories and surfaces', () => {

@@ -35,7 +35,7 @@ test('settings: dedicated view, back, exact rows in order, honest panels', () =>
     assert.ok(next > at, label)
     at = next
   }
-  for (const marker of ['Push notifications are not wired yet', 'saved on this device only', 'No shipping address is collected yet', 'No payment method is saved here yet', '0 sales · 0 listings', 'purged after 90 days', 'Priority Chat', 'Collection export is not available yet', 'IridesMint Pro is coming soon', 'no payment will be taken here']) {
+  for (const marker of ['Push notifications are not wired yet', 'saved on this device only', 'Marketplace beta shipping', 'No IridesMint payment yet', 'Marketplace invite beta is live', 'purged after 90 days', 'Priority Chat', 'Collection export is not available yet', 'IridesMint Pro is coming soon', 'no payment will be taken here']) {
     assert.ok(app.includes(marker), marker)
   }
   assert.match(app, /key === 'chat' \? goTab\('messages'\)/)

@@ -1258,3 +1258,43 @@ h2{font-size:17px;margin:14px 0 8px}
 .explore-collectors-cta .spot-head h2{margin-top:0}
 .home-scrolley .home-beta-note,.explore-scrolley>p.muted.small{margin:18px 2px 8px;line-height:1.5}
 @media (max-width:360px){.home-scrolley .row-tile,.explore-scrolley .row-tile{flex-basis:118px}.home-spotlight-preview{gap:10px}}
+
+/* Marketplace beta (Dec 22): listings/offers/deals, identity preserved */
+.marketplace,.mkt-detail{padding-bottom:24px}
+.mkt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:8px 0 12px}
+.mkt-head h1{margin:0}
+.mkt-tabs{overflow-x:auto;scrollbar-width:none}
+.mkt-tabs .segmented-tab{flex:1 0 auto;min-height:44px}
+.mkt-browse-tools{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0}
+.mkt-browse-tools select{min-height:44px}
+.mkt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mkt-card{display:flex;flex-direction:column;gap:5px;text-align:left;padding:10px;border-radius:16px;color:var(--text);background:var(--surface,#12121c);border:1px solid rgba(255,255,255,.12);min-height:44px}
+.mkt-card-img-wrap{display:block;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.05)}
+.mkt-card-img{width:100%;height:100%;object-fit:cover;display:block}
+.mkt-card-title{font-weight:800;line-height:1.25}
+.mkt-card-meta,.mkt-seller-line{font-size:12px;color:var(--muted);line-height:1.35}
+.mkt-card-price{font-size:18px;font-weight:900}
+.mkt-status{align-self:flex-start;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#67e8f9;border:1px solid rgba(34,211,238,.5);border-radius:999px;padding:3px 8px}
+.mkt-detail-photo{position:relative;border-radius:18px;overflow:hidden;background:rgba(255,255,255,.05);margin:10px 0}
+.mkt-detail-photo img{width:100%;max-height:62dvh;object-fit:contain;display:block}
+.mkt-photo-dots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:6px}
+.mkt-detail-price{font-size:28px;font-weight:900;margin:8px 0}
+.mkt-desc{white-space:pre-wrap;line-height:1.55}
+.mkt-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.mkt-actions input{min-height:44px;flex:1 1 130px}
+.mkt-actions button{min-height:44px}
+.mkt-offer-form,.mkt-sell-form{display:grid;gap:12px;margin-top:14px}
+.mkt-offer-form label,.mkt-sell-form label{display:grid;gap:6px;font-weight:700}
+.mkt-sell-form input,.mkt-sell-form select,.mkt-sell-form textarea,.mkt-offer-form input{min-height:44px;width:100%;box-sizing:border-box}
+.mkt-check{display:flex!important;grid-template-columns:auto 1fr;align-items:center}
+.mkt-check input{width:auto}
+.mkt-row-panel{margin:10px 0}
+.mkt-row-main{display:flex;gap:12px;align-items:center;text-align:left;width:100%;background:none;border:0;color:inherit;padding:0;min-height:44px}
+.mkt-unread{outline:1px solid rgba(34,211,238,.55)}
+.mkt-review{display:grid;gap:8px;margin-top:12px}
+.mkt-stars{display:flex;gap:4px}
+.mkt-star-btn{background:none;border:0;font-size:34px;line-height:1;min-width:44px;min-height:44px;cursor:pointer;color:rgba(255,255,255,.28)}
+.mkt-star-btn.full{color:#fbbf24}
+.detail-marketplace-actions{margin:12px 0}
+@media (min-width:640px){.mkt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.mkt-browse-tools{grid-template-columns:2fr 1fr 1fr}}
+@media (max-width:360px){.mkt-grid{grid-template-columns:1fr 1fr;gap:8px}.mkt-card{padding:8px}}
