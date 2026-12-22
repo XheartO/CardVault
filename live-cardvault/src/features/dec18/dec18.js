@@ -27,7 +27,7 @@ export function homeValueSummary(collection, prices, { historyRows = [], snapsho
     const cid = cardIdOf(item)
     const qty = qtyOf(item)
     if (cid != null) qtyByCard.set(String(cid), (qtyByCard.get(String(cid)) || 0) + qty)
-    const p = num(prices?.[cid])
+    const p = num(prices?.[item?.id]) ?? num(prices?.[cid])
     if (p == null) unpricedCount += qty
     else { total += p * qty; pricedCount += qty }
   }

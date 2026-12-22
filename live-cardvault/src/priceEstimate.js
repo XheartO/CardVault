@@ -61,9 +61,42 @@ function isGraded(row) {
   return !!(row?.grade_company || row?.grade)
 }
 
-function gradeLabel(row) {
-  return [row?.grade_company, row?.grade].filter(Boolean).join(' ') || 'Graded'
+/** Normalize a grading company: "psa" / "P.S.A." -> "PSA". Unknown stays
+ * unknown — a grade with no company is never assumed to be PSA. */
+export function normalizeGradeCompany(company) {
+  const clean = String(company || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return clean || null
 }
+
+/** Normalize a grade value: 10, "10.0", "10 GEM MT" -> "10"; "9.5" stays
+ * "9.5"; non-numeric labels ("Authentic", "Authentic Altered") keep their
+ * own identity and never collapse into a numeric grade. */
+export function normalizeGrade(grade) {
+  if (grade == null || grade === '') return null
+  const text = String(grade).trim()
+  const numeric = text.match(/^(\d+(?:\.\d+)?)\b/)
+  if (numeric) {
+    const n = Number(numeric[1])
+    if (Number.isFinite(n)) return Number.isInteger(n) ? String(n) : String(n)
+  }
+  return text.replace(/\s+/g, ' ')
+}
+
+export function gradeKey(company, grade) {
+  const c = normalizeGradeCompany(company)
+  const g = normalizeGrade(grade)
+  return c && g ? `${c}:${g}` : null
+}
+
+function gradeLabel(row) {
+  const company = normalizeGradeCompany(row?.grade_company)
+  const grade = normalizeGrade(row?.grade)
+  return [company, grade].filter(Boolean).join(' ') || 'Graded'
+}
+
+/** The full PSA ladder Travis asked for: Raw is separate, then PSA 1..10,
+ * each priced only from its own exact-grade observations. */
+export const PSA_GRADES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
 
 function variantMatches(row, selectedVariant, variants) {
   if (!selectedVariant) return true
@@ -92,7 +125,20 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
   if (!clean.length) return null
 
   const currency = chooseCurrency(clean)
-  const sameCurrency = clean.filter((row) => String(row.currency || 'USD').toUpperCase() === currency)
+  const sameCurrencyAll = clean.filter((row) => String(row.currency || 'USD').toUpperCase() === currency)
+  // Completed sales and asking/market prices are different evidence and
+  // are never averaged together: auction/sold observations win outright;
+  // fixed asks / market snapshots are a labelled fallback only.
+  const basisOf = (row) => {
+    const t = String(row.sale_type || '').toLowerCase()
+    if (['auction', 'sold', 'sale', 'completed'].includes(t)) return 'auction'
+    if (['fixed', 'market', 'ask', 'asking', 'listing'].includes(t)) return 'market'
+    return 'recorded'
+  }
+  const auctions = sameCurrencyAll.filter((row) => basisOf(row) === 'auction')
+  const recorded = sameCurrencyAll.filter((row) => basisOf(row) === 'recorded')
+  const sameCurrency = auctions.length ? auctions : (recorded.length ? recorded : sameCurrencyAll)
+  const basis = auctions.length ? 'auction' : (recorded.length ? 'recorded' : 'market')
   const recent = sameCurrency.filter((row) => row._at != null && now - row._at <= 180 * DAY_MS)
   // Prefer the last 180 days; if everything is older, still show the
   // latest sample but mark it stale instead of hiding the only evidence.
@@ -103,14 +149,16 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
   const high = sample.length >= 4 ? quantile(prices, 0.75) : prices[prices.length - 1]
   const latestAt = Math.max(...sample.map((row) => row._at || 0)) || null
   const ageDays = latestAt ? Math.max(0, Math.floor((now - latestAt) / DAY_MS)) : null
-  const stale = ageDays == null || ageDays > 90
+  const freshness = ageDays == null ? 'unknown' : ageDays <= 7 ? 'fresh' : ageDays <= 30 ? 'aging' : 'stale'
+  const stale = freshness === 'stale' || freshness === 'unknown'
   const sources = [...new Set(sample.map((row) => friendlyPriceSource(row.source)))]
   const verifiedCount = sample.filter((row) => row.is_verified === true).length
   const spreadRatio = estimate > 0 ? (high - low) / estimate : Infinity
 
   let confidence = 'Low'
-  if (sample.length >= 8 && ageDays != null && ageDays <= 45 && spreadRatio <= 0.75) confidence = 'High'
+  if (basis === 'auction' && sample.length >= 8 && ageDays != null && ageDays <= 30 && spreadRatio <= 0.75) confidence = 'High'
   else if (sample.length >= 3 && ageDays != null && ageDays <= 90 && spreadRatio <= 1.25) confidence = 'Medium'
+  if (basis === 'market' && confidence === 'High') confidence = 'Medium'
   // Current catalog observations are unverified; do not claim high
   // confidence until a verified source (e.g. CardSight) backs the sample.
   if (verifiedCount === 0 && confidence === 'High') confidence = 'Medium'
@@ -126,7 +174,10 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
     latest: sample[0],
     latestAt,
     ageDays,
+    freshness,
     stale,
+    basis,
+    basisLabel: basis === 'auction' ? 'completed auction sales' : basis === 'market' ? 'asking / market prices (not completed sales)' : 'recorded observations',
     sources,
     verifiedCount,
     unverified: verifiedCount === 0,
@@ -139,14 +190,36 @@ function gradedSummaries(rows, now) {
   const groups = new Map()
   for (const row of rows || []) {
     if (!isGraded(row)) continue
-    const key = gradeLabel(row)
+    // Exact company + exact grade only: PSA 5 never borrows PSA 6/10,
+    // BGS 9.5 never borrows PSA 9, Authentic never borrows a number.
+    const key = gradeKey(row.grade_company, row.grade) || `unknown:${gradeLabel(row)}`
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(row)
   }
-  return [...groups.entries()]
-    .map(([label, group]) => ({ label, ...summarizeRows(group, { now, kind: 'graded' }) }))
+  return [...groups.values()]
+    .map((group) => ({
+      label: gradeLabel(group[0]),
+      gradeCompany: normalizeGradeCompany(group[0].grade_company),
+      grade: normalizeGrade(group[0].grade),
+      ...summarizeRows(group, { now, kind: 'graded' }),
+    }))
     .filter((row) => row.estimate != null)
-    .sort((a, b) => (b.latestAt || 0) - (a.latestAt || 0) || b.sampleSize - a.sampleSize)
+    .sort((a, b) => String(a.gradeCompany || '').localeCompare(String(b.gradeCompany || ''))
+      || (Number(a.grade) || 99) - (Number(b.grade) || 99)
+      || String(a.grade).localeCompare(String(b.grade)))
+}
+
+/** Raw + PSA 1..10 ladder. Missing grades are null (honest pending),
+ * never filled from an adjacent grade or from raw. */
+export function psaGradeLadder(graded) {
+  const byGrade = new Map((graded || [])
+    .filter((row) => row.gradeCompany === 'PSA')
+    .map((row) => [row.grade, row]))
+  return PSA_GRADES.map((grade) => ({
+    grade,
+    label: `PSA ${grade}`,
+    summary: byGrade.get(grade) || null,
+  }))
 }
 
 function historyPoints(history, selectedVariant, variants, currency) {
@@ -170,6 +243,8 @@ export function summarizePriceEstimate({
   variants = [],
   history = [],
   selectedVariantId = null,
+  selectedGradeCompany = null,
+  selectedGrade = null,
   now = Date.now(),
 } = {}) {
   const sortedVariants = [...(variants || [])].sort((a, b) => Number(!!b.is_default) - Number(!!a.is_default) || variantLabel(a).localeCompare(variantLabel(b)))
@@ -180,7 +255,15 @@ export function summarizePriceEstimate({
   const variantRows = (observations || []).filter((row) => variantMatches(row, selectedVariant, sortedVariants))
   const raw = summarizeRows(variantRows.filter((row) => !isGraded(row)), { now, kind: 'raw' })
   const graded = gradedSummaries(variantRows, now)
-  const headline = raw || graded[0] || null
+  const psaLadder = psaGradeLadder(graded)
+  const wantedGradeKey = gradeKey(selectedGradeCompany, selectedGrade)
+  const selectedGraded = wantedGradeKey
+    ? graded.find((row) => gradeKey(row.gradeCompany, row.grade) === wantedGradeKey) || null
+    : null
+  // A graded copy headlines its exact grade or honest pending — never raw,
+  // never an adjacent grade. An ungraded scan headlines raw; graded-only
+  // data stays a clearly labelled graded reference.
+  const headline = wantedGradeKey ? selectedGraded : (raw || graded[0] || null)
   const currency = headline?.currency || 'USD'
   const points = historyPoints(history, selectedVariant, sortedVariants, currency)
 
@@ -196,6 +279,7 @@ export function summarizePriceEstimate({
       estimate: summary?.estimate ?? null,
       currency: summary?.currency || 'USD',
       kind: summary?.kind || null,
+      gradeLabel: summary?.kind === 'graded' ? summary.label : null,
       priced: !!summary,
     }
   })
@@ -207,6 +291,10 @@ export function summarizePriceEstimate({
     variantOptions,
     raw,
     graded,
+    psaLadder,
+    selectedGradeCompany: normalizeGradeCompany(selectedGradeCompany),
+    selectedGrade: normalizeGrade(selectedGrade),
+    selectedGraded,
     headline,
     hasPrice: !!headline,
     history: points,
@@ -215,7 +303,9 @@ export function summarizePriceEstimate({
     allObservationCount: (observations || []).length,
     pendingReason: headline
       ? ''
-      : selectedVariant && !selectedVariant.is_default && (observations || []).length
+      : wantedGradeKey
+        ? `No exact ${normalizeGradeCompany(selectedGradeCompany)} ${normalizeGrade(selectedGrade)} price observations for this variant yet. Adjacent grades are not substituted.`
+        : selectedVariant && !selectedVariant.is_default && (observations || []).length
         ? `No price observations for the ${variantLabel(selectedVariant)} variant yet.`
         : 'This card has no market-price observations yet.',
   }
@@ -230,8 +320,8 @@ export function compactPriceEstimate(summary) {
     estimate: h.estimate,
     currency: h.currency,
     kind: h.kind,
-    label: h.kind === 'raw' ? 'Est. raw value' : 'Graded reference',
-    detail: `${h.confidence} confidence · ${h.sampleSize} observation${h.sampleSize === 1 ? '' : 's'}${h.stale ? ' · stale' : ''}${h.unverified ? ' · unverified' : ''}`,
+    label: h.kind === 'raw' ? 'Est. raw value' : `${h.label || 'Graded'} reference`,
+    detail: `${h.confidence} confidence · ${h.sampleSize} observation${h.sampleSize === 1 ? '' : 's'} · ${h.freshness || 'unknown'}${h.basis === 'market' ? ' · asking/market, not completed sales' : ''}${h.unverified ? ' · unverified' : ''}`,
   }
 }
 
@@ -250,11 +340,12 @@ export function formatMoney(value, currency = 'USD') {
 }
 
 export function freshnessLabel(summary, now = Date.now()) {
-  if (!summary?.latestAt) return 'Freshness unknown'
+  if (!summary?.latestAt) return 'Freshness unknown · stale'
   const days = Math.max(0, Math.floor((now - summary.latestAt) / DAY_MS))
-  if (days === 0) return 'Latest observation today'
-  if (days === 1) return 'Latest observation yesterday'
-  if (days < 30) return `Latest observation ${days} days ago`
+  const band = days <= 7 ? 'Fresh' : days <= 30 ? 'Aging' : 'Stale'
+  if (days === 0) return `${band} · latest observation today`
+  if (days === 1) return `${band} · latest observation yesterday`
+  if (days < 30) return `${band} · latest observation ${days} days ago`
   const months = Math.max(1, Math.round(days / 30))
-  return `Latest observation ${months} month${months === 1 ? '' : 's'} ago${summary.stale ? ' · stale' : ''}`
+  return `${band} · latest observation ${months} month${months === 1 ? '' : 's'} ago`
 }

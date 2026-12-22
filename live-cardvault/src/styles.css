@@ -1217,3 +1217,22 @@ h2{font-size:17px;margin:14px 0 8px}
 @media (max-width:360px){.home-summary{grid-template-columns:1fr}.card-guide{min-width:170px}.scan-control-bar{padding-inline:10px}.gallery-btn{width:54px!important}}
 @media (max-height:700px){.viewfinder{min-height:320px}.card-guide{top:44%}}
 @media (prefers-reduced-motion:reduce){.capture-flash{animation:none;opacity:0}.scan-line{animation:none!important}}
+
+/* Global in-app Back bar (Dec 22): sticky, in-flow, never overlays the
+   bottom nav, scan FAB, or card detail photo. */
+.app-back-bar { position: sticky; top: 0; z-index: 40; display: flex; padding: 8px 0 4px; background: linear-gradient(180deg, rgba(11,11,16,.96), rgba(11,11,16,.82)); backdrop-filter: blur(8px); }
+.app-back-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255,255,255,.06); color: var(--text, #fff); font: inherit; font-weight: 700; cursor: pointer; }
+.app-back-btn:active { transform: scale(.98); }
+.app-back-btn:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+
+/* Raw -> PSA 10 exact-grade ladder */
+.price-grade-ladder { margin-top: 14px; border: 1px solid var(--border); border-radius: 16px; padding: 12px; background: rgba(255,255,255,.03); }
+.price-grade-ladder-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.price-grade-ladder-head h3 { margin: 0; font-size: 16px; }
+.price-grade-ladder-head span { color: var(--muted); font-size: 12px; }
+.price-grade-ladder ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.price-grade-ladder li { display: grid; grid-template-columns: 64px 1fr; column-gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.03); }
+.price-grade-ladder li.on { outline: 1px solid var(--accent2); background: rgba(217,70,239,.10); }
+.price-grade-ladder li span { font-weight: 800; }
+.price-grade-ladder li b { text-align: right; font-size: 17px; }
+.price-grade-ladder li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.35; }

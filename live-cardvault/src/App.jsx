@@ -28,11 +28,13 @@ import { brandLeaf } from './brandLeaf'
 import MemberGate from './MemberGate.jsx'
 import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
+import { summarizePriceEstimate } from './priceEstimate.js'
 import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
 import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_GATE_STATES } from './memberGate.js'
 import { todaysSpotlight } from './spotlight'
 import { catalogCategoryLabel } from './scanQuality.js'
+import { goBack, registerBackHandler, subscribeBack } from './navigation.js'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
 // pick resolves live (set lookup or player identify), prices fetched live.
@@ -235,6 +237,10 @@ export default function App() {
   const [profilePane, setProfilePane] = useState('overview') // overview | progress | scans
   const [profileCustom, setProfileCustom] = useState(() => readCustomization())
   const [profileShareMsg, setProfileShareMsg] = useState('')
+  const [backUi, setBackUi] = useState({ canGoBack: false, label: 'Back', visible: false })
+  const tabHistoryRef = useRef([])
+  const profileReturnTabRef = useRef('explore')
+  const openSetReturnRef = useRef(null)
   const [notificationPrefs, setNotificationPrefs] = useState(() => {
     try { return { messages: true, priceDrops: false, marketplace: false, ...JSON.parse(localStorage.getItem('iridesmint_notification_prefs') || '{}') } }
     catch { return { messages: true, priceDrops: false, marketplace: false } }
@@ -264,6 +270,35 @@ export default function App() {
     window.addEventListener('click', remember, true)
     return () => window.removeEventListener('click', remember, true)
   }, [])
+
+  useEffect(() => subscribeBack((next) => setBackUi((prev) => (
+    prev.canGoBack === next.canGoBack && prev.label === next.label && prev.visible === next.visible ? prev : next
+  ))), [])
+
+  // Browser Back and native Android Back run the same in-app back stack.
+  useEffect(() => {
+    if (!memberReady) return undefined
+    try { window.history.pushState({ iridesmintBack: true }, '', window.location.href) } catch { /* private mode */ }
+    const onPopState = () => {
+      if (goBack()) {
+        try { window.history.pushState({ iridesmintBack: true }, '', window.location.href) } catch { /* ignore */ }
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    let nativeHandle = null
+    let cancelled = false
+    Promise.all([import('@capacitor/core'), import('@capacitor/app')]).then(async ([core, appPlugin]) => {
+      if (cancelled || !core.Capacitor.isNativePlatform()) return
+      nativeHandle = await appPlugin.App.addListener('backButton', () => {
+        if (!goBack()) appPlugin.App.exitApp()
+      })
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+      window.removeEventListener('popstate', onPopState)
+      nativeHandle?.remove?.()
+    }
+  }, [memberReady])
 
   async function refreshMemberState({ recoveryDone = false } = {}) {
     setAuthLoading(true)
@@ -382,11 +417,22 @@ export default function App() {
   function openProfile(username) {
     const name = String(username || '').trim().toLowerCase()
     if (!name) return
+    if (!viewUser) profileReturnTabRef.current = tab
     window.location.hash = `#/u/${name}`
     setViewUser(name)
   }
 
-  function goTab(t) {
+  function closeProfile() {
+    setViewUser(null)
+    if (window.location.hash.startsWith('#/u/')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setTab(profileReturnTabRef.current || 'explore')
+    window.scrollTo(0, 0)
+  }
+
+  function goTab(t, { recordHistory = true } = {}) {
+    if (recordHistory && t !== tab && !viewUser) {
+      tabHistoryRef.current = [...tabHistoryRef.current.slice(-9), tab]
+    }
     setChatWith(null)
     setProfileSettingsOpen(false)
     setSettingsSection(null)
@@ -553,7 +599,37 @@ export default function App() {
       if (sid) bySet[sid] = (bySet[sid] || 0) + 1
     }
     setOwnedBySet(bySet)
-    setCollPrices(await getLatestPrices(items.map((i) => i.card_id)))
+    // Item-specific valuation: exact variant + exact grade (or raw).
+    // Keyed by collection item id so two copies of one card at PSA 5 and
+    // PSA 10 never share a price.
+    const priceData = await getPriceEstimateDataForCards(items.map((i) => i.card_id)).catch(() => ({}))
+    const itemPrices = {}
+    for (const item of items) {
+      const data = priceData[item.card_id] || { variants: [], observations: [], history: [] }
+      const summary = summarizePriceEstimate({
+        observations: data.observations,
+        variants: data.variants,
+        history: data.history,
+        selectedVariantId: item.variant_id || null,
+        selectedGradeCompany: item.grade_company || null,
+        selectedGrade: item.grade || null,
+      })
+      itemPrices[item.id] = summary.headline && summary.headline.currency === 'USD'
+        ? {
+            sale_price: summary.headline.estimate,
+            currency: summary.headline.currency,
+            grade_company: item.grade_company || null,
+            grade: item.grade || null,
+            variant_id: summary.selectedVariantId,
+            source: summary.headline.sources.join(', '),
+            observed_at: summary.headline.latestAt ? new Date(summary.headline.latestAt).toISOString() : null,
+            confidence: summary.headline.confidence,
+            freshness: summary.headline.freshness,
+            basis: summary.headline.basis,
+          }
+        : null
+    }
+    setCollPrices(itemPrices)
     // Own photos: a scan session that identified this card carries the photo
     // the user actually took. Newest session wins; otherwise the tile falls
     // back to the reference image.
@@ -647,6 +723,45 @@ export default function App() {
     } catch (e) { setLookupMsg(`Lookup failed: ${e.message}`) }
   }
 
+  // Shared back stack: detail/chat/settings keep their own on-screen back
+  // buttons (visible:false here) while browser/native Back still work;
+  // nested screens without a local button show the global Back bar.
+  useEffect(() => {
+    if (!memberReady) return undefined
+    const offs = []
+    if (detail != null) offs.push(registerBackHandler('app-detail', () => setDetail(null), { priority: 100, label: 'Back', visible: false }))
+    if (chatWith) offs.push(registerBackHandler('app-chat', () => setChatWith(null), { priority: 90, label: 'Back to messages', visible: false }))
+    if (viewUser) offs.push(registerBackHandler('app-profile', closeProfile, { priority: 80, label: 'Back', visible: false }))
+    if (profileSettingsOpen) offs.push(registerBackHandler('app-settings', () => {
+      if (settingsSection) setSettingsSection(null)
+      else setProfileSettingsOpen(false)
+    }, { priority: 70, label: 'Back to profile', visible: false }))
+    if (openSet) offs.push(registerBackHandler('app-open-set', () => {
+      const ret = openSetReturnRef.current
+      setOpenSet(null)
+      if (ret?.tab && ret.tab !== 'collection') { setTab(ret.tab); setCollFolder(ret.collFolder ?? null) }
+    }, { priority: 60, label: 'Back' }))
+    else if (tab === 'collection' && collFolder === 'sets') {
+      offs.push(registerBackHandler('app-sets', () => setCollFolder(null), { priority: 55, label: 'Back to My Collection' }))
+    }
+    if (tab === 'home' && searchResults) offs.push(registerBackHandler('app-home-search', () => doSearch(''), { priority: 50, label: 'Back' }))
+    if (selected) offs.push(registerBackHandler('app-selecting', stopSelecting, { priority: 45, label: 'Back' }))
+    if (addMenu) offs.push(registerBackHandler('app-add-menu', () => setAddMenu(false), { priority: 45, label: 'Back' }))
+    if (tabHistoryRef.current.length) {
+      offs.push(registerBackHandler('app-tab-history', () => {
+        const prev = tabHistoryRef.current[tabHistoryRef.current.length - 1]
+        tabHistoryRef.current = tabHistoryRef.current.slice(0, -1)
+        setChatWith(null); setProfileSettingsOpen(false); setSettingsSection(null)
+        setSelected(null); setConfirmBulk(false); setBulkMsg('')
+        setTab(prev || 'home')
+        window.scrollTo(0, 0)
+      }, { priority: 10, label: 'Back' }))
+    } else if (tab !== 'home') {
+      offs.push(registerBackHandler('app-tab-home', () => goTab('home', { recordHistory: false }), { priority: 10, label: 'Back' }))
+    }
+    return () => offs.forEach((off) => off())
+  }, [memberReady, detail, chatWith, viewUser, profileSettingsOpen, settingsSection, openSet, tab, collFolder, searchResults, selected, addMenu])
+
   const legalPage = typeof window !== 'undefined' ? legalRouteFromPath(window.location.pathname) : null
   if (legalPage) return <LegalPage page={legalPage} />
 
@@ -699,7 +814,7 @@ export default function App() {
     const c = it.cards || {}
     const q = collSearch.trim().toLowerCase()
     if (q && !(`${c.card_number || ''} ${c.subject_name || ''} ${c.name || ''} ${c.set_name || ''}`.toLowerCase().includes(q))) return false
-    const p = collPrices[it.card_id]?.sale_price
+    const p = collPrices[it.id]?.sale_price
     if (collPriceFilter === 'Priced only' && !p) return false
     if (collPriceFilter === 'Unpriced only' && p) return false
     if (collType === 'Rookies only' && !c.is_rookie) return false
@@ -709,22 +824,22 @@ export default function App() {
     if (collType === 'Pokémon' && !/pok/i.test(`${c.category || ''} ${c.sport || ''} ${c.set_name || ''}`)) return false
     return true
   })
-  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collPrices[b.card_id]?.sale_price) || -1) - (Number(collPrices[a.card_id]?.sale_price) || -1))
-  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.card_id]?.sale_price) || Infinity) - (Number(collPrices[b.card_id]?.sale_price) || Infinity))
+  if (collSort === 'Value: high to low') collFiltered.sort((a, b) => (Number(collPrices[b.id]?.sale_price) || -1) - (Number(collPrices[a.id]?.sale_price) || -1))
+  else if (collSort === 'Value: low to high') collFiltered.sort((a, b) => (Number(collPrices[a.id]?.sale_price) || Infinity) - (Number(collPrices[b.id]?.sale_price) || Infinity))
   else if (collSort === 'Name A–Z') collFiltered.sort((a, b) => String(a.cards?.subject_name || '').localeCompare(String(b.cards?.subject_name || '')))
   else if (collSort === 'Card number') collFiltered.sort((a, b) => cardNumberSort(a.cards?.card_number, b.cards?.card_number))
-  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.card_id]?.sale_price) || 0) * (it.quantity || 1), 0)
+  const collFilteredValue = collFiltered.reduce((sum, it) => sum + (Number(collPrices[it.id]?.sale_price) || 0) * (it.quantity || 1), 0)
   const collCount = collFiltered.reduce((sum, it) => sum + (it.quantity || 1), 0)
   // Only what is visible can be removed, so a filter never hides a deletion.
   const selectedIds = selected ? collFiltered.filter((it) => selected.has(it.id)).map((it) => it.id) : []
-  const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.card_id]?.sale_price).length
+  const collFilteredUnpriced = collFiltered.filter((it) => !collPrices[it.id]?.sale_price).length
 
 
   // Profile header stats/chips: real collection, price, set, scan and
   // customization data only. No follower counts exist in the backend yet.
   const profileItemCount = (collection || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)
-  const profilePricedItems = (collection || []).filter((it) => Number(collPrices[it.card_id]?.sale_price) > 0)
-  const profileCollectionValue = profilePricedItems.reduce((sum, it) => sum + Number(collPrices[it.card_id].sale_price) * (Number(it.quantity) || 1), 0)
+  const profilePricedItems = (collection || []).filter((it) => Number(collPrices[it.id]?.sale_price) > 0)
+  const profileCollectionValue = profilePricedItems.reduce((sum, it) => sum + Number(collPrices[it.id].sale_price) * (Number(it.quantity) || 1), 0)
   const profileUnpricedCount = Math.max(0, (collection?.length || 0) - profilePricedItems.length)
   const profileIncomplete = !!(myProfile && secureUser && (!myProfile.username || secureUser.is_anonymous))
   const collectingChips = (() => {
@@ -750,13 +865,20 @@ export default function App() {
     <div className="app">
       <UnlockToast />
       <main className="main">
+        {backUi.visible && backUi.canGoBack && (
+          <div className="app-back-bar">
+            <button type="button" className="app-back-btn" aria-label={backUi.label} onClick={() => goBack()}>
+              <Icon name="back" size={22} /><span>{backUi.label}</span>
+            </button>
+          </div>
+        )}
         {viewUser && (
           <PublicProfileView
             username={viewUser}
             profile={publicProfile}
             collection={publicCollection}
             err={publicErr}
-            onBack={() => goTab('explore')}
+            onBack={closeProfile}
             onMessage={publicProfile && publicProfile.id !== uid ? (p) => { goTab('messages'); setChatWith(p) } : null}
             onOpenProfile={openProfile}
             onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
@@ -942,7 +1064,7 @@ export default function App() {
           <>
           <ExploreView
             onDetail={(card) => setDetail({ card })}
-            onOpenSet={async (set) => { await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
+            onOpenSet={async (set) => { openSetReturnRef.current = { tab: 'explore', collFolder: null }; await openSetDetail(set); setTab('collection'); setCollFolder('sets') }}
             onOpenProfile={openProfile}
             initialCategory={exploreCategory}
           />
@@ -950,7 +1072,6 @@ export default function App() {
         )}
         {!viewUser && tab === 'collection' && collFolder === 'sets' && (
           <div className="sets">
-            <button className="btn-ghost" onClick={() => setCollFolder(null)}>‹ My Collection</button>
             <h1>Sets</h1>
             {!openSet && (
               <>
@@ -961,7 +1082,7 @@ export default function App() {
                 {!sets && <p className="muted">Loading sets…</p>}
                 {sets?.length === 0 && <p className="muted">No sets in the catalog yet.</p>}
                 {sets?.filter((s) => !setListFilter || [s.season, s.manufacturer, s.name].filter(Boolean).join(' ').toLowerCase().includes(setListFilter.toLowerCase())).map((s) => (
-                  <button key={s.id} className="set-row" onClick={() => openSetDetail(s)}>
+                  <button key={s.id} className="set-row" onClick={() => { openSetReturnRef.current = { tab: 'collection', collFolder: 'sets' }; openSetDetail(s) }}>
                     <span><b>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</b><br /><span className="muted">{setCounts[s.id] ?? '…'} cards{ownedBySet[s.id] ? ` · ${ownedBySet[s.id]} owned` : ''}</span></span>
                     <span>›</span>
                   </button>
@@ -970,7 +1091,6 @@ export default function App() {
             )}
             {openSet && (
               <div>
-                <button className="btn-ghost" onClick={() => setOpenSet(null)}>‹ All sets</button>
                 <h2>{[openSet.set.season, openSet.set.manufacturer, openSet.set.name].filter(Boolean).join(' ')}</h2>
                 <input className="search-input round sticky-set-filter" placeholder="Filter by player…" value={setFilter} onChange={(e) => setSetFilter(e.target.value)} />
                 <p className="muted">{openSet.cards.length} cards</p>
@@ -1124,14 +1244,14 @@ export default function App() {
               <div className="results">
                 {collFiltered.map((it) => {
                   const c = it.cards || {}
-                  const p = collPrices[it.card_id]
+                  const p = collPrices[it.id]
                   return (
                     <button key={it.id} className={selected?.has(it.id) ? 'result-row picked' : 'result-row'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
                       {scanPhotos[it.card_id]
                         ? <img className="result-thumb" src={scanPhotos[it.card_id]} alt="" />
                         : <CardThumb cardId={it.card_id} className="result-thumb" />}
                       <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}{it.quantity > 1 ? ` · ×${it.quantity}` : ''}<br />
-                        <span className="muted">{p?.sale_price ? `Latest sale ${fmtPrice(p.sale_price)}` : 'No recent sale data'}</span></span>
+                        <span className="muted">{p?.sale_price ? `Est. ${it.grade_company && it.grade ? `${it.grade_company} ${it.grade}` : 'raw'} ${fmtPrice(p.sale_price)}` : 'Exact-grade price pending'}</span></span>
                       <span>›</span>
                     </button>
                   )
@@ -1141,7 +1261,7 @@ export default function App() {
               <div className={collView === 'binder' ? 'coll-grid binder' : collView === 'single' ? 'coll-grid single' : 'coll-grid'}>
                 {collFiltered.map((it) => {
                   const c = it.cards || {}
-                  const p = collPrices[it.card_id]
+                  const p = collPrices[it.id]
                   return (
                     <button key={it.id} className={selected?.has(it.id) ? 'coll-tile picked' : 'coll-tile'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
                       <span className="coll-img-wrap">

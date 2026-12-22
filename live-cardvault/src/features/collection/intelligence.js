@@ -186,7 +186,7 @@ export function collectionValue(collection, prices) {
   let unpricedCount = 0
   for (const item of collection || []) {
     const qty = Math.max(1, Number(item?.quantity) || 1)
-    const price = priceOf(prices, cardIdOf(item))
+    const price = priceOf(prices, item?.id) ?? priceOf(prices, cardIdOf(item))
     if (price == null) unpricedCount += qty
     else {
       total += price * qty
@@ -206,7 +206,7 @@ export function categorySplit(collection, prices) {
     if (!byCategory.has(category)) byCategory.set(category, { category, value: 0, count: 0, pricedCount: 0 })
     const row = byCategory.get(category)
     row.count += qty
-    const price = priceOf(prices, cardIdOf(item))
+    const price = priceOf(prices, item?.id) ?? priceOf(prices, cardIdOf(item))
     if (price != null) {
       row.value += price * qty
       row.pricedCount += qty

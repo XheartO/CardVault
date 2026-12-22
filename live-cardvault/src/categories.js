@@ -89,3 +89,35 @@ export function categoriesForFilter(categories, value) {
   if (value === 'sports' || value === 'tcg') return categories.filter((c) => groupKeyOf(c) === value)
   return categories.filter((c) => c.slug === value)
 }
+
+/** The five sports categories. Rookie cards are a sports concept; every
+ * other catalog category (Pokémon, Magic, Yu-Gi-Oh!, Lorcana, One Piece,
+ * Digimon, Flesh and Blood, Star Wars, Dragon Ball) is non-sports and
+ * must never show a Rookies pane/label/filter in Explore. */
+export const SPORT_CATEGORY_SLUGS = ['basketball', 'football', 'baseball', 'hockey', 'soccer']
+export const NON_SPORT_CATEGORY_SLUGS = [
+  'pokemon', 'magic', 'yugioh', 'lorcana', 'onepiece', 'one-piece',
+  'digimon', 'flesh-and-blood', 'flesh_and_blood', 'fab',
+  'star-wars', 'star_wars', 'dragon-ball', 'dragon_ball', 'dragonball',
+]
+
+export function isSportsCategory(category) {
+  const slug = String(typeof category === 'string' ? category : category?.slug || '').toLowerCase()
+  if (NON_SPORT_CATEGORY_SLUGS.includes(slug)) return false
+  if (SPORT_CATEGORY_SLUGS.includes(slug)) return true
+  // Unknown future categories: trust an explicit sport field, but a TCG
+  // marker always wins. No marker means no rookie UI (fail honest).
+  const sport = String(category?.sport || '').toLowerCase()
+  return !!sport && sport !== 'tcg'
+}
+
+/** Explore panes for one category, in display order. */
+export function categoryPanes(category) {
+  return isSportsCategory(category)
+    ? [['rookies', 'Rookies'], ['sets', 'Sets'], ['new', 'New']]
+    : [['sets', 'Sets'], ['new', 'New']]
+}
+
+export function defaultCategoryPane(category) {
+  return isSportsCategory(category) ? 'rookies' : 'sets'
+}

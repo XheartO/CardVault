@@ -14,6 +14,7 @@ import { awardLocalXp } from './features/profile/leveling'
 import BulkScan from './features/dec18/BulkScan.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import { analyzeFrameQuality } from './scanQuality.js'
+import { registerBackHandler } from './navigation.js'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -62,6 +63,20 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
   const sets = useSets()
   const [setId, setSetId] = useState('') // kept between scans
+
+  // Scan result/detail screens join the shared back stack: Back from a
+  // picked card returns to the result, Back from the result/failed
+  // screen returns to the camera (without logging a rejection).
+  useEffect(() => {
+    if (picked) return registerBackHandler('scan-picked', () => setPicked(null), { priority: 95, label: 'Back', visible: false })
+    if (phase === 'result' || phase === 'failed') {
+      return registerBackHandler('scan-result', () => {
+        setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera()
+      }, { priority: 65, label: 'Back to camera' })
+    }
+    if (scanMode === 'bulk') return registerBackHandler('scan-bulk', () => setScanMode('single'), { priority: 30, label: 'Back to single scan' })
+    return undefined
+  }, [picked, phase, scanMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Price estimates for every card the result screen might show:
   // identified answer, Did-you-mean candidates, pick-two, top matches.

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import CategoryBrowser from './CategoryBrowser'
+import { categoryPanes, defaultCategoryPane, isSportsCategory } from './categories.js'
+import { registerBackHandler } from './navigation.js'
 import { CategoryChips } from './features/dec18/Dec18.jsx'
 import {
   getSets, countCardsInSet,
@@ -240,7 +242,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   const liveCatalog = useLiveCatalog(true)
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
   const [pane, setPane] = useState('discover') // discover | categories | grades | rookies | collectors
-  const [catPane, setCatPane] = useState('rookies') // rookies | sets | new
+  const [catPane, setCatPane] = useState('sets') // rookies (sports only) | sets | new
   const startedRef = useRef(false)
 
   useEffect(() => {
@@ -251,6 +253,23 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
     getRookieCards(12, 0).then((r) => { if (live) setRookies(r) }).catch(() => {})
     return () => { live = false }
   }, [])
+
+  function openCategory(cat) {
+    // Rookies are sports-only: Pokémon/Magic/etc. open on Sets, never a
+    // Rookies pane. Sports categories keep Rookies first.
+    setCatPane(defaultCategoryPane(cat))
+    setView({ kind: 'category', cat })
+  }
+
+  // Nested Explore screens register with the shared back stack so the
+  // in-app Back button, browser Back, and native Back all step back one
+  // level instead of leaving Explore entirely.
+  useEffect(() => {
+    if (view) return registerBackHandler('explore-view', () => setView(null), { priority: 40, label: 'Back to Explore' })
+    if (searchResults) return registerBackHandler('explore-search', () => { setSearch(''); setSearchResults(null) }, { priority: 35, label: 'Back' })
+    if (pane !== 'discover') return registerBackHandler('explore-pane', () => setPane('discover'), { priority: 20, label: 'Back to Discover' })
+    return undefined
+  }, [view, searchResults, pane])
 
   async function doSearch(q) {
     setSearch(q)
@@ -282,7 +301,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
         </div>
       )}
       {!view && !searchResults && (pane === 'discover' || pane === 'categories') && (
-        <CategoryChips live={liveCatalog.live} cats={cats} active={null} onPick={(cat) => { setCatPane('rookies'); setView({ kind: 'category', cat }) }} />
+        <CategoryChips live={liveCatalog.live} cats={cats} active={null} onPick={openCategory} />
       )}
       {searching && <p className="muted">Searching…</p>}
       {searchResults && (
@@ -300,7 +319,6 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
 
       {view && (
         <div>
-          <button className="btn-ghost" onClick={() => setView(null)}>‹ Explore</button>
           <h2>
             {view.kind === 'grade' && `PSA ${view.grade} cards`}
             {view.kind === 'rookies' && 'Rookie Cards'}
@@ -316,13 +334,16 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
             <div>
               <p className="muted explore-count">{view.cat.count.toLocaleString()} cards in {view.cat.name}.</p>
               <div className="segmented-tabs" role="tablist" aria-label={`${view.cat.name} sections`}>
-                {[['rookies', 'Rookies'], ['sets', 'Sets'], ['new', 'New']].map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={catPane === id}
-                    className={catPane === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setCatPane(id)}>{label}</button>
-                ))}
+                {categoryPanes(view.cat).map(([id, label]) => {
+                  const activePane = categoryPanes(view.cat).some(([paneId]) => paneId === catPane) ? catPane : defaultCategoryPane(view.cat)
+                  return (
+                    <button key={id} type="button" role="tab" aria-selected={activePane === id}
+                      className={activePane === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setCatPane(id)}>{label}</button>
+                  )
+                })}
               </div>
-              {catPane === 'rookies' && <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />}
-              {catPane === 'sets' && <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />}
+              {isSportsCategory(view.cat) && catPane === 'rookies' && <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />}
+              {(!isSportsCategory(view.cat) || catPane === 'sets') && catPane !== 'new' && <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />}
               {catPane === 'new' && <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />}
             </div>
           )}
@@ -333,7 +354,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
         <div>
           {pane === 'discover' && (<>
           <h2>Browse categories</h2>
-          <CategoryTiles onPick={(cat) => { setCatPane('rookies'); setView({ kind: 'category', cat }) }} />
+          <CategoryTiles onPick={openCategory} />
           {cats && cats.length > 0 && <Shelf title="Newly added" slug={null} opts={{ order: 'new' }} onOpen={onDetail} onViewAll={() => setView({ kind: 'latest' })} />}
           </>)}
           {pane === 'grades' && (<>

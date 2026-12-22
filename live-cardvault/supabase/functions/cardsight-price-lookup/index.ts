@@ -31,7 +31,9 @@ async function rest(path: string, init: RequestInit = {}, key = SERVICE_KEY) {
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const PARALLEL_WORDS = /refractor|x-?fractor|parallel|wave|prism|pulsar|skylight|negative|orange|blue|red|green|gold|purple|pink|teal|aqua|magenta|geometric|sapphire|frozen|border|shimmer|holo|foil|prizm|silver|rainbow|laser|scope/i;
-const BAD_TITLE = /\blot\b|psa |bgs |sgc |cgc |graded|reprint|proxy|custom|damaged/i;
+const BAD_TITLE = /\blot\b|psa |bgs |sgc |cgc |graded|reprint|proxy|custom|damaged|authentic altered|\baltered\b/i;
+// Graded records: grade words are expected; lots/reprints/proxies are not.
+const BAD_GRADED_TITLE = /\blot\b|reprint|proxy|custom|damaged/i;
 
 async function cardsight(path: string, params: Record<string, string>) {
   const url = `https://api.cardsight.ai${path}?${new URLSearchParams(params)}`;
@@ -105,6 +107,7 @@ Deno.serve(async (req) => {
     if (!isDefault && !pool.length) return complete("no_source",
       [{ source: "cardsight", outcome: `variant_not_priced:${vname}`, cardsight_card_id: match.id }]);
 
+    // Raw: auction sales first; fixed asks only as labelled fallback.
     let rows: any[] = [];
     for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "market"]]) {
       rows = pool.filter((r: any) => r.listing_type === listingType && Number(r.price) > 0)
@@ -113,12 +116,49 @@ Deno.serve(async (req) => {
           card_id: job.card_id, variant_id: job.variant_id, source: "cardsight",
           sale_price: Number(r.price), currency: "USD",
           observed_at: r.date || new Date().toISOString(),
-          source_record_id: `cardsight:${match.id}:${listingType}:${r.url || r.date}`,
+          source_record_id: `cardsight:${match.id}:raw:${listingType}:${r.url || r.date}`,
           source_url: r.url || null, sale_type: saleType, condition: "raw",
+          grade_company: null, grade: null,
           is_verified: false,
         }));
       if (rows.length) break;
     }
+    // Graded: pricing.graded[] -> companies -> grades -> records. Cache
+    // each exact company+grade separately (Raw + PSA 1..10 ladder and
+    // other companies), auction first per grade, fixed asks only when
+    // that exact grade has no auction sales. Adjacent grades never mix.
+    const gradedRows: any[] = [];
+    for (const company of pricing?.graded || []) {
+      const companyName = String(company?.company_name || "").trim().toUpperCase();
+      if (!companyName) continue;
+      for (const gradeGroup of company?.grades || []) {
+        const gradeValue = String(gradeGroup?.grade_value ?? "").trim();
+        if (!gradeValue) continue;
+        const records = (gradeGroup?.records || []).filter((r: any) => {
+          if (!(Number(r.price) > 0) || BAD_GRADED_TITLE.test(r.title || "")) return false;
+          if (isDefault) return !r.parallel_id && !PARALLEL_WORDS.test(r.title || "");
+          return norm(r.parallel_name) === vname;
+        });
+        for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "market"]]) {
+          const picked = records
+            .filter((r: any) => r.listing_type === listingType)
+            .slice(0, 8);
+          for (const r of picked) {
+            gradedRows.push({
+              card_id: job.card_id, variant_id: job.variant_id, source: "cardsight",
+              sale_price: Number(r.price), currency: "USD",
+              observed_at: r.date || new Date().toISOString(),
+              source_record_id: `cardsight:${match.id}:${companyName}:${gradeValue}:${listingType}:${r.url || r.date}`,
+              source_url: r.url || null, sale_type: saleType, condition: "graded",
+              grade_company: companyName, grade: gradeValue,
+              is_verified: false,
+            });
+          }
+          if (picked.length) break;
+        }
+      }
+    }
+    rows = [...rows, ...gradedRows];
     if (!rows.length) return complete("no_source",
       [{ source: "cardsight", outcome: "no_price_at_source", cardsight_card_id: match.id }]);
 

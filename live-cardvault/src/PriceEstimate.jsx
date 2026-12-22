@@ -41,16 +41,16 @@ function SummaryMeta({ summary }) {
       {summary.confidence} confidence · {summary.sampleSize} observation{summary.sampleSize === 1 ? '' : 's'}
       {' · '}{freshnessLabel(summary)}
       {summary.unverified ? ' · unverified source data' : ' · verified'}
-      {summary.stale ? ' · stale' : ''}
       <br />
-      Source: {summary.sources.join(', ')}
+      Basis: {summary.basisLabel || 'recorded observations'} · Source: {summary.sources.join(', ')}
+      {summary.latestAt ? <> · Latest {fmtDate(new Date(summary.latestAt).toISOString())}</> : null}
     </p>
   )
 }
 
 /** Prominent price estimate for an identified scan / card detail.
  * `data` can be supplied by a batch caller; otherwise it is fetched. */
-export default function PriceEstimate({ card, data: suppliedData = null, compact = false, fetchIfMissing = true, triggerLookup = false, scanSessionId = null }) {
+export default function PriceEstimate({ card, data: suppliedData = null, compact = false, fetchIfMissing = true, triggerLookup = false, scanSessionId = null, gradeCompany = null, grade = null }) {
   const [data, setData] = useState(suppliedData)
   const [error, setError] = useState('')
   const [selectedVariantId, setSelectedVariantId] = useState(null)
@@ -80,7 +80,9 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
     variants: data.variants,
     history: data.history,
     selectedVariantId,
-  }) : null), [data, selectedVariantId])
+    selectedGradeCompany: gradeCompany,
+    selectedGrade: grade,
+  }) : null), [data, selectedVariantId, gradeCompany, grade])
 
   // Async price refresh: enqueue once per card/variant when the stored
   // estimate is missing or stale, poll the job, then refetch observations.
@@ -175,7 +177,11 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
       <div className="price-estimate-top">
         <div>
           <p className="price-estimate-kicker">
-            {headline?.kind === 'graded' ? 'Graded price reference' : 'Estimated raw value'}
+            {headline?.kind === 'graded'
+              ? `${headline.label} estimated value`
+              : gradeCompany && grade
+                ? `${gradeCompany} ${grade} price pending`
+                : 'Estimated raw value'}
           </p>
           <p className="price-estimate-headline">
             {headline ? formatMoney(headline.estimate, headline.currency) : 'Price pending'}
@@ -204,8 +210,8 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
             )}
           </p>
           <SummaryMeta summary={headline} />
-          {headline.kind === 'graded' && (
-            <p className="price-estimate-note">No raw estimate yet — this is a graded reference, not the value of an ungraded copy.</p>
+          {headline.kind === 'graded' && !summary.raw && !(gradeCompany && grade) && (
+            <p className="price-estimate-note">No raw estimate yet — this {headline.label} reference is not the value of an ungraded copy.</p>
           )}
         </>
       ) : (
@@ -225,7 +231,7 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
           >
             {summary.variantOptions.map((option) => (
               <option key={option.id} value={option.id}>
-                {option.label}{option.isDefault ? ' (default)' : ''} — {option.priced ? `${formatMoney(option.estimate, option.currency)} ${option.kind}` : 'price pending'}
+                {option.label}{option.isDefault ? ' (default)' : ''} — {option.priced ? `${formatMoney(option.estimate, option.currency)} ${option.kind === 'graded' ? option.gradeLabel : 'raw'}` : 'price pending'}
               </option>
             ))}
           </select>
@@ -233,32 +239,44 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
         </div>
       )}
 
-      {(summary.raw || summary.graded.length > 0) && (
-        <div className="price-raw-graded">
-          <div>
+      <div className="price-grade-ladder" aria-label="Raw and PSA grade prices">
+        <div className="price-grade-ladder-head">
+          <h3>Raw to PSA 10</h3>
+          <span>Exact grade only — no adjacent-grade borrowing</span>
+        </div>
+        <ul>
+          <li className={!gradeCompany ? 'on' : ''}>
             <span>Raw</span>
             <b>{summary.raw ? formatMoney(summary.raw.estimate, summary.raw.currency) : 'Price pending'}</b>
-            {summary.raw && <small>{summary.raw.sampleSize} obs · {summary.raw.confidence}</small>}
-          </div>
-          <div>
-            <span>Graded</span>
-            <b>{summary.graded[0] ? formatMoney(summary.graded[0].estimate, summary.graded[0].currency) : 'No graded data'}</b>
-            {summary.graded[0] && <small>{summary.graded[0].label} · {summary.graded[0].sampleSize} obs</small>}
-          </div>
-        </div>
-      )}
+            <small>{summary.raw
+              ? `${summary.raw.sampleSize} obs · ${summary.raw.confidence} · ${freshnessLabel(summary.raw)} · ${summary.raw.sources.join(', ')}`
+              : 'No exact raw observations for this variant yet'}</small>
+          </li>
+          {summary.psaLadder.map(({ grade: psaGrade, label, summary: gradeSummary }) => (
+            <li key={label} className={summary.selectedGradeCompany === 'PSA' && summary.selectedGrade === psaGrade ? 'on' : ''}>
+              <span>{label}</span>
+              <b>{gradeSummary ? formatMoney(gradeSummary.estimate, gradeSummary.currency) : 'Price pending'}</b>
+              <small>{gradeSummary
+                ? `${gradeSummary.sampleSize} obs · ${gradeSummary.confidence} · ${freshnessLabel(gradeSummary)} · ${gradeSummary.sources.join(', ')}`
+                : `No exact ${label} observations for this variant yet`}</small>
+            </li>
+          ))}
+        </ul>
+      </div>
 
-      {summary.graded.length > 1 && (
+      {summary.graded.some((row) => row.gradeCompany !== 'PSA' || !summary.psaLadder.some((rung) => rung.grade === row.grade)) && (
         <details className="price-graded-details">
-          <summary>Graded references by grade</summary>
+          <summary>Other graded references by exact grade</summary>
           <ul>
-            {summary.graded.slice(0, 8).map((row) => (
-              <li key={row.label}>
-                <span>{row.label}</span>
-                <b>{formatMoney(row.estimate, row.currency)}</b>
-                <small>{row.sampleSize} obs · {freshnessLabel(row)}</small>
-              </li>
-            ))}
+            {summary.graded
+              .filter((row) => row.gradeCompany !== 'PSA' || !summary.psaLadder.some((rung) => rung.grade === row.grade))
+              .map((row) => (
+                <li key={row.label}>
+                  <span>{row.label}</span>
+                  <b>{formatMoney(row.estimate, row.currency)}</b>
+                  <small>{row.sampleSize} obs · {row.confidence} · {freshnessLabel(row)} · {row.sources.join(', ')}</small>
+                </li>
+              ))}
           </ul>
         </details>
       )}

@@ -336,11 +336,26 @@ export async function findCard(manufacturer, seasonYear, cardNumber, setName) {
 
 // ---- Prices (never invented: only rows from price_observations) ----
 
-export async function getLatestPrice(cardId) {
+export async function getLatestPrice(cardId, { gradeCompany = null, grade = null, variantId = null } = {}) {
+  // Default is raw-only: a PSA 10 sale must never pose as a raw/latest
+  // price. Graded callers must name the exact company + grade. Filter
+  // client-side because legacy raw rows may carry '' instead of NULL.
   const { data } = await api(
-    `/price_observations?select=sale_price,currency,grade_company,grade,source,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=1`,
+    `/price_observations?select=sale_price,currency,grade_company,grade,variant_id,source,sale_type,observed_at&card_id=eq.${cardId}&order=observed_at.desc&limit=50`,
   )
-  return data?.[0] || null
+  const normCompany = (v) => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const normGrade = (v) => {
+    const m = String(v ?? '').trim().match(/^(\d+(?:\.\d+)?)\b/)
+    return m ? String(Number(m[1])) : String(v ?? '').trim()
+  }
+  return (data || []).find((row) => {
+    if (variantId && row.variant_id && row.variant_id !== variantId) return false
+    if (gradeCompany && grade) {
+      return normCompany(row.grade_company) === normCompany(gradeCompany)
+        && normGrade(row.grade) === normGrade(grade)
+    }
+    return !row.grade_company && !row.grade
+  }) || null
 }
 
 export async function getSales(cardId, limit = 25) {
@@ -350,9 +365,9 @@ export async function getSales(cardId, limit = 25) {
   return data || []
 }
 
-export async function getLatestPrices(cardIds) {
+export async function getLatestPrices(cardIds, opts = {}) {
   const out = {}
-  await Promise.all(cardIds.map(async (id) => { out[id] = await getLatestPrice(id) }))
+  await Promise.all(cardIds.map(async (id) => { out[id] = await getLatestPrice(id, opts) }))
   return out
 }
 

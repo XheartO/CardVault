@@ -58,7 +58,7 @@ test('graded-only data is a graded reference, never raw value', () => {
   assert.equal(s.raw, null)
   assert.equal(s.headline.kind, 'graded')
   assert.equal(s.graded.length, 2)
-  assert.equal(compactPriceEstimate(s).label, 'Graded reference')
+  assert.equal(compactPriceEstimate(s).label, 'PSA 6 reference')
 })
 
 test('currencies are never mixed; USD wins when present', () => {
