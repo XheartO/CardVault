@@ -28,6 +28,7 @@ import { brandLeaf } from './brandLeaf'
 import MemberGate from './MemberGate.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import UserRatings from './UserRatings.jsx'
+import FollowSocial from './FollowSocial.jsx'
 import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_GATE_STATES } from './memberGate.js'
 import { todaysSpotlight } from './spotlight'
 
@@ -92,7 +93,7 @@ function CardThumb({ cardId, className }) {
 /** Read-only public profile: header + stats + the owner's public
  * collection (safe columns only — never purchase_price or notes).
  * Tapping a card opens the existing CardDetail; no save/add buttons. */
-function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage }) {
+function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage, onOpenProfile }) {
   const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
   const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
   const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
@@ -115,6 +116,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
               <UserRatings userId={profile.id} />
             </div>
           </div>
+          <FollowSocial userId={profile.id} onOpenProfile={onOpenProfile} onMessage={onMessage} />
           <PublicProgress userId={profile.id} />
           {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
           <div className="stats">
@@ -748,6 +750,7 @@ export default function App() {
             err={publicErr}
             onBack={() => goTab('explore')}
             onMessage={publicProfile && publicProfile.id !== uid ? (p) => { goTab('messages'); setChatWith(p) } : null}
+            onOpenProfile={openProfile}
             onDetail={async (row) => { const c = await getCardById(row.card_id); if (c) setDetail({ card: c }) }}
           />
         )}
@@ -1397,6 +1400,7 @@ export default function App() {
               <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
               <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
             </div>
+            {myProfile?.id && <FollowSocial userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
             {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
             <section className="profile-collecting" aria-label="What I'm Collecting">
               <div className="profile-section-head">
