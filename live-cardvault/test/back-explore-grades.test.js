@@ -130,7 +130,7 @@ test('auction sales never mix with fixed asks; freshness bands', () => {
     observations: [
       obs(100, { sale_type: 'auction' }),
       obs(110, { sale_type: 'auction' }),
-      obs(10000, { sale_type: 'market' }),
+      obs(10000, { sale_type: 'fixed_price' }),
     ],
     now: NOW,
   })
@@ -139,7 +139,7 @@ test('auction sales never mix with fixed asks; freshness bands', () => {
   assert.equal(s.raw.freshness, 'fresh')
   assert.match(freshnessLabel(s.raw, NOW), /^Fresh/)
   const asksOnly = summarizePriceEstimate({
-    observations: [obs(500, { sale_type: 'market', observed_at: '2026-11-01T00:00:00Z' })],
+    observations: [obs(500, { sale_type: 'fixed_price', observed_at: '2026-11-01T00:00:00Z' })],
     now: NOW,
   })
   assert.equal(asksOnly.raw.basis, 'market')

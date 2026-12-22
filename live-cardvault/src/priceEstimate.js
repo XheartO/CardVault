@@ -132,7 +132,7 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
   const basisOf = (row) => {
     const t = String(row.sale_type || '').toLowerCase()
     if (['auction', 'sold', 'sale', 'completed'].includes(t)) return 'auction'
-    if (['fixed', 'market', 'ask', 'asking', 'listing'].includes(t)) return 'market'
+    if (['fixed', 'fixed_price', 'market', 'estimate', 'ask', 'asking', 'listing'].includes(t)) return 'market'
     return 'recorded'
   }
   const auctions = sameCurrencyAll.filter((row) => basisOf(row) === 'auction')

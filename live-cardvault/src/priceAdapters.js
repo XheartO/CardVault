@@ -14,7 +14,7 @@ const today = () => new Date().toISOString().slice(0, 10)
 const finishOf = (variant) => String(variant?.finish || variant?.variant_name || '').trim().toLowerCase()
 const obs = (source, salePrice, currency, recordId, extra = {}) => ({
   source, sale_price: salePrice, currency, source_record_id: recordId,
-  sale_type: 'market', condition: 'raw', ...extra,
+  sale_type: 'estimate', condition: 'raw', ...extra,
 })
 
 export function parseTcgdex(payload, card, variant) {

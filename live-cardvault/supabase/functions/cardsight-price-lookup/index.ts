@@ -109,7 +109,7 @@ Deno.serve(async (req) => {
 
     // Raw: auction sales first; fixed asks only as labelled fallback.
     let rows: any[] = [];
-    for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "market"]]) {
+    for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "fixed_price"]]) {
       rows = pool.filter((r: any) => r.listing_type === listingType && Number(r.price) > 0)
         .slice(0, 25)
         .map((r: any) => ({
@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
           if (isDefault) return !r.parallel_id && !PARALLEL_WORDS.test(r.title || "");
           return norm(r.parallel_name) === vname;
         });
-        for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "market"]]) {
+        for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "fixed_price"]]) {
           const picked = records
             .filter((r: any) => r.listing_type === listingType)
             .slice(0, 8);

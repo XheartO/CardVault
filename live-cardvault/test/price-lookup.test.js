@@ -94,3 +94,15 @@ test('CardSight runs server-side only, key never in client', () => {
   assert.match(edge, /CARDSIGHT_API_KEY/)
   assert.doesNotMatch(supa + panel, /api\.cardsight\.ai|X-API-Key/)
 })
+
+test('price writers use database-valid canonical sale types', () => {
+  const edge = readFileSync(new URL(
+    '../supabase/functions/cardsight-price-lookup/index.ts', import.meta.url), 'utf8')
+  const migration = readFileSync(new URL(
+    '../migrations/0029_price_sale_type_fix.sql', import.meta.url), 'utf8')
+  assert.match(edge, /\["fixed", "fixed_price"\]/)
+  assert.doesNotMatch(edge, /\["fixed", "market"\]/)
+  assert.match(migration, /'estimate', 'raw'/)
+  assert.match(migration, /when 'market' then 'estimate'/)
+  assert.match(migration, /when 'fixed' then 'fixed_price'/)
+})

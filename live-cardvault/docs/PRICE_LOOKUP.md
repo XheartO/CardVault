@@ -113,7 +113,9 @@ auction sales, 8 newest per grade), so the price panel can show Raw +
 PSA 1..10 with each rung priced only from its own observations. Missing
 grades stay Price pending — adjacent grades, other companies, and raw
 are never substituted. Collection valuation is item-specific (exact
-variant + exact grade or raw, keyed by collection item). NOTE: the
-updated Edge Function source is in the repo but deploying it is a live
-backend change held for Travis's promotion word; until then live
-lookups cache raw only and graded rungs fill from stored observations.
+variant + exact grade or raw, keyed by collection item). Deployed Dec 22, 2026 on Travis's promotion word. Live Jordan #57
+lookup inserted 188 observations across raw and exact graded rungs.
+Canonical sale types: auction sales = `auction`, fixed asks =
+`fixed_price`, market snapshots = `estimate` (migration 0029); the
+older `market` label violated the table check and failed fixed-ask
+batches.
