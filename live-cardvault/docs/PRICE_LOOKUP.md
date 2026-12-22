@@ -101,3 +101,19 @@ raw observation history; Piplup MEP 042 refreshes live via TCGdex.
 - Worker code: `worker/price_lookup_worker.py` + `worker/price_adapters.py`
   (+ `worker/test_price_adapters.py`).
 - Jobs audit trail: `price_lookup_jobs.attempts/result/error`.
+
+
+## Raw-to-PSA10 grade ladder (Dec 22, 2026)
+
+CardSight pricing splits into `raw.records` and
+`graded[] -> company -> grades[] -> records`. The Edge Function and the
+worker adapter now cache graded records per exact company + grade
+(auction first per grade, fixed asks only when that exact grade has no
+auction sales, 8 newest per grade), so the price panel can show Raw +
+PSA 1..10 with each rung priced only from its own observations. Missing
+grades stay Price pending — adjacent grades, other companies, and raw
+are never substituted. Collection valuation is item-specific (exact
+variant + exact grade or raw, keyed by collection item). NOTE: the
+updated Edge Function source is in the repo but deploying it is a live
+backend change held for Travis's promotion word; until then live
+lookups cache raw only and graded rungs fill from stored observations.
