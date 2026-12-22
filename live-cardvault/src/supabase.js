@@ -833,6 +833,25 @@ export function validUsername(name) {
   return /^[a-z0-9_]{3,20}$/.test(String(name || '').trim().toLowerCase())
 }
 
+/** Invite-only beta status (migration 0026). Returns null when the RPC
+ * is not deployed yet, so the gate never blocks on a missing capability. */
+export async function getBetaAdmissionStatus() {
+  try {
+    const { data } = await api('/rpc/beta_admission_status', { method: 'POST', body: {} })
+    return data || null
+  } catch {
+    return null
+  }
+}
+
+/** Redeem a beta invite code for the signed-in secured account. */
+export async function redeemBetaInvite(code) {
+  const { data } = await api('/rpc/redeem_beta_invite', {
+    method: 'POST', body: { p_code: String(code || '').trim() },
+  })
+  return data
+}
+
 /** Claim a username. Upsert on id (the row may not exist yet if the
  * trigger missed). Returns { ok: true, profile } or { ok: false, error }.
  * The UNIQUE constraint is the race guard: two simultaneous claims for
@@ -850,6 +869,8 @@ export async function claimUsername(username) {
     return { ok: true, profile: data?.[0] || null }
   } catch (e) {
     if (/409|duplicate|unique/i.test(e.message)) return { ok: false, error: 'That username is already taken — try another.' }
+    if (/invite_required/.test(e.message)) return { ok: false, error: 'IridesMint is invite-only right now. Enter your invite code first.' }
+    if (/beta_full/.test(e.message)) return { ok: false, error: 'The Season Zero beta is full right now.' }
     return { ok: false, error: e.message }
   }
 }

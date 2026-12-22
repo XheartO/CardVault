@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { brandLeaf } from './brandLeaf'
 import {
-  claimUsername, linkWithGoogle, requestPasswordReset, resendConfirmationEmail,
+  claimUsername, getBetaAdmissionStatus, linkWithGoogle, redeemBetaInvite,
+  requestPasswordReset, resendConfirmationEmail,
   secureGuestWithEmailPassword, secureWithEmail, signInWithEmailLink,
   signInWithEmailPassword, signInWithGoogle, signOut, signUpWithEmailPassword,
   updatePassword,
@@ -9,6 +10,7 @@ import {
 import {
   MEMBER_GATE_STATES, friendlyMemberAuthError, passwordProblem, validEmail, validGateUsername,
 } from './memberGate.js'
+import { friendlyInviteError, needsInvite, validInviteCode } from './inviteBeta.js'
 
 function PasswordField({ id, label, value, onChange, autoComplete, show, onToggleShow }) {
   return (
@@ -45,6 +47,8 @@ export default function MemberGate({
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [username, setUsername] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
+  const [inviteStatus, setInviteStatus] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -58,6 +62,13 @@ export default function MemberGate({
   useEffect(() => {
     headingRef.current?.focus?.()
   }, [state, mode])
+
+  useEffect(() => {
+    if (state !== MEMBER_GATE_STATES.CLAIM_USERNAME) return
+    let live = true
+    getBetaAdmissionStatus().then((status) => { if (live) setInviteStatus(status) })
+    return () => { live = false }
+  }, [state])
 
   const isGuest = state === MEMBER_GATE_STATES.SECURE_GUEST
   const isClaim = state === MEMBER_GATE_STATES.CLAIM_USERNAME
@@ -201,6 +212,25 @@ export default function MemberGate({
     await onRefresh()
   }
 
+  async function submitInvite() {
+    if (!validInviteCode(inviteCode)) {
+      setError('Enter the invite code you were given.')
+      return
+    }
+    resetFeedback()
+    setBusy('invite')
+    try {
+      await redeemBetaInvite(inviteCode.trim())
+      setInviteCode('')
+      setInviteStatus((prev) => ({ ...(prev || {}), admitted: true }))
+      setMessage('Invite accepted — now claim your username.')
+    } catch (e) {
+      setError(friendlyInviteError(e))
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function submitRecovery(event) {
     event.preventDefault()
     const problem = passwordProblem(password)
@@ -300,7 +330,26 @@ export default function MemberGate({
                 required
               />
             </div>
-            <button className="btn-primary member-submit" type="submit" disabled={!!busy}>{busy === 'username' ? 'Claiming…' : 'Claim username and enter'}</button>
+            {needsInvite(inviteStatus) && (
+              <div className="member-field">
+                <label htmlFor="member-invite">Invite code</label>
+                <input
+                  id="member-invite"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck="false"
+                  placeholder="im-…"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                />
+                <button className="btn-ghost member-secondary" type="button" disabled={!!busy} onClick={submitInvite}>
+                  {busy === 'invite' ? 'Checking invite…' : 'Redeem invite'}
+                </button>
+                <p className="member-fineprint">Season Zero is invite-only right now. Redeem your code, then claim your username.</p>
+              </div>
+            )}
+            <button className="btn-primary member-submit" type="submit" disabled={!!busy || needsInvite(inviteStatus)}>{busy === 'username' ? 'Claiming…' : 'Claim username and enter'}</button>
           </form>
         )}
 
