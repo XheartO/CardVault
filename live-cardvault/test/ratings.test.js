@@ -31,3 +31,12 @@ test('migration blocks self-rating and duplicate reviews', () => {
   assert.match(sql, /status <> 'completed'/)
   assert.match(sql, /enable row level security/)
 })
+
+test('ratings are visible on main own profile and public profile', () => {
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  assert.match(app, /<UserRatings userId=\{profile\.id\} \/>/)
+  assert.match(app, /<UserRatings userId=\{myProfile\.id\} \/>/)
+  const ratings = readFileSync(new URL('../src/UserRatings.jsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(ratings, /if \(!ratings\) return null/)
+  assert.match(ratings, /Ratings/)
+})

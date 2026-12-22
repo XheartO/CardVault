@@ -25,7 +25,10 @@ function RatingRow({ role, rating }) {
           <span className="muted small">({rating.count})</span>
         </>
       ) : (
-        <span className="muted small">No ratings yet</span>
+        <>
+          <Stars average={null} />
+          <span className="muted small">No ratings yet</span>
+        </>
       )}
     </div>
   )
@@ -36,7 +39,7 @@ function RatingRow({ role, rating }) {
  * states until completed marketplace deals are reviewed. */
 export default function UserRatings({ userId, ratings: provided = null }) {
   const [ratings, setRatings] = useState(
-    provided ? normalizeRatings(provided) : null)
+    normalizeRatings(provided))
   useEffect(() => {
     if (provided || !userId) return undefined
     let live = true
@@ -45,9 +48,9 @@ export default function UserRatings({ userId, ratings: provided = null }) {
       .catch(() => { if (live) setRatings(normalizeRatings(null)) })
     return () => { live = false }
   }, [userId, provided])
-  if (!ratings) return null
   return (
     <section className="user-ratings" aria-label="Buyer and seller ratings">
+      <span className="ratings-title">Ratings</span>
       <RatingRow role="buyer" rating={ratings.buyer} />
       <RatingRow role="seller" rating={ratings.seller} />
     </section>

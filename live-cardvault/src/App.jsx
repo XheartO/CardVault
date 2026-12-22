@@ -1400,6 +1400,7 @@ export default function App() {
               <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
               <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
             </div>
+            {myProfile?.id && <UserRatings userId={myProfile.id} />}
             {myProfile?.id && <FollowSocial userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
             {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
             <section className="profile-collecting" aria-label="What I'm Collecting">

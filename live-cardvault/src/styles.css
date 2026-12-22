@@ -1152,7 +1152,8 @@ h2{font-size:17px;margin:14px 0 8px}
 }
 
 /* Buyer/seller 5-star ratings (0024) */
-.user-ratings{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0}
+.user-ratings{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:10px 0;padding:12px 14px;border:1px solid rgba(245,197,66,.35);border-radius:14px;background:rgba(245,197,66,.06)}
+.ratings-title{font-weight:800;font-size:.85em;text-transform:uppercase;letter-spacing:.06em;color:#f5c542}
 .rating-row{display:inline-flex;align-items:center;gap:6px}
 .rating-role{font-weight:700;font-size:.85em;text-transform:uppercase;letter-spacing:.04em}
 .rating-stars{letter-spacing:1px}
