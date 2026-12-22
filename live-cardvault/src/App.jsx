@@ -645,8 +645,8 @@ export default function App() {
   useEffect(() => { if (memberReady && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [memberReady, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (memberReady && tab === 'profile') {
-      getScanHistory().then(async (rows) => {
+    if (memberReady && (tab === 'profile' || tab === 'home')) {
+      getScanHistory(tab === 'home' ? 5 : 25).then(async (rows) => {
         const withCards = await Promise.all(rows.map(async (r) => ({ ...r, card: r.identified_card_id ? await getCardById(r.identified_card_id).catch(() => null) : null })))
         const fresh = await signScanPhotos(withCards.map((r) => r.photo_url)).catch(() => ({}))
         setHistory(withCards.map((r) => ({ ...r, photo_url: fresh[r.photo_url] || null })))
@@ -885,7 +885,7 @@ export default function App() {
           />
         )}
         {!viewUser && tab === 'home' && (
-          <div className="home">
+          <div className="home home-scrolley">
             {/* Mockup brand header: leaf + IridesMint wordmark */}
             <div className="brand-head">
               <img className="brand-leaf" src={brandLeaf} alt="IridesMint logo" width="41" height="54" />
@@ -980,6 +980,45 @@ export default function App() {
                 ))}
               </div>
             ) : <p className="muted">{featuredLoaded ? 'No trending scans yet — scan a card to start the list.' : 'Loading trending scans…'}</p>}
+
+            {/* A little more scroll (Dec 22): richer For You feed below the
+                fold, still bounded — no endless feed, no repeated Spotlight
+                cards (carousel uses featured[0], Trending featured[1..3]). */}
+            {featured.length > 4 && (
+              <section className="scroll-section" aria-label="More from today's Spotlight">
+                <div className="spot-head"><h2>More Spotlight</h2><button className="view-all" onClick={() => setHomePane('spotlight')}>View all ›</button></div>
+                <div className="spot-grid home-spotlight-preview">
+                  {featured.slice(4, 8).map((c) => (
+                    <button key={c.id} className="spot-tile" onClick={() => setDetail({ card: c, featured: true })}>
+                      <span className="spot-img-wrap"><CardThumb cardId={c.id} className="spot-img" /></span>
+                      <span className="spot-set">{featuredSets[c.id] || c.set_name || ''}</span>
+                      <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
+                      {featuredPrices[c.id]?.sale_price && <span className="spot-price">Latest sale {fmtPrice(featuredPrices[c.id].sale_price)}</span>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            <Shelf title="Newly added" slug={null} opts={{ order: 'new', limit: 12 }} onOpen={(c) => setDetail({ card: c })} onViewAll={() => goTab('explore')} />
+            {['pokemon', 'basketball'].map((slug) => (homeCats || []).find((c) => c.slug === slug)).filter(Boolean).map((c) => (
+              <Shelf key={c.slug} title={`${c.name} shelf`} slug={c.slug} opts={{ order: 'number', limit: 12 }} onOpen={(card) => setDetail({ card })} onViewAll={() => { setExploreCategory(c.slug); goTab('explore') }} />
+            ))}
+            {history && history.length > 0 && (
+              <section className="scroll-section" aria-label="Your recent scans">
+                <div className="spot-head"><h2>Your recent scans</h2><button className="view-all" onClick={() => { goTab('profile'); setProfilePane('scans') }}>View all ›</button></div>
+                <div className="trend-list">
+                  {history.slice(0, 5).map((h) => (
+                    <button key={h.id} className="trend-row" onClick={() => h.card && setDetail({ card: h.card })}>
+                      {h.photo_url ? <img className="trend-thumb" src={h.photo_url} alt="" loading="lazy" /> : <span className="thumb-missing trend-thumb">—</span>}
+                      <span className="trend-main"><b>{h.card ? `#${h.card.card_number} ${h.card.subject_name || h.card.name}` : h.status === 'done' ? 'Identified card' : 'Scan in progress'}</b><span className="muted">{fmtDate(h.created_at)}{h.confidence != null ? ` · ${Math.round(h.confidence * 100)}% match` : ''}</span></span>
+                      <span className="cta-chev">›</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null); setCollectionPane('packs') }}>Open packs</button></section>
+            <p className="muted small home-beta-note">Beta — the catalog is still growing. Prices shown are real recorded sales; cards with no sales show no price.</p>
             </>)}
             {homePane === 'more' && (<>
             <MarketplaceComingSoon />

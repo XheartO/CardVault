@@ -1236,3 +1236,25 @@ h2{font-size:17px;margin:14px 0 8px}
 .price-grade-ladder li span { font-weight: 800; }
 .price-grade-ladder li b { text-align: right; font-size: 17px; }
 .price-grade-ladder li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.35; }
+
+/* A little more scrolley (Dec 22, Travis): Home/Explore breathe again.
+   Richer bounded sections below the fold, comfortable spacing, same
+   dark iridescent identity. Bottom-nav clearance stays safe-area aware. */
+.home-scrolley .spot-head,.explore-scrolley .spot-head{margin-top:14px}
+.home-scrolley .spot-head h2,.explore-scrolley .spot-head h2{margin:14px 0 8px;font-size:19px}
+.home-scrolley .slide{min-height:136px;padding:18px}
+.home-scrolley .trend-list{gap:10px}
+.home-scrolley .trend-row{padding:10px 12px}
+.home-scrolley .trend-thumb{width:44px;height:62px}
+.home-scrolley .shelf,.explore-scrolley .shelf{margin:18px 0 8px}
+.home-scrolley .browse-row,.explore-scrolley .browse-row{gap:12px;padding-bottom:8px}
+.home-scrolley .row-tile,.explore-scrolley .row-tile{flex-basis:132px}
+.scroll-section{margin:20px 0 8px}
+.home-spotlight-preview{gap:14px}
+.explore-scrolley .cat-grid{gap:12px;margin:10px 0 20px}
+.explore-scrolley .cat-tile{min-height:66px;padding:14px}
+.explore-collectors-cta{padding:16px;border:1px solid var(--border);border-radius:18px;background:rgba(255,255,255,.03)}
+.explore-collectors-cta .spot-head{margin-top:0}
+.explore-collectors-cta .spot-head h2{margin-top:0}
+.home-scrolley .home-beta-note,.explore-scrolley>p.muted.small{margin:18px 2px 8px;line-height:1.5}
+@media (max-width:360px){.home-scrolley .row-tile,.explore-scrolley .row-tile{flex-basis:118px}.home-spotlight-preview{gap:10px}}

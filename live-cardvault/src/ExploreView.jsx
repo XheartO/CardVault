@@ -284,7 +284,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   }
 
   return (
-    <div className="explore">
+    <div className="explore explore-scrolley">
       <div className="explore-head"><h1>Explore</h1><span className="muted small">Catalog, sets &amp; collectors</span></div>
       <div className="search-row home-search explore-search">
         <input
@@ -402,7 +402,32 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
           <p className="muted small">Browse public collectors — tap one to view their collection.</p>
           <button type="button" className="btn-primary" onClick={() => setView({ kind: 'collectors' })}>Browse collectors</button>
           </>)}
-          {pane === 'discover' && <p className="muted small">Browse the catalog — IridesMint marketplace is coming soon, so nothing here is for sale yet. Prices shown are real recorded sales; cards with no sales show no price.</p>}
+          {pane === 'discover' && (<>
+          {/* A little more scroll (Dec 22): bounded browse sections below
+              the fold — grades, two category shelves, collectors. Real
+              catalog rows only; nothing endless or invented. */}
+          <section className="scroll-section" aria-label="Browse by grade">
+            <div className="spot-head"><h2>Browse by grade</h2><button className="view-all" onClick={() => setPane('grades')}>View all ›</button></div>
+            <div className="browse-row">
+              {GRADES.map((g) => (
+                <button key={g} className="grade-tile" onClick={() => setView({ kind: 'grade', grade: g })}>
+                  <span className="grade-brand">{GRADE_COMPANY}</span>
+                  <span className="grade-num">{g}</span>
+                  <span className="grade-label">{GRADE_COMPANY} {g}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+          {['pokemon', 'basketball'].map((slug) => (cats || []).find((c) => c.slug === slug)).filter(Boolean).map((c) => (
+            <Shelf key={c.slug} title={`${c.name} shelf`} slug={c.slug} opts={{ order: 'number', limit: 12 }} onOpen={onDetail} onViewAll={() => openCategory(c)} />
+          ))}
+          <section className="scroll-section explore-collectors-cta" aria-label="Collectors">
+            <div className="spot-head"><h2>Collectors</h2><button className="view-all" onClick={() => setView({ kind: 'collectors' })}>View all ›</button></div>
+            <p className="muted small">Browse public collectors and peek at what they are collecting.</p>
+            <button type="button" className="btn-primary" onClick={() => setView({ kind: 'collectors' })}>Browse collectors</button>
+          </section>
+          <p className="muted small">Browse the catalog — IridesMint marketplace is coming soon, so nothing here is for sale yet. Prices shown are real recorded sales; cards with no sales show no price.</p>
+          </>)}
         </div>
       )}
     </div>
