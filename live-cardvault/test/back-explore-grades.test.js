@@ -51,14 +51,14 @@ test('all 14 categories: rookie panes only for the five sports', () => {
   assert.equal(sports.length + nonSports.length, 14)
   for (const slug of sports) {
     assert.equal(isSportsCategory({ slug, sport: slug }), true, slug)
-    assert.deepEqual(categoryPanes({ slug }).map(([id]) => id), ['rookies', 'sets', 'new'], slug)
-    assert.equal(defaultCategoryPane({ slug }), 'rookies', slug)
+    assert.deepEqual(categoryPanes({ slug }).map(([id]) => id), ['new', 'sets', 'rookies'], slug)
+    assert.equal(defaultCategoryPane({ slug }), 'new', slug)
   }
   for (const slug of nonSports) {
     assert.equal(isSportsCategory({ slug, sport: 'tcg' }), false, slug)
     assert.equal(isSportsCategory({ slug }), false, `${slug} without sport field`)
-    assert.deepEqual(categoryPanes({ slug }).map(([id]) => id), ['sets', 'new'], slug)
-    assert.equal(defaultCategoryPane({ slug }), 'sets', slug)
+    assert.deepEqual(categoryPanes({ slug }).map(([id]) => id), ['new', 'sets'], slug)
+    assert.equal(defaultCategoryPane({ slug }), 'new', slug)
   }
   assert.deepEqual([...SPORT_CATEGORY_SLUGS].sort(), [...sports].sort())
   assert.ok(NON_SPORT_CATEGORY_SLUGS.includes('pokemon'))
@@ -74,6 +74,10 @@ test('explore + app + scan wire the shared back button', () => {
   assert.match(explore, /registerBackHandler\('explore-view'/)
   assert.match(explore, /defaultCategoryPane\(cat\)/)
   assert.doesNotMatch(explore, /setCatPane\('rookies'\)/)
+  // Category click lands on Newest cards; Sets is a top subcategory tab.
+  assert.match(explore, /Newest \{view\.cat\.name\} cards/)
+  assert.match(explore, /catPane === 'sets' && <BrandResults/)
+  assert.match(explore, /onOpenCategory=\{openCategory\}/)
   assert.match(scan, /registerBackHandler\('scan-result'/)
   assert.match(read('src/styles.css'), /\.app-back-bar/)
 })

@@ -242,7 +242,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   const liveCatalog = useLiveCatalog(true)
   const [view, setView] = useState(null) // null | {kind:'grade',grade} | {kind:'rookies'} | {kind:'collectors'} | {kind:'category',cat} | {kind:'latest'}
   const [pane, setPane] = useState('discover') // discover | categories | grades | rookies | collectors
-  const [catPane, setCatPane] = useState('sets') // rookies (sports only) | sets | new
+  const [catPane, setCatPane] = useState('new') // new (default) | sets | rookies (sports only)
   const startedRef = useRef(false)
 
   useEffect(() => {
@@ -255,11 +255,24 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
   }, [])
 
   function openCategory(cat) {
-    // Rookies are sports-only: Pokémon/Magic/etc. open on Sets, never a
-    // Rookies pane. Sports categories keep Rookies first.
+    // Clicking a category lands on its newest cards, not straight on Sets.
+    // Sets (and Rookies, sports only) are subcategory tabs at the top.
     setCatPane(defaultCategoryPane(cat))
     setView({ kind: 'category', cat })
   }
+
+  // Arriving from Home with a category selected lands on that category's
+  // Newest pane too, once the live category list is in.
+  const initialOpenedRef = useRef(null)
+  useEffect(() => {
+    if (!initialCategory || initialCategory.startsWith('group:')) { initialOpenedRef.current = null; return }
+    if (initialOpenedRef.current === initialCategory || !cats?.length) return
+    const cat = cats.find((c) => c.slug === initialCategory)
+    if (!cat) return
+    initialOpenedRef.current = initialCategory
+    openCategory(cat)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCategory, cats])
 
   // Nested Explore screens register with the shared back stack so the
   // in-app Back button, browser Back, and native Back all step back one
@@ -342,9 +355,13 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
                   )
                 })}
               </div>
+              {catPane === 'new' && (<>
+                <h3>Newest {view.cat.name} cards</h3>
+                <p className="muted small">Most recently added to the catalog. Browse by set under the Sets tab above.</p>
+                <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />
+              </>)}
+              {catPane === 'sets' && <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />}
               {isSportsCategory(view.cat) && catPane === 'rookies' && <Shelf title="Rookie cards" slug={view.cat.slug} opts={{ rookie: true, order: 'new' }} onOpen={onDetail} />}
-              {(!isSportsCategory(view.cat) || catPane === 'sets') && catPane !== 'new' && <BrandResults brand={{ name: view.cat.name, sets: sets.filter((s) => s.category_id === view.cat.id) }} onOpenSet={onOpenSet} />}
-              {catPane === 'new' && <CardGridPaged key={view.cat.slug} slug={view.cat.slug} opts={{ order: 'new' }} onOpen={onDetail} />}
             </div>
           )}
         </div>
@@ -371,7 +388,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
           </>)}
           {pane === 'categories' && (<>
           <h2>Browse by category</h2>
-          <CategoryBrowser focus={initialCategory} onOpenSet={onOpenSet} />
+          <CategoryBrowser focus={initialCategory} onOpenSet={onOpenSet} onOpenCategory={openCategory} />
           </>)}
           {(pane === 'discover' || pane === 'rookies') && (<>
           <div className="spot-head">

@@ -111,13 +111,16 @@ export function isSportsCategory(category) {
   return !!sport && sport !== 'tcg'
 }
 
-/** Explore panes for one category, in display order. */
+/** Explore panes for one category, in display order. Clicking a category
+ * lands on its newest cards (most recently added to the catalog — the
+ * honest, reliable ordering we have; no invented "trending" ranking).
+ * Sets is a subcategory tab at the top, and Rookies stays sports-only. */
 export function categoryPanes(category) {
   return isSportsCategory(category)
-    ? [['rookies', 'Rookies'], ['sets', 'Sets'], ['new', 'New']]
-    : [['sets', 'Sets'], ['new', 'New']]
+    ? [['new', 'Newest'], ['sets', 'Sets'], ['rookies', 'Rookies']]
+    : [['new', 'Newest'], ['sets', 'Sets']]
 }
 
-export function defaultCategoryPane(category) {
-  return isSportsCategory(category) ? 'rookies' : 'sets'
+export function defaultCategoryPane() {
+  return 'new'
 }

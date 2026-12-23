@@ -14,7 +14,7 @@ function setLabel(s) {
   return [s.season, s.manufacturer, s.name].filter(Boolean).join(' ')
 }
 
-function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
+function CategorySection({ cat, open, onToggle, onOpenSet, onOpenCategory, cardCount }) {
   const [manufacturer, setManufacturer] = useState('')
   const [season, setSeason] = useState('')
   const [counts, setCounts] = useState({})
@@ -35,10 +35,11 @@ function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
 
   return (
     <div className={`cat-acc${open ? ' open' : ''}`}>
-      <button className="cat-acc-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+      <button className="cat-acc-head" aria-expanded={onOpenCategory ? undefined : open} aria-controls={onOpenCategory ? undefined : bodyId}
+        onClick={onOpenCategory ? () => onOpenCategory({ ...cat, count: cardCount ?? 0 }) : onToggle}>
         <span><b>{cat.name}</b><br />
           <span className="muted">{cat.sets.length} set{cat.sets.length === 1 ? '' : 's'}{cardCount != null ? <> · <LiveCount value={cardCount} /> cards</> : ''}</span></span>
-        <span className="cat-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className="cat-caret" aria-hidden="true">{onOpenCategory ? '›' : open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <div id={bodyId} className="cat-acc-body">
@@ -72,7 +73,7 @@ function CategorySection({ cat, open, onToggle, onOpenSet, cardCount }) {
   )
 }
 
-export default function CategoryBrowser({ focus, onOpenSet }) {
+export default function CategoryBrowser({ focus, onOpenSet, onOpenCategory }) {
   const [categories, setCategories] = useState(null)
   const [sets, setSets] = useState(null)
   const liveCatalog = useLiveCatalog(true)
@@ -133,7 +134,7 @@ export default function CategoryBrowser({ focus, onOpenSet }) {
               key={c.slug} cat={c} cardCount={counts[c.slug]}
               open={!!openSlugs[c.slug]}
               onToggle={() => setOpenSlugs((o) => ({ ...o, [c.slug]: !o[c.slug] }))}
-              onOpenSet={onOpenSet}
+              onOpenSet={onOpenSet} onOpenCategory={onOpenCategory}
             />
           ))}
         </div>
