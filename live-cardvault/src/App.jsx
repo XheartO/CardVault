@@ -27,6 +27,8 @@ import { awardLocalXp, readCustomization } from './features/profile/leveling'
 import { HomeValueHeader, CategoryChips } from './features/dec18/Dec18.jsx'
 import { brandLeaf } from './brandLeaf'
 import MemberGate from './MemberGate.jsx'
+import HomeStarter from './features/starter/HomeStarter.jsx'
+import CardSightMeter from './features/quota/CardSightMeter.jsx'
 import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import { summarizePriceEstimate } from './priceEstimate.js'
@@ -904,7 +906,7 @@ export default function App() {
               <div className="top-icons">
                 <button onClick={() => openMarketplace('browse')} aria-label="Marketplace" title="Marketplace"><Icon name="tag" /></button>
                 <button className="has-badge" onClick={() => goTab('messages')} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} title="Messages"><Icon name="chat" />{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</button>
-                <button onClick={() => setTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
+                <button onClick={() => goTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
               </div>
             </div>
             <div className="search-row home-search home-search-top">
@@ -936,6 +938,7 @@ export default function App() {
             </div>
             <SegmentedTabs label="Home sections" value={homePane} onChange={setHomePane} options={[['for-you', 'For You'], ['spotlight', 'Spotlight'], ['more', 'More']]} />
             {homePane === 'for-you' && (<>
+            {collection && collection.length === 0 && <HomeStarter onScan={() => goTab('scan')} onExplore={() => goTab('explore')} />}
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => { setHomeFilter('All Items'); setHomePane('spotlight') }} aria-label="See all Spotlight featured cards">See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
@@ -1047,7 +1050,7 @@ export default function App() {
             {/* Banner slot: scanner call-to-action. No paid subscription exists, so no upsell. */}
             <button className="cta-banner" onClick={() => setTab('scan')}>
               <span className="cta-ic"><Icon name="scan" size={30} /></span>
-              <span className="cta-text"><b>Scan your first card</b><br />Free — point your camera and identify any card</span>
+              <span className="cta-text"><b>{collection && collection.length === 0 ? 'Scan your first card' : 'Scan a card'}</b><br />Free — point your camera and identify any card</span>
               <span className="cta-chev">›</span>
             </button>
 
@@ -1162,7 +1165,7 @@ export default function App() {
 
         {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
-            <ScanView onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
+            <ScanView userId={uid} onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
             <details className="manual manual-lookup">
               <summary><b>Manual lookup</b><span className="muted small">Set + card number</span></summary>
               <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
@@ -1249,7 +1252,7 @@ export default function App() {
                   <span>›</span>
                 </button>
                 <p className="filtered-line">
-              <b>{fmtPrice(collFilteredValue)}</b> <span>{collCount} card{collCount === 1 ? '' : 's'}</span>
+              <b>{collFiltered.length > collFilteredUnpriced ? fmtPrice(collFilteredValue) : '—'}</b> <span>{collCount} card{collCount === 1 ? '' : 's'}</span>
             </p>
             {collFilteredUnpriced > 0 && (
               <p className="muted small">{collFilteredUnpriced} item{collFilteredUnpriced === 1 ? '' : 's'} without recorded sale data {collFilteredUnpriced === 1 ? 'is' : 'are'} excluded from the value.</p>
@@ -1602,7 +1605,7 @@ export default function App() {
             </div>
             <div className="stats profile-stat-strip" aria-label="Collection statistics">
               <div><b>{collection ? profileItemCount.toLocaleString() : '…'}</b><span>Items</span></div>
-              <div><b>{collection ? fmtPrice(profileCollectionValue) : '…'}</b><span>Value</span></div>
+              <div><b>{collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…'}</b><span>Value</span></div>
               <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
               <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
             </div>
@@ -1620,6 +1623,7 @@ export default function App() {
                   : <button type="button" className="profile-collecting-chip profile-collecting-empty" onClick={openProfileCustomize}>Add your favorites</button>}
               </div>
             </section>
+            {myProfile?.is_founder && <CardSightMeter />}
             <button type="button" className="profile-main-cta" onClick={() => profileIncomplete ? scrollToProfileSetup() : goTab('scan')}>
               <span className="profile-cta-icon"><Icon name={profileIncomplete ? 'userPlus' : 'scan'} size={27} /></span>
               <span>{profileIncomplete ? 'Finish setting up your account' : 'Scan a card'}</span>

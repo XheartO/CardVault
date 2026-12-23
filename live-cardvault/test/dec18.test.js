@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   homeValueSummary, categoryChip, gridCells, dedupeBulkResults, bulkSummary,
   gradeMultiplier, gradedValueEstimate, wishlistDropAlertInputs,
-  heatTier, ringGeometry, heatMapGroups, tradeFairness, sanitizeSearchTerm, mergeSearchResults,
+  heatTier, ringGeometry, heatMapGroups, tradeFairness, sanitizeSearchTerm, mergeSearchResults, snapshotDelta,
 } from '../src/features/dec18/dec18.js'
 
 const coll = [
@@ -31,7 +31,10 @@ test('home value: total excludes unpriced, change from price_history', () => {
 
 test('home value: snapshot fallback, and no basis means no fake change', () => {
   const s = homeValueSummary(coll, prices, {
-    snapshots: [{ date: '2026-12-17', value: 200 }, { date: '2026-12-18', value: 250 }],
+    snapshots: [
+      { date: '2026-12-17', value: 200, pricedCount: 3, unpricedCount: 1 },
+      { date: '2026-12-18', value: 250, pricedCount: 3, unpricedCount: 1 },
+    ],
     today: '2026-12-18',
   })
   assert.equal(s.change, 50)
@@ -138,4 +141,88 @@ test('home search: sanitize + merge ranks exact number/prefix, dedupes', () => {
   ], '57')
   assert.deepEqual(rows.map((r) => r.id), [2, 3, 1])
   assert.deepEqual(mergeSearchResults([[{ id: 4, subject_name: 'Charizard' }]], 'char').map((r) => r.id), [4])
+})
+
+test('trade verdict is incomplete (not a fair/unfair call) when unpriced cards are excluded', () => {
+  const f = tradeFairness([{ price: 100 }, { price: null }, { price: null }, { price: null }], [{ price: 100 }])
+  assert.match(f.verdict, /^Incomplete — 3 unpriced cards not counted/)
+  assert.equal(f.partial, true)
+  assert.equal(tradeFairness([{ price: 100 }], [{ price: 100 }]).partial, false)
+})
+
+test('snapshot change is like-for-like: adding a card is not a gain', () => {
+  const snaps = [{ date: '2026-12-17', value: 200, pricedCount: 2, unpricedCount: 0 }]
+  const added = homeValueSummary(
+    [{ card_id: 1, quantity: 2 }, { card_id: 2, quantity: 1 }],
+    { 1: { sale_price: 100 }, 2: { sale_price: 50 } },
+    { snapshots: snaps, today: '2026-12-18' },
+  )
+  assert.equal(added.total, 250)
+  assert.equal(added.change, null) // 2 priced then, 3 now
+  const d = snapshotDelta([
+    { date: '12-15', value: 100, pricedCount: 1, unpricedCount: 0 },
+    { date: '12-16', value: 300, pricedCount: 3, unpricedCount: 0 },
+    { date: '12-17', value: 330, pricedCount: 3, unpricedCount: 0 },
+  ])
+  assert.equal(d.delta, 30)
+  assert.equal(d.days, 2)
+  assert.equal(snapshotDelta([{ date: 'a', value: 1, pricedCount: 1 }, { date: 'b', value: 9, pricedCount: 2 }]), null)
+})
+
+test('price_history change ignores stale or far-apart points', () => {
+  const one = [{ card_id: 1, quantity: 1 }]
+  const p = { 1: { sale_price: 100 } }
+  const far = homeValueSummary(one, p, {
+    historyRows: [{ card_id: 1, price: 50, captured_on: '2026-10-01' }, { card_id: 1, price: 100, captured_on: '2026-12-17' }],
+    today: '2026-12-18',
+  })
+  assert.equal(far.change, null)
+  const stale = homeValueSummary(one, p, {
+    historyRows: [{ card_id: 1, price: 90, captured_on: '2026-11-01' }, { card_id: 1, price: 100, captured_on: '2026-11-02' }],
+    today: '2026-12-18',
+  })
+  assert.equal(stale.change, null)
+  const ok = homeValueSummary(one, p, {
+    historyRows: [{ card_id: 1, price: 90, captured_on: '2026-12-16' }, { card_id: 1, price: 100, captured_on: '2026-12-17' }],
+    today: '2026-12-18',
+  })
+  assert.equal(ok.change, 10)
+})
+
+test('wishlist drop alerts: only drop-capable alerts count as watched', () => {
+  const wl = [{ cardId: 1, name: 'A' }, { cardId: 2, name: 'B' }, { cardId: 3, name: 'C' }, { id: 99, name: 'row id only' }]
+  const prices = { 1: { sale_price: 10 }, 2: { sale_price: 10 }, 3: { sale_price: 10 }, 99: { sale_price: 10 } }
+  const { inputs } = wishlistDropAlertInputs(wl, [
+    { cardId: 1, direction: 'above' }, { cardId: 2, direction: 'below' }, { cardId: 3, direction: 'either' },
+  ], prices)
+  assert.deepEqual(inputs.map((i) => i.cardId), [1]) // 2,3 already watch drops; row-id-only entry ignored
+})
+
+test('bulk dedupe records how many photos saw a card', () => {
+  const { identified } = dedupeBulkResults([
+    { card: { id: 1 }, confidence: 0.7 }, { card: { id: 1 }, confidence: 0.9 }, { card: { id: 1 }, confidence: 0.8 },
+  ])
+  assert.equal(identified[0].seen, 3)
+  assert.equal(identified[0].confidence, 0.9)
+})
+
+test('grid cells: 4x4 never silently drops the bottom of the page; overlap is symmetric', () => {
+  const cells = gridCells(800, 1200, 4, 4)
+  assert.equal(cells.length, 12)
+  assert.equal(Math.max(...cells.map((c) => c.y + c.height)), 1200) // reaches page bottom
+  const flat = gridCells(900, 900, 3, 1)
+  assert.equal(flat[0].width, flat[1].width - Math.round(300 * 0.08)) // edge cell has pad on one side only
+})
+
+test('graded estimate needs 2+ recorded sales; one sale falls back to labelled estimate', () => {
+  const one = gradedValueEstimate({ rawPrice: 10, grade: 10, sales: [{ grade_company: 'PSA', grade: 10, sale_price: 5000 }] })
+  assert.equal(one.basis, 'estimate')
+  assert.equal(one.value, 38)
+})
+
+test('heat map: closest incomplete first, finished after, unknown last', () => {
+  const g = heatMapGroups([
+    { pct: 100, missingCount: 0 }, { pct: null }, { pct: 20, missingCount: 8 }, { pct: 70, missingCount: 3 },
+  ])
+  assert.deepEqual(g.map((x) => x.pct), [70, 20, 100, null])
 })

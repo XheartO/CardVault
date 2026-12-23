@@ -153,6 +153,8 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
   const stale = freshness === 'stale' || freshness === 'unknown'
   const sources = [...new Set(sample.map((row) => friendlyPriceSource(row.source)))]
   const verifiedCount = sample.filter((row) => row.is_verified === true).length
+  const saleTypes = {}
+  for (const row of sample) { const t = String(row.sale_type || '').toLowerCase(); if (t) saleTypes[t] = (saleTypes[t] || 0) + 1 }
   const spreadRatio = estimate > 0 ? (high - low) / estimate : Infinity
 
   let confidence = 'Low'
@@ -180,6 +182,7 @@ function summarizeRows(rows, { now = Date.now(), kind = 'raw' } = {}) {
     basisLabel: basis === 'auction' ? 'completed auction sales' : basis === 'market' ? 'asking / market prices (not completed sales)' : 'recorded observations',
     sources,
     verifiedCount,
+    saleTypes,
     unverified: verifiedCount === 0,
     confidence,
     rangeKind: sample.length >= 4 ? 'middle range' : 'observed range',

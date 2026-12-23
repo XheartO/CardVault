@@ -3,6 +3,7 @@ import { getPriceEstimateData, fmtDate, requestPriceLookup, submitPriceLookup, r
 import {
   compactPriceEstimate, formatMoney, freshnessLabel, summarizePriceEstimate, variantLabel,
 } from './priceEstimate.js'
+import { priceBadge } from './priceBadge.js'
 import {
   shouldRequestPriceLookup, priceLookupStatusLabel, isPriceLookupTerminal,
 } from './priceLookup.js'
@@ -34,10 +35,17 @@ function Sparkline({ points, currency }) {
   )
 }
 
+function PriceBadge({ summary }) {
+  const b = priceBadge(summary)
+  if (!b) return null
+  return <span className={`price-badge price-badge-${b.kind}${b.stale ? ' price-badge-stale' : ''}`} title={b.title}>{b.text}</span>
+}
+
 function SummaryMeta({ summary }) {
   if (!summary) return null
   return (
     <p className="price-estimate-meta">
+      <PriceBadge summary={summary} /><br />
       {summary.confidence} confidence · {summary.sampleSize} observation{summary.sampleSize === 1 ? '' : 's'}
       {' · '}{freshnessLabel(summary)}
       {summary.unverified ? ' · unverified source data' : ' · verified'}
@@ -167,6 +175,7 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
     return (
       <span className={`price-estimate-compact${compactSummary.priced ? '' : ' pending'}`}>
         <b>{compactSummary.priced ? formatMoney(compactSummary.estimate, compactSummary.currency) : 'Price pending'}</b>
+        {compactSummary.priced && <PriceBadge summary={summary.headline} />}
         <span>{compactSummary.priced ? `${compactSummary.label} · ${compactSummary.detail}` : compactSummary.detail}</span>
       </span>
     )

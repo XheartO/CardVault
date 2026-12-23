@@ -1298,3 +1298,46 @@ h2{font-size:17px;margin:14px 0 8px}
 .detail-marketplace-actions{margin:12px 0}
 @media (min-width:640px){.mkt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.mkt-browse-tools{grid-template-columns:2fr 1fr 1fr}}
 @media (max-width:360px){.mkt-grid{grid-template-columns:1fr 1fr;gap:8px}.mkt-card{padding:8px}}
+
+/* Dec 22 polish: camera-error copy inside guide; gate heading focus */
+.cam-error p{max-width:68%;margin-left:auto;margin-right:auto;font-size:.95rem;line-height:1.35}
+#member-gate-heading:focus{outline:none}
+
+/* ===== Dec 22: recent scans, offline queue, price badge, share, starter, quota meter ===== */
+.scan-history,.offline-queue,.offline-ready{margin:14px 0}
+.scan-history-head{display:flex;align-items:center;justify-content:space-between}
+.scan-history h2,.offline-ready h2{font-size:17px;margin:0 0 8px}
+.scan-history-row{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.scan-history-row::-webkit-scrollbar{display:none}
+.scan-history-chip{flex:0 0 auto;max-width:210px;min-height:44px;text-align:left;display:flex;flex-direction:column;gap:2px;padding:10px 14px;border-radius:16px;border:1px solid rgba(196,181,253,.3);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+.offline-ready .scan-history-chip{display:flex;width:100%;max-width:none;margin-bottom:8px}
+.scan-history-chip b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scan-history-chip span{font-size:12px;color:var(--muted)}
+.scan-history-chip:disabled{opacity:.6}
+.link-btn{background:none;border:0;color:#67e8f9;font:inherit;font-size:14px;min-height:44px;padding:0 6px;cursor:pointer}
+.offline-queue{padding:12px 14px;border-radius:16px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.08)}
+.offline-queue p{margin:0 0 8px}
+.price-badge{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;border:1px solid currentColor;margin:2px 6px 2px 0;white-space:nowrap}
+.price-badge-sold{color:#4ade80}.price-badge-market{color:#67e8f9}.price-badge-asking{color:#fbbf24}.price-badge-mixed{color:#c4b5fd}.price-badge-estimate{color:#b4b4c7}
+.price-badge-stale{border-style:dashed}
+.share-card-row{margin:12px 0}
+.share-card-btn{width:100%}
+.home-starter{margin:12px 0;padding:18px 16px;border-radius:22px;border:1px solid transparent;background:linear-gradient(#0b0b12,#0b0b12) padding-box,var(--iridescent) border-box}
+.home-starter h2{margin:0 0 10px;font-size:20px}
+.home-starter ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:12px}
+.home-starter li{display:flex;gap:12px;align-items:flex-start;line-height:1.4}
+.home-starter-n{flex:0 0 28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--iridescent);color:#fff}
+.home-starter .btn-primary,.home-starter .btn-ghost{width:100%;margin-top:8px}
+.cs-meter{margin:12px 0;padding:12px 14px;border-radius:16px;border:1px solid var(--border);background:var(--surface)}
+.cs-meter-head{display:flex;justify-content:space-between;margin-bottom:8px}
+.cs-meter-bar{position:relative;height:10px;border-radius:999px;background:#0b0b12;overflow:visible}
+.cs-meter-bar span{display:block;height:100%;border-radius:999px;background:var(--iridescent)}
+.cs-meter-bar i{position:absolute;top:-3px;width:2px;height:16px;background:#fbbf24}
+.cs-warn .cs-meter-bar span{background:#fbbf24}.cs-paused .cs-meter-bar span{background:#f87171}
+.rating-stars .star{color:rgba(255,255,255,.45)}
+
+/* Honor the OS "reduce motion" setting everywhere, not just on the rules above */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+.viewfinder:has(.cam-error) .scan-line{display:none}

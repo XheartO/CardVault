@@ -18,7 +18,31 @@ const qtyOf = (item) => Math.max(1, Number(item?.quantity) || 1)
  * historyRows: [{ card_id, price, captured_on }] any order.
  * snapshots: [{ date, value }] ascending.
  */
-export function homeValueSummary(collection, prices, { historyRows = [], snapshots = [], today = null } = {}) {
+const DAY_MS = 86400000
+const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS)
+
+/**
+ * Like-for-like snapshot change: only compares snapshots taken with the same
+ * priced/unpriced card counts, so adding or removing a card never shows up
+ * as a market gain. Returns the trailing run of matching snapshots.
+ */
+export function snapshotDelta(snapshots) {
+  const snaps = (snapshots || []).filter((s) => s && Number.isFinite(Number(s.value)))
+  if (!snaps.length) return null
+  const last = snaps.at(-1)
+  if (last.pricedCount == null) return null
+  let start = snaps.length - 1
+  while (
+    start > 0
+    && snaps[start - 1].pricedCount === last.pricedCount
+    && (snaps[start - 1].unpricedCount ?? null) === (last.unpricedCount ?? null)
+  ) start -= 1
+  const run = snaps.slice(start)
+  if (run.length < 2) return null
+  return { delta: Number(last.value) - Number(run[0].value), from: run[0], to: last, days: run.length }
+}
+
+export function homeValueSummary(collection, prices, { historyRows = [], snapshots = [], today = null, maxGapDays = 3, maxStaleDays = 7 } = {}) {
   let total = 0
   let pricedCount = 0
   let unpricedCount = 0
@@ -49,8 +73,13 @@ export function homeValueSummary(collection, prices, { historyRows = [], snapsho
     if (!qty) continue
     const dates = [...days.keys()].sort()
     if (dates.length < 2) continue
-    const latest = days.get(dates.at(-1))
-    const prev = days.get(dates.at(-2))
+    const latestDate = dates.at(-1)
+    const prevDate = dates.at(-2)
+    // Not a "daily" change if the points are far apart or the latest is stale.
+    if (dayDiff(prevDate, latestDate) > maxGapDays) continue
+    if (today && dayDiff(latestDate, today) > maxStaleDays) continue
+    const latest = days.get(latestDate)
+    const prev = days.get(prevDate)
     histChange += (latest - prev) * qty
     histBase += prev * qty
     histCards += qty
@@ -64,7 +93,9 @@ export function homeValueSummary(collection, prices, { historyRows = [], snapsho
   }
 
   // local snapshot basis: last snapshot before today vs current total
-  const prior = (snapshots || []).filter((s) => s && Number.isFinite(Number(s.value)) && (!today || s.date < today))
+  // Only like-for-like: the prior snapshot must cover the same cards (counts match).
+  const prior = (snapshots || []).filter((s) => s && Number.isFinite(Number(s.value)) && (!today || s.date < today)
+    && s.pricedCount === pricedCount && (s.unpricedCount ?? null) === unpricedCount)
   if (prior.length && pricedCount > 0) {
     const base = Number(prior.at(-1).value)
     if (base > 0) {
@@ -94,7 +125,8 @@ export const BULK_MAX_CELLS = 12
 /** Grid crop rectangles with overlap so card edges survive the cut. */
 export function gridCells(width, height, cols, rows, overlap = 0.08) {
   const c = Math.max(1, Math.min(4, Math.floor(cols) || 1))
-  const r = Math.max(1, Math.min(4, Math.floor(rows) || 1))
+  // Shrink rows (not slice cells) so the whole page is always covered.
+  const r = Math.max(1, Math.min(4, Math.floor(rows) || 1, Math.floor(BULK_MAX_CELLS / c)))
   const cellW = width / c
   const cellH = height / r
   const padX = cellW * overlap
@@ -104,14 +136,12 @@ export function gridCells(width, height, cols, rows, overlap = 0.08) {
     for (let col = 0; col < c; col += 1) {
       const x = Math.max(0, Math.round(col * cellW - padX))
       const y = Math.max(0, Math.round(row * cellH - padY))
-      cells.push({
-        index: cells.length, row, col, x, y,
-        width: Math.min(width - x, Math.round(cellW + padX * 2)),
-        height: Math.min(height - y, Math.round(cellH + padY * 2)),
-      })
+      const x2 = Math.min(width, Math.round((col + 1) * cellW + padX))
+      const y2 = Math.min(height, Math.round((row + 1) * cellH + padY))
+      cells.push({ index: cells.length, row, col, x, y, width: x2 - x, height: y2 - y })
     }
   }
-  return cells.slice(0, BULK_MAX_CELLS)
+  return cells
 }
 
 /** Dedupe bulk results by card, keep the most confident hit per card. */
@@ -122,7 +152,9 @@ export function dedupeBulkResults(results) {
     if (!r?.card?.id) { unidentified.push(r); continue }
     const key = String(r.card.id)
     const prev = byCard.get(key)
-    if (!prev || (r.confidence ?? 0) > (prev.confidence ?? 0)) byCard.set(key, r)
+    const seen = (prev?.seen || 0) + 1
+    if (!prev || (r.confidence ?? 0) > (prev.confidence ?? 0)) byCard.set(key, { ...r, seen })
+    else byCard.set(key, { ...prev, seen })
   }
   return { identified: [...byCard.values()], unidentified }
 }
@@ -175,14 +207,15 @@ const median = (xs) => {
  * (median, basis 'recorded'); otherwise raw × heuristic multiplier
  * (basis 'estimate'). No raw price and no graded sale -> value null.
  */
-export function gradedValueEstimate({ rawPrice, grade, sales = [] } = {}) {
+export const MIN_RECORDED_SALES = 2
+export function gradedValueEstimate({ rawPrice, grade, sales = [], minSales = MIN_RECORDED_SALES } = {}) {
   const raw = num(rawPrice)
   const g = Number(grade)
   const recorded = (sales || [])
     .filter((s) => String(s?.grade_company || '').toUpperCase() === 'PSA' && Number(s?.grade) === g)
     .map((s) => num(s?.sale_price))
     .filter((p) => p != null)
-  if (recorded.length) {
+  if (recorded.length >= minSales) {
     return { value: median(recorded), basis: 'recorded', sampleCount: recorded.length, multiplier: raw ? median(recorded) / raw : null }
   }
   const multiplier = gradeMultiplier(g)
@@ -198,11 +231,15 @@ export function gradedValueEstimate({ rawPrice, grade, sales = [] } = {}) {
  * current latest price; direction 'below', thresholdPct drop.
  */
 export function wishlistDropAlertInputs(wishlist, existingAlerts, prices, thresholdPct = 10) {
-  const watched = new Set((existingAlerts || []).map((a) => String(a.cardId)))
+  // Only alerts that can fire on a drop count as "already watched"; a
+  // price-above alert on the same card must not block the drop alert.
+  const watched = new Set((existingAlerts || [])
+    .filter((a) => a && a.direction !== 'above')
+    .map((a) => String(a.cardId ?? a.card_id)))
   const out = []
   const skippedNoPrice = []
   for (const w of wishlist || []) {
-    const cardId = w?.cardId ?? w?.card_id ?? w?.id
+    const cardId = w?.cardId ?? w?.card_id
     if (cardId == null || watched.has(String(cardId))) continue
     const baseline = num(prices?.[cardId])
     if (baseline == null) { skippedNoPrice.push(cardId); continue }
@@ -234,14 +271,14 @@ export function ringGeometry(pct, radius = 26) {
   const clamped = pct == null || !Number.isFinite(Number(pct)) ? 0 : Math.max(0, Math.min(100, Number(pct)))
   return { circumference, dashOffset: circumference * (1 - clamped / 100), pct: clamped }
 }
-/** Closest-to-complete first, unknown totals last, capped for display. */
+/** Closest-to-complete first, finished sets after, unknown totals last, capped for display. */
 export function heatMapGroups(groups, limit = 8) {
+  const rank = (g) => (g.pct == null ? 2 : g.pct >= 100 ? 1 : 0)
   return [...(groups || [])]
     .sort((a, b) => {
-      if (a.pct == null && b.pct != null) return 1
-      if (a.pct != null && b.pct == null) return -1
+      if (rank(a) !== rank(b)) return rank(a) - rank(b)
       if (a.pct != null && b.pct != null && b.pct !== a.pct) return b.pct - a.pct
-      return (a.missingCount ?? Infinity) - (b.missingCount ?? Infinity)
+      return (a.missingCount ?? 1e9) - (b.missingCount ?? 1e9)
     })
     .slice(0, limit)
 }
@@ -269,12 +306,16 @@ export function tradeFairness(giveItems, getItems) {
   const diff = get.total - give.total
   const base = Math.max(give.total, get.total)
   const diffPct = base > 0 ? (Math.abs(diff) / base) * 100 : null
+  const unpricedTotal = give.unpriced + get.unpriced
   let verdict
   if (!give.priced || !get.priced) verdict = 'Value unknown — check prices first'
-  else if (diffPct <= 10) verdict = 'Even trade'
+  else if (unpricedTotal > 0) {
+    // Unpriced cards are excluded from the totals, so any fair/unfair call would be a guess.
+    verdict = `Incomplete — ${unpricedTotal} unpriced card${unpricedTotal === 1 ? '' : 's'} not counted`
+  } else if (diffPct <= 10) verdict = 'Even trade'
   else if (diffPct <= 25) verdict = diff > 0 ? 'Slightly in your favor' : 'Slightly in their favor'
   else verdict = diff > 0 ? 'Heavily in your favor' : 'Heavily in their favor — add a sweetener'
-  return { give, get, diff, diffPct, giveShare, getShare: 100 - giveShare, verdict }
+  return { give, get, diff, diffPct, giveShare, getShare: 100 - giveShare, verdict, partial: unpricedTotal > 0 }
 }
 
 // ---- Home catalog search ----

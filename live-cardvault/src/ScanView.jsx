@@ -13,6 +13,9 @@ import { recordScanFeedback } from './features/scanfeedback/feedback'
 import { awardLocalXp } from './features/profile/leveling'
 import BulkScan from './features/dec18/BulkScan.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
+import ScanHistoryStrip from './features/scanhistory/ScanHistoryStrip.jsx'
+import { addScanHistory } from './features/scanhistory/history.js'
+import { createQueue, idbStore, processQueue, isNetworkError } from './features/offline/scanQueue.js'
 import { analyzeFrameQuality } from './scanQuality.js'
 import { registerBackHandler } from './navigation.js'
 
@@ -21,7 +24,7 @@ import { registerBackHandler } from './navigation.js'
 // Capture grabs the frame to canvas -> JPEG -> same upload/session/poll flow
 // as a gallery pick. If the camera is blocked, show the error + upload + retry.
 
-export default function ScanView({ onOpenCard, onSaved }) {
+export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const fileRef = useRef(null)
@@ -36,6 +39,13 @@ export default function ScanView({ onOpenCard, onSaved }) {
   const [flashOn, setFlashOn] = useState(false)
   const [scanMode, setScanMode] = useState('single') // single | bulk
   const [priceDataByCard, setPriceDataByCard] = useState({})
+  const [historyTick, setHistoryTick] = useState(0)
+  const [viewing, setViewing] = useState(null) // { card, scanSessionId, photoUrl } opened from history / offline results
+  const [queued, setQueued] = useState(0)
+  const [ready, setReady] = useState([]) // scans finished after reconnecting, awaiting the member's review
+  const queueRef = useRef(null)
+  const drainingRef = useRef(false)
+  if (!queueRef.current) { try { queueRef.current = createQueue(idbStore()) } catch { queueRef.current = null } }
   const [quality, setQuality] = useState(null)
   const [captured, setCaptured] = useState(false)
   const busyRef = useRef(false)
@@ -63,6 +73,60 @@ export default function ScanView({ onOpenCard, onSaved }) {
   }
   const sets = useSets()
   const [setId, setSetId] = useState('') // kept between scans
+  function rememberScan(c) {
+    if (!c?.id) return
+    addScanHistory(userId, {
+      cardId: c.id, name: c.subject_name || c.name, number: c.card_number,
+      setName: (sets || []).find?.((x) => x.id === c.set_id)?.name || '',
+    })
+    setHistoryTick((t) => t + 1)
+  }
+  function pickCard(c) { rememberScan(c); setPicked(c) }
+  async function openFromHistory(cardId) {
+    const card = await getCardById(cardId).catch(() => null)
+    if (card) setViewing({ card, scanSessionId: null, photoUrl: null })
+  }
+  function closeViewing() { setViewing(null); setTimeout(startCamera, 0) }
+
+  // ---- Offline queue: photos taken without a signal scan when we're back ----
+  async function refreshQueued() { try { setQueued(queueRef.current ? await queueRef.current.count() : 0) } catch { /* no IndexedDB */ } }
+  async function scanQueuedItem(item) {
+    const url = await uploadScanPhoto(item.blob)
+    const sid = await createScanSession(url, item.setId || null)
+    const row = await pollScanSession(sid, () => {})
+    if (row.status === 'failed') throw new Error('Scan failed')
+    const top = ((row.candidates || {}).top3 || [])[0]
+    const card = top ? await getCardById(top.card_id) : null
+    return { card, confident: isIdentified(row.candidates || {}), sessionId: sid, photoUrl: url }
+  }
+  async function drainQueue() {
+    if (!queueRef.current || drainingRef.current || navigator.onLine === false) return
+    drainingRef.current = true
+    try {
+      const store = idbStore()
+      const out = await processQueue({
+        store, scanFn: scanQueuedItem, isOnline: () => navigator.onLine !== false,
+        onResult: (it, res) => setReady((r) => [...r, { id: it.id, ...res }]),
+        onDropped: () => setStatus('A saved photo could not be scanned — please retake it.'),
+      })
+      if (out.done) setStatus(`${out.done} saved photo${out.done === 1 ? '' : 's'} scanned — review below.`)
+    } catch { /* try again on the next online event */ }
+    drainingRef.current = false
+    refreshQueued()
+  }
+  useEffect(() => {
+    refreshQueued(); drainQueue()
+    window.addEventListener('online', drainQueue)
+    return () => window.removeEventListener('online', drainQueue)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  async function enqueueOffline(blob) {
+    try {
+      await queueRef.current.add({ blob, setId: setId || null })
+      await refreshQueued()
+      setStatus("You're offline — photo saved. It will scan automatically when you're back online.")
+    } catch (e) { setStatus(e.message || 'Could not save the photo offline.') }
+    setPhase('camera')
+  }
 
   // Scan result/detail screens join the shared back stack: Back from a
   // picked card returns to the result, Back from the result/failed
@@ -155,11 +219,13 @@ export default function ScanView({ onOpenCard, onSaved }) {
     startedRef.current = Date.now()
     setCaptured(true); setTimeout(() => setCaptured(false), 900)
     setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null); setPriceDataByCard({})
+    if (navigator.onLine === false && queueRef.current) { try { return await enqueueOffline(blob) } finally { busyRef.current = false } }
     setPhase('uploading')
     setStatus('Photo captured ✓ Uploading…')
     try {
       await runSession(await uploadScanPhoto(blob), setId)
     } catch (e) {
+      if (isNetworkError(e) && queueRef.current) return enqueueOffline(blob)
       setStatus(`Scan failed: ${e.message}. Check your connection, then retry the same photo or retake.`)
       setPhase('failed')
     } finally { busyRef.current = false }
@@ -242,6 +308,10 @@ export default function ScanView({ onOpenCard, onSaved }) {
     e.target.value = ''
   }
 
+  if (viewing) {
+    return <CardDetail card={viewing.card} scanSessionId={viewing.scanSessionId} onBack={closeViewing} onSaved={onSaved} />
+  }
+
   if (phase === 'result' && session) {
     const cands = session.candidates || {}
     const ocr = cands.ocr || {}
@@ -284,7 +354,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
               <button
                 key={c.id}
                 className="candidate-card"
-                onClick={() => { logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}
+                onClick={() => { logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); pickCard(c) }}
                 aria-label={`Pick ${name}${number ? ` number ${number}` : ''}${setName ? ` from ${setName}` : ''}${similarityPct != null ? `, ${similarityPct}% match` : ''}`}
               >
                 <PickThumb cardId={c.id} />
@@ -317,7 +387,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
         {cands.scope?.set_id && cands.scope.applied === false && (
           <p className="muted">That set has no photo references yet, so all sets were searched.</p>
         )}
-        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); setPicked(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); pickCard(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
         </details>
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
@@ -331,7 +401,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
             <h3>Which card is this?</h3>
             <p className="muted">OCR read a different card number than the top photo match. Tap the right one.</p>
             {[top1, conflict ? ocrCard : disagreeCard].filter(Boolean).map((c) => (
-              <button key={c.id} className="pick-card" onClick={() => { if (c === top1) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, 2); awardLocalXp('verified_scan'); setPicked(c) }}>
+              <button key={c.id} className="pick-card" onClick={() => { if (c === top1) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, 2); awardLocalXp('verified_scan'); pickCard(c) }}>
                 <PickThumb cardId={c.id} />
                 <span className="candidate-main">
                   <span>#{c.card_number} {c.subject_name || c.name}{c.ocrIndicated ? ' — OCR match' : ' — Photo match'}</span>
@@ -348,14 +418,14 @@ export default function ScanView({ onOpenCard, onSaved }) {
             <button className="pick-card" onClick={() => {
               if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id)
               else { const r = topCards.indexOf(answer); if (r >= 0) logFeedback('picked_candidate', answer.id, r + 1); else logFeedback('corrected_search', answer.id) }
-              awardLocalXp('verified_scan'); setPicked(answer)
+              awardLocalXp('verified_scan'); pickCard(answer)
             }}>
               <PickThumb cardId={answer.id} />
               <span>#{answer.card_number} {answer.subject_name || answer.name}{answer === ocrCard ? ' — matched by printed number and name' : ` — ${Math.round((answer.similarity ?? session.confidence ?? 0) * 100)}%`}</span>
             </button>
             <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} triggerLookup scanSessionId={session.id} />
             <div className="scan-sticky-actions">
-              <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); setPicked(answer) }}>+ Add to Collection</button>
+              <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); pickCard(answer) }}>+ Add to Collection</button>
               <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}>Rescan</button>
             </div>
             <p className="muted small">Opens details to confirm before saving — nothing is added yet.</p>
@@ -368,7 +438,7 @@ export default function ScanView({ onOpenCard, onSaved }) {
           <details className="top3 top-matches-fold">
             <summary>Top matches</summary>
             {didYouMeanCandidates(topCards, sets).map(({ card: c, rank, name, number, setName, similarityPct }) => (
-              <button key={c.id} className="top3-row" onClick={() => { if (rank === 1 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); setPicked(c) }}>
+              <button key={c.id} className="top3-row" onClick={() => { if (rank === 1 && identified) logFeedback('confirmed_top1', c.id); else logFeedback('picked_candidate', c.id, rank); awardLocalXp('verified_scan'); pickCard(c) }}>
                 <PickThumb cardId={c.id} />
                 <span className="candidate-main">
                   <span className="candidate-name">#{rank} {number ? `#${number} ` : ''}{name}</span>
@@ -458,6 +528,26 @@ export default function ScanView({ onOpenCard, onSaved }) {
         </div>
       </div>
       {status && <p className="scan-status">{status}</p>}
+      {queued > 0 && (
+        <section className="offline-queue" aria-label="Photos waiting for a connection">
+          <p><b>{queued} photo{queued === 1 ? '' : 's'} waiting for a connection.</b> They scan automatically when you're back online.</p>
+          <button type="button" className="btn-ghost" onClick={drainQueue}>Retry now</button>
+        </section>
+      )}
+      {ready.length > 0 && (
+        <section className="offline-ready" aria-label="Scans finished after reconnecting">
+          <h2>Scanned while offline</h2>
+          {ready.map((r) => (
+            <button key={r.id} type="button" className="scan-history-chip" disabled={!r.card}
+              onClick={() => { rememberScan(r.card); setViewing({ card: r.card, scanSessionId: r.sessionId, photoUrl: r.photoUrl }); setReady((x) => x.filter((y) => y.id !== r.id)) }}>
+              <b>{r.card ? `${r.card.card_number ? `#${r.card.card_number} ` : ''}${r.card.subject_name || r.card.name}` : 'Not identified'}</b>
+              <span>{r.card ? (r.confident ? 'Tap to review and add' : 'Check this match before adding') : 'Retake this card'}</span>
+            </button>
+          ))}
+          <p className="muted small">Nothing is saved to your collection until you confirm each card.</p>
+        </section>
+      )}
+      <ScanHistoryStrip userId={userId} refreshKey={historyTick} onOpen={openFromHistory} />
       </>)}
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
     </div>

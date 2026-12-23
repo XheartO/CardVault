@@ -6,9 +6,14 @@
 // catalog match, fetch pricing, cache raw auction observations, and
 // complete the job. Free tier: 750 calls/mo, 4 req/sec — at most
 // 2 calls per job, deduped/cached 12h by request_price_lookup.
+import { baseRawPool, isBadTitle, isValidUuid, looksParallel, toObservations } from "./classify.js";
+import { monthlyCap, pauseAt } from "./quota.js";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CARDSIGHT_KEY = Deno.env.get("CARDSIGHT_API_KEY") || "";
+// Free tier is 750/mo; lookups pause at 90% (migration 0030 counts the calls).
+const PAUSE_AT = pauseAt(monthlyCap(Deno.env.get("CARDSIGHT_MONTHLY_CAP")));
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -30,10 +35,20 @@ async function rest(path: string, init: RequestInit = {}, key = SERVICE_KEY) {
 }
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const PARALLEL_WORDS = /refractor|x-?fractor|parallel|wave|prism|pulsar|skylight|negative|orange|blue|red|green|gold|purple|pink|teal|aqua|magenta|geometric|sapphire|frozen|border|shimmer|holo|foil|prizm|silver|rainbow|laser|scope/i;
-const BAD_TITLE = /\blot\b|psa |bgs |sgc |cgc |graded|reprint|proxy|custom|damaged|authentic altered|\baltered\b/i;
 // Graded records: grade words are expected; lots/reprints/proxies are not.
 const BAD_GRADED_TITLE = /\blot\b|reprint|proxy|custom|damaged/i;
+
+// Reserve one API call against the monthly budget BEFORE making it. If the
+// counter is not deployed yet we fail open rather than break pricing; once
+// it exists (migration 0030) every call is counted.
+async function reserveCall(): Promise<{ allowed: boolean; calls?: number }> {
+  try {
+    const r = await rest("/rpc/bump_cardsight_usage", { method: "POST",
+      body: JSON.stringify({ p_calls: 1, p_pause_at: PAUSE_AT }) });
+    if (r.status >= 300 || !r.data) return { allowed: true };
+    return { allowed: r.data.allowed !== false, calls: r.data.calls };
+  } catch { return { allowed: true }; }
+}
 
 async function cardsight(path: string, params: Record<string, string>) {
   const url = `https://api.cardsight.ai${path}?${new URLSearchParams(params)}`;
@@ -55,7 +70,7 @@ Deno.serve(async (req) => {
   const user = await userRes.json();
 
   const { job_id } = await req.json().catch(() => ({}));
-  if (!job_id) return json({ error: "job_id_required" }, 400);
+  if (!isValidUuid(job_id)) return json({ error: "job_id_required" }, 400);
 
   const jobQ = await rest(`/price_lookup_jobs?id=eq.${job_id}&select=*`);
   const job = jobQ.data?.[0];
@@ -83,6 +98,8 @@ Deno.serve(async (req) => {
   try {
     const q = [card.year, card.set_name, card.subject_name || card.name, card.card_number]
       .filter(Boolean).join(" ");
+    const q1 = await reserveCall();
+    if (!q1.allowed) return json({ status: "quota_paused", calls: q1.calls, pause_at: PAUSE_AT }, 503);
     const search = await cardsight("/v1/catalog/search", { q, take: "10" });
     const name = norm(card.subject_name || card.name), number = norm(card.card_number);
     const year = String(card.year || "").slice(0, 4);
@@ -99,28 +116,23 @@ Deno.serve(async (req) => {
     const isDefault = !variant || variant.is_default || ["", "base", "normal", "default"].includes(vname);
     const params: Record<string, string> = { period: "90d" };
     if (isDefault) params.parallel_id = "null";
+    const q2 = await reserveCall();
+    if (!q2.allowed) return json({ status: "quota_paused", calls: q2.calls, pause_at: PAUSE_AT }, 503);
     const pricing = await cardsight(`/v1/pricing/${match.id}`, params);
     const records = pricing?.raw?.records || [];
     const pool = isDefault
-      ? records.filter((r: any) => !r.parallel_id && !PARALLEL_WORDS.test(r.title || "") && !BAD_TITLE.test(r.title || ""))
-      : records.filter((r: any) => norm(r.parallel_name) === vname && !BAD_TITLE.test(r.title || ""));
+      ? baseRawPool(records)
+      : records.filter((r: any) => norm(r.parallel_name) === vname && !isBadTitle(r.title));
     if (!isDefault && !pool.length) return complete("no_source",
       [{ source: "cardsight", outcome: `variant_not_priced:${vname}`, cardsight_card_id: match.id }]);
 
     // Raw: auction sales first; fixed asks only as labelled fallback.
     let rows: any[] = [];
     for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "fixed_price"]]) {
-      rows = pool.filter((r: any) => r.listing_type === listingType && Number(r.price) > 0)
-        .slice(0, 25)
-        .map((r: any) => ({
-          card_id: job.card_id, variant_id: job.variant_id, source: "cardsight",
-          sale_price: Number(r.price), currency: "USD",
-          observed_at: r.date || new Date().toISOString(),
-          source_record_id: `cardsight:${match.id}:raw:${listingType}:${r.url || r.date}`,
-          source_url: r.url || null, sale_type: saleType, condition: "raw",
-          grade_company: null, grade: null,
-          is_verified: false,
-        }));
+      rows = toObservations(pool, { listingType, saleType, cardId: job.card_id,
+        variantId: job.variant_id, matchId: match.id })
+        .map((r: any) => ({ ...r, grade_company: null, grade: null,
+          source_record_id: r.source_record_id.replace(`cardsight:${match.id}:`, `cardsight:${match.id}:raw:`) }));
       if (rows.length) break;
     }
     // Graded: pricing.graded[] -> companies -> grades -> records. Cache
@@ -135,8 +147,8 @@ Deno.serve(async (req) => {
         const gradeValue = String(gradeGroup?.grade_value ?? "").trim();
         if (!gradeValue) continue;
         const records = (gradeGroup?.records || []).filter((r: any) => {
-          if (!(Number(r.price) > 0) || BAD_GRADED_TITLE.test(r.title || "")) return false;
-          if (isDefault) return !r.parallel_id && !PARALLEL_WORDS.test(r.title || "");
+          if (!(Number(r.price) > 0) || Number(r.price) > 1000000 || !r.date || Number.isNaN(Date.parse(r.date)) || BAD_GRADED_TITLE.test(r.title || "")) return false;
+          if (isDefault) return !r.parallel_id && !looksParallel(r.title);
           return norm(r.parallel_name) === vname;
         });
         for (const [listingType, saleType] of [["auction", "auction"], ["fixed", "fixed_price"]]) {
@@ -147,7 +159,7 @@ Deno.serve(async (req) => {
             gradedRows.push({
               card_id: job.card_id, variant_id: job.variant_id, source: "cardsight",
               sale_price: Number(r.price), currency: "USD",
-              observed_at: r.date || new Date().toISOString(),
+              observed_at: new Date(r.date).toISOString(),
               source_record_id: `cardsight:${match.id}:${companyName}:${gradeValue}:${listingType}:${r.url || r.date}`,
               source_url: r.url || null, sale_type: saleType, condition: "graded",
               grade_company: companyName, grade: gradeValue,

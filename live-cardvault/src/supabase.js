@@ -462,6 +462,12 @@ export async function runCardSightPriceLookup(jobId) {
   return data
 }
 
+/** Founder-only CardSight usage (migration 0030). Throws for non-founders. */
+export async function getCardSightUsage() {
+  const { data } = await api('/rpc/get_cardsight_usage', { method: 'POST', body: {} })
+  return data
+}
+
 export async function submitPriceLookup(jobId, status, observations, attempts) {
   const { data } = await api('/rpc/submit_price_lookup', {
     method: 'POST',

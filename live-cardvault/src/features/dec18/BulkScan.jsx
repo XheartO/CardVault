@@ -167,7 +167,7 @@ export default function BulkScan({ setId, onSaved }) {
     // Totals only sum USD estimates; other currencies still show on the row.
     return { ...r, price: estimate && estimate.currency === 'USD' ? { sale_price: estimate.estimate } : null }
   })
-  const summary = bulkSummary(withPrices.concat(unidentified))
+  const summary = bulkSummary(withPrices.filter((r) => selected.has(r.card.id)).concat(unidentified))
 
   async function saveAll() {
     const chosen = withPrices.filter((r) => selected.has(r.card.id))
@@ -234,10 +234,11 @@ export default function BulkScan({ setId, onSaved }) {
       {results.length > 0 && (
         <div>
           <p className="muted small">
-            {summary.identifiedCount} identified
+            {identified.length} identified
             {summary.unidentifiedCount ? ` · ${summary.unidentifiedCount} not identified` : ''}
-            {summary.pricedCount ? ` · ${fmtPrice(summary.totalValue)} estimated value` : ''}
-            {summary.unpricedCount ? ` · ${summary.unpricedCount} price pending` : ''}
+            {selected.size ? ` · ${selected.size} selected` : ''}
+            {summary.pricedCount ? ` · ${fmtPrice(summary.totalValue)} estimated value of selected` : ''}
+            {summary.unpricedCount ? ` · ${summary.unpricedCount} selected, price pending` : ''}
           </p>
           {unidentified.length > 0 && phase !== 'running' && <button type="button" className="btn-ghost" onClick={retryFailed}>Retry {unidentified.length} failed / unidentified — successes are kept</button>}
           {withPrices.map((r) => (
@@ -257,6 +258,7 @@ export default function BulkScan({ setId, onSaved }) {
                 <br />
                 <PriceEstimate card={r.card} data={priceDataByCard[r.card.id] || null} compact fetchIfMissing={false} />
                 {!r.identified && <><br /><span className="d18-uncertain">Uncertain match — check before saving</span></>}
+                {r.seen > 1 && <><br /><span className="muted small">Seen in {r.seen} photos/cells — saved once; change the quantity in your collection if you own {r.seen}.</span></>}
               </span>
             </label>
           ))}

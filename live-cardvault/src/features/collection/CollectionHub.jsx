@@ -18,7 +18,7 @@ import {
 } from './intelligence.js'
 import './collection.css'
 import { SetHeatMap } from '../dec18/Dec18.jsx'
-import { wishlistDropAlertInputs } from '../dec18/dec18.js'
+import { wishlistDropAlertInputs, snapshotDelta } from '../dec18/dec18.js'
 
 const GRID_CAP = 300 // render cap for huge sets; counts stay exact
 const MOVERS_CARDS = 12 // sales lookups are one request per card — keep it bounded
@@ -238,7 +238,8 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
   const chart = chartPoints(snapshots, { width: 320, height: 120, padding: 10 })
   const firstSnap = snapshots[0]
   const lastSnap = snapshots.at(-1)
-  const snapDelta = snapshots.length > 1 ? lastSnap.value - firstSnap.value : null
+  const like = snapshotDelta(snapshots) // like-for-like only: adding a card is not a gain
+  const snapDelta = like ? like.delta : null
 
   if (!collection) return <div className="ch"><p className="muted">Loading your collection…</p></div>
 
@@ -277,11 +278,15 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
                   ))}
                 </svg>
                 <p className="muted small">
-                  {fmtDate(firstSnap.date)} → {fmtDate(lastSnap.date)} ·{' '}
-                  <span className={snapDelta >= 0 ? 'ch-up' : 'ch-down'}>
-                    {snapDelta >= 0 ? '+' : '−'}{fmtPrice(Math.abs(snapDelta))}
-                  </span>{' '}
-                  over {snapshots.length} recorded day{snapshots.length === 1 ? '' : 's'} on this device.
+                  {fmtDate(firstSnap.date)} → {fmtDate(lastSnap.date)}
+                  {snapDelta != null ? (
+                    <>
+                      {' '}· <span className={snapDelta >= 0 ? 'ch-up' : 'ch-down'}>
+                        {snapDelta >= 0 ? '+' : '−'}{fmtPrice(Math.abs(snapDelta))}
+                      </span>{' '}
+                      since {fmtDate(like.from.date)} (same cards, {like.days} recorded days on this device).
+                    </>
+                  ) : ' · change hidden: your cards changed since the first point, so it would not be a market move.'}
                 </p>
               </>
             ) : (
