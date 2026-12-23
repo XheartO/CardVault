@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { latestPriceLabel } from './priceBadge.js'
 import { Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import CategoryBrowser from './CategoryBrowser'
 import { categoryPanes, defaultCategoryPane, isSportsCategory } from './categories.js'
@@ -20,14 +21,14 @@ import {
 const GRADES = ['10', '9', '8', '7']
 const GRADE_COMPANY = 'PSA'
 
-function CardThumb({ cardId, className }) {
+function CardThumb({ cardId, className, alt = '' }) {
   const [src, setSrc] = useState(null)
   useEffect(() => {
     let live = true
     getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
     return () => { live = false }
   }, [cardId])
-  return src ? <img className={className} src={src} alt="" loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
+  return src ? <img className={className} src={src} alt={alt} loading="lazy" /> : <span className={`thumb-missing ${className || ''}`}>No photo</span>
 }
 
 /** Grid of cards with live latest prices; tapping a tile opens its detail. */
@@ -38,12 +39,12 @@ function CardGrid({ cards, prices, onDetail }) {
       {cards.map((c) => (
         <button key={c.id} className="spot-tile" onClick={() => onDetail(c)}>
           <span className="spot-img-wrap">
-            <CardThumb cardId={c.id} className="spot-img" />
+            <CardThumb cardId={c.id} className="spot-img" alt={`Front of ${c.subject_name || c.name || 'card'}`} />
           </span>
           <span className="spot-set">{c.set_name || ''}</span>
           <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
           {prices[c.id]?.sale_price && (
-            <span className="spot-price">Latest sale {fmtPrice(prices[c.id].sale_price)}</span>
+            <span className="spot-price">{latestPriceLabel(prices[c.id].sale_type)} {fmtPrice(prices[c.id].sale_price)}</span>
           )}
         </button>
       ))}
@@ -402,7 +403,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
               {rookies.map((c) => (
                 <button key={c.id} className="spot-tile row-tile" onClick={() => onDetail(c)}>
                   <span className="spot-img-wrap">
-                    <CardThumb cardId={c.id} className="spot-img" />
+                    <CardThumb cardId={c.id} className="spot-img" alt={`Front of ${c.subject_name || c.name || 'card'}`} />
                   </span>
                   <span className="spot-set">{c.set_name || ''}</span>
                   <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>

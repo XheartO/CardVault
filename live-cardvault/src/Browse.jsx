@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { latestPriceLabel } from './priceBadge.js'
 import {
   getCategories, countCardsInCategory, countAllCards, getCardsByCategory, getFrontImages,
   getLatestPrices, fmtPrice,
@@ -148,12 +149,12 @@ export function CardTile({ card, image, price, onOpen, row }) {
   return (
     <button className={`spot-tile${row ? ' row-tile' : ''}`} onClick={() => onOpen(card)}>
       <span className="spot-img-wrap">
-        {image ? <img className="spot-img" src={image} alt="" loading="lazy" /> : <span className="thumb-missing spot-img">No photo</span>}
+        {image ? <img className="spot-img" src={image} alt={`Front of ${card.subject_name || card.name || 'card'}`}  loading="lazy" /> : <span className="thumb-missing spot-img">No photo</span>}
         {card.is_rookie && <span className="spot-pills"><span className="spot-pill">RC</span></span>}
       </span>
       <span className="spot-set">{card.set_name || ''}</span>
       <span className="spot-name">#{card.card_number} {card.subject_name || card.name}</span>
-      {price?.sale_price && <span className="spot-price">Latest sale {fmtPrice(price.sale_price)}</span>}
+      {price?.sale_price && <span className="spot-price">{latestPriceLabel(price.sale_type)} {fmtPrice(price.sale_price)}</span>}
     </button>
   )
 }

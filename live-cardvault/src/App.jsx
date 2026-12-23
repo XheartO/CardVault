@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { latestPriceLabel } from './priceBadge.js'
 import Icon from './Icon'
 import {
   restoreSession, signOut, getPriceEstimateDataForCards, getSets, countCardsInSet, countAllCards, getCardsForSet,
@@ -1009,7 +1010,7 @@ export default function App() {
                       <span className="spot-img-wrap"><CardThumb cardId={c.id} className="spot-img" /></span>
                       <span className="spot-set">{featuredSets[c.id] || c.set_name || ''}</span>
                       <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
-                      {featuredPrices[c.id]?.sale_price && <span className="spot-price">Latest sale {fmtPrice(featuredPrices[c.id].sale_price)}</span>}
+                      {featuredPrices[c.id]?.sale_price && <span className="spot-price">{latestPriceLabel(featuredPrices[c.id].sale_type)} {fmtPrice(featuredPrices[c.id].sale_price)}</span>}
                     </button>
                   ))}
                 </div>
@@ -1089,7 +1090,7 @@ export default function App() {
                           <span className="spot-set">{featuredSets[c.id] || c.set_name || ''}</span>
                           <span className="spot-name">#{c.card_number} {c.subject_name || c.name}</span>
                           {featuredPrices[c.id]?.sale_price && (
-                            <span className="spot-price">Latest sale {fmtPrice(featuredPrices[c.id].sale_price)}</span>
+                            <span className="spot-price">{latestPriceLabel(featuredPrices[c.id].sale_type)} {fmtPrice(featuredPrices[c.id].sale_price)}</span>
                           )}
                         </button>
                       ))}

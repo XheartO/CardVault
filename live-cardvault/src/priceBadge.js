@@ -3,7 +3,7 @@
 // reader never mistakes an asking price or a derived market price for a sale.
 const DAY_MS = 86400000
 const SOLD = new Set(['auction', 'sold', 'sale', 'completed', 'sold_listing'])
-const ASKING = new Set(['ask', 'asking', 'listing', 'listed', 'fixed', 'buy_it_now', 'bin'])
+const ASKING = new Set(['ask', 'asking', 'listing', 'listed', 'fixed', 'fixed_price', 'buy_it_now', 'bin'])
 const MARKET = new Set(['market', 'trend', 'retail'])
 
 /** counts: { [sale_type]: n }. Returns sold | market | asking | mixed | estimate. */
@@ -48,3 +48,14 @@ export function priceBadge(summary) {
   }
 }
 export { DAY_MS }
+
+/** Label for a single latest observation pill. Only a completed sale may
+ * say "Latest sale" — asking/market/estimate rows must say what they are
+ * (Gemini price-honesty audit, Dec 23 2026). */
+export function latestPriceLabel(saleType) {
+  const t = String(saleType || '').toLowerCase()
+  if (SOLD.has(t)) return 'Latest sale'
+  if (ASKING.has(t)) return 'Latest asking'
+  if (MARKET.has(t)) return 'Market price'
+  return 'Latest price'
+}
