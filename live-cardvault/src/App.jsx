@@ -31,6 +31,7 @@ import HomeStarter from './features/starter/HomeStarter.jsx'
 import CardSightMeter from './features/quota/CardSightMeter.jsx'
 import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
+import SubscriptionPlans from './SubscriptionPlans.jsx'
 import { summarizePriceEstimate } from './priceEstimate.js'
 import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
@@ -1519,7 +1520,7 @@ export default function App() {
                           {key === 'priority-chat' && <p><b>Coming soon.</b> Regular Chat is available now from the row above; priority support is not live yet.</p>}
                           {key === 'pro' && <p><b>Coming soon.</b> Pro rewards are not available yet and nothing can be purchased here.</p>}
                           {key === 'export' && <p><b>Coming soon.</b> Collection export is not available yet.</p>}
-                          {key === 'iridesmint-pro' && <p><b>IridesMint Pro is coming soon.</b> No subscription is available yet and no payment will be taken here.</p>}
+                          {key === 'iridesmint-pro' && <SubscriptionPlans />}
                         </div>
                       )}
                     </div>
