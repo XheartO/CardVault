@@ -732,7 +732,10 @@ h1{color:#fff;background:none;-webkit-text-fill-color:#fff;font-weight:800;lette
 .spot-img-wrap{border-radius:16px;padding:3px;background:conic-gradient(from 140deg,#22d3ee,#7c3aed,#e879f9,#facc15,#34d399,#22d3ee);box-shadow:0 10px 34px rgba(124,58,237,.4),0 4px 18px rgba(34,211,238,.25)}
 .spot-img{border-radius:13px;background:#0a0a0f}
 .spot-carousel .spot-name{font-size:16px;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
-.spot-price{align-self:flex-end;margin-top:-34px;margin-right:4px;position:relative;z-index:1;background:rgba(5,5,10,.88);border:1px solid rgba(196,181,253,.65);color:#fff;border-radius:999px;padding:5px 12px;font-size:13px;box-shadow:0 0 16px rgba(217,70,239,.4)}
+/* Latest-sale pill: small, in-flow below the name so it never blocks it */
+.spot-price{align-self:flex-start;margin-top:1px;position:relative;z-index:1;background:rgba(5,5,10,.88);border:1px solid rgba(196,181,253,.65);color:#fff;border-radius:999px;padding:2px 7px;font-size:10.5px;line-height:1.35;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;box-shadow:0 0 10px rgba(217,70,239,.3)}
+.spot-name,.spot-set{max-width:100%;min-width:0}
+@media (max-width:360px){.spot-price{font-size:10px;padding:1px 6px}}
 .spot-pills{left:12px;bottom:12px}
 /* Browse category icon chips */
 .d18-chips{gap:10px;padding:6px 2px 12px}
