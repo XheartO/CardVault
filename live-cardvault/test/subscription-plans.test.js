@@ -22,3 +22,15 @@ test('paywall is honest: beta free, waitlist only, no checkout', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   assert.match(app, /<SubscriptionPlans \/>/)
 })
+
+test('waitlist is server-authoritative, not localStorage (0033)', () => {
+  const jsx = readFileSync(new URL('../src/SubscriptionPlans.jsx', import.meta.url), 'utf8')
+  assert.match(jsx, /joinSubscriptionWaitlist/)
+  assert.match(jsx, /getMySubscriptionWaitlist/)
+  assert.doesNotMatch(jsx, /localStorage/)
+  const sql = readFileSync(new URL('../migrations/0033_subscription_waitlist.sql', import.meta.url), 'utf8')
+  assert.match(sql, /enable row level security/)
+  assert.match(sql, /revoke all on table public\.subscription_waitlist from public, anon, authenticated/)
+  assert.match(sql, /grant execute on function public\.join_subscription_waitlist\(text, text\) to authenticated/)
+  assert.doesNotMatch(sql, /grant execute[^;]*to anon/)
+})

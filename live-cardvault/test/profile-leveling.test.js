@@ -153,7 +153,7 @@ test('unknown events award nothing; collector and seller XP never cross', () => 
   assert.equal(awardLocalXp('nonsense', { storage }).xpAwarded, 0)
   awardLocalXp('verified_scan', { storage })
   const s = readLocalXpState(storage)
-  assert.equal(s.collectorXp, 15)
+  assert.equal(s.collectorXp, 8)
   assert.equal(s.sellerXp, 0)
 })
 
@@ -234,4 +234,25 @@ test('server-unlocked badges win over local derivation', () => {
   assert.equal(b.unlocked, true)
   assert.equal(b.serverUnlocked, true)
   assert.equal(b.pct, 100)
+})
+
+test('server achievement codes map onto UI badges; XP matches live rules', () => {
+  const badges = evaluateBadges({}, [
+    { code: 'first_find', unlocked: true, progress: 1, threshold: 1 },
+    { code: 'scan_savant', unlocked: true, progress: 100, threshold: 100 },
+    { code: 'collection_king', unlocked: true, progress: 100, threshold: 100 },
+  ])
+  const byId = Object.fromEntries(badges.map((b) => [b.id, b]))
+  assert.equal(byId['first-card'].serverUnlocked, true)
+  assert.equal(byId['scan-100'].serverUnlocked, true)
+  assert.equal(byId['coll-100'].serverUnlocked, true)
+  assert.equal(byId['first-card'].xpBonus, 0)
+})
+
+test('collector XP table matches live progression_rules (Dec 23 audit)', () => {
+  assert.equal(XP_EVENTS.verified_scan.xp, 8)
+  assert.equal(XP_EVENTS.verified_scan.dailyCap, 24)
+  assert.equal(XP_EVENTS.collection_add.xp, 10)
+  assert.equal(XP_EVENTS.collection_add.dailyCap, 40)
+  assert.equal(XP_EVENTS.badge_unlock.xp, 0)
 })

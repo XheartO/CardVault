@@ -89,6 +89,9 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
         )}
       </div>
       <p className="muted small">{photos.length ? 'Seller photos of the exact card' : 'Catalog reference photo'}</p>
+      <p className="muted small">{listing.source === 'manual'
+        ? 'Manual-lookup listing — not scan-verified. Check seller photos, variant, condition and cert before buying.'
+        : 'Scan-verified listing — from the seller\'s scanned collection/scan.'}</p>
       <h1>{listing.title}</h1>
       <p className="mkt-detail-price">{fmtPrice(listing.price)}
         <span className="muted"> + {Number(listing.shipping_price) ? fmtPrice(listing.shipping_price) : 'free'} shipping
@@ -152,7 +155,7 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
           <div className="mkt-actions">
             <button type="button" className="btn-ghost" disabled={!!busy}
               onClick={() => {
-                const reason = window.prompt('Why are you reporting this listing?')
+                const reason = window.prompt('Why are you reporting this listing? (wrong card/variant, stolen photos, counterfeit, scam, other)')
                 if (reason) run('report', () => reportMarketplaceListing(listing.id, reason), 'Reported. Thank you.')
               }}>Report listing</button>
             <button type="button" className="btn-ghost" disabled={!!busy}

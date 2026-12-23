@@ -1465,5 +1465,10 @@ export const setFlair = (code) => rpcJson('set_flair', { p_code: code })
 export const getPublicProgress = (userId) => rpcJson('get_public_progress', { p_user_id: userId })
 
 // ---- Season Zero exclusive packs (0019; server-rolled, earned only) ----
+// ---- Subscription waitlist (0033; server-recorded interest, no payment) ----
+export const joinSubscriptionWaitlist = (plan, cycle) =>
+  rpcJson('join_subscription_waitlist', { p_plan: plan, p_billing_cycle: cycle })
+export const getMySubscriptionWaitlist = () => rpcJson('get_my_subscription_waitlist')
+
 export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
 export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })

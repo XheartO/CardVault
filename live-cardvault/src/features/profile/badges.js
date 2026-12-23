@@ -34,20 +34,20 @@ export const BADGE_DEFS = [
   // Scanning — verified scans only. `scans` comes from server stats when
   // available; until then saved collection cards are the visible proxy and
   // the UI says so.
-  { id: 'first-scan', category: 'scanning', name: 'First Scan', icon: '📸', rarity: 'common', metric: 'scans', threshold: 1, description: 'Verify your first card scan.' },
+  { id: 'first-scan', serverCodes: ['first_scan'], category: 'scanning', name: 'First Scan', icon: '📸', rarity: 'common', metric: 'scans', threshold: 1, description: 'Verify your first card scan.' },
   { id: 'scan-25', category: 'scanning', name: 'Sharp Eye', icon: '👁️', rarity: 'common', metric: 'scans', threshold: 25, description: '25 verified scans.' },
-  { id: 'scan-100', category: 'scanning', name: 'Scan Century', icon: '💯', rarity: 'rare', metric: 'scans', threshold: 100, description: '100 verified scans.' },
+  { id: 'scan-100', serverCodes: ['scan_savant'], category: 'scanning', name: 'Scan Century', icon: '💯', rarity: 'rare', metric: 'scans', threshold: 100, description: '100 verified scans.' },
   { id: 'scan-1000', category: 'scanning', name: 'Thousand-Shot', icon: '🎥', rarity: 'epic', metric: 'scans', threshold: 1000, description: '1,000 verified scans.' },
   { id: 'slab-scanner', category: 'scanning', name: 'Slab Scanner', icon: '🧊', rarity: 'rare', metric: 'gradedCount', threshold: 5, description: 'Save 5 graded slabs to your collection.' },
-  { id: 'streak-7', category: 'scanning', name: 'Week Strong', icon: '🔥', rarity: 'rare', metric: 'bestStreak', threshold: 7, description: 'Reach a 7-day check-in streak.' },
-  { id: 'streak-30', category: 'scanning', name: 'Month of Mint', icon: '🌙', rarity: 'epic', metric: 'bestStreak', threshold: 30, description: 'Reach a 30-day check-in streak.' },
+  { id: 'streak-7', serverCodes: ['streak_seeker','week_warrior'], category: 'scanning', name: 'Week Strong', icon: '🔥', rarity: 'rare', metric: 'bestStreak', threshold: 7, description: 'Reach a 7-day check-in streak.' },
+  { id: 'streak-30', serverCodes: ['streak_supreme','monthly_master'], category: 'scanning', name: 'Month of Mint', icon: '🌙', rarity: 'epic', metric: 'bestStreak', threshold: 30, description: 'Reach a 30-day check-in streak.' },
 
   // Collecting — derived directly from the collection prop.
-  { id: 'first-card', category: 'collecting', name: 'First Card', icon: '🌱', rarity: 'common', metric: 'collectionCount', threshold: 1, description: 'Save your first card.' },
-  { id: 'coll-10', category: 'collecting', name: 'Binder Starter', icon: '📒', rarity: 'common', metric: 'collectionCount', threshold: 10, description: '10 cards in your collection.' },
-  { id: 'coll-50', category: 'collecting', name: 'Shelf Builder', icon: '🗄️', rarity: 'rare', metric: 'collectionCount', threshold: 50, description: '50 cards in your collection.' },
-  { id: 'coll-100', category: 'collecting', name: 'Century Vault', icon: '🏦', rarity: 'epic', metric: 'collectionCount', threshold: 100, description: '100 cards in your collection.' },
-  { id: 'coll-500', category: 'collecting', name: 'The Vault', icon: '👑', rarity: 'legendary', metric: 'collectionCount', threshold: 500, description: '500 cards in your collection.' },
+  { id: 'first-card', serverCodes: ['first_find'], category: 'collecting', name: 'First Card', icon: '🌱', rarity: 'common', metric: 'collectionCount', threshold: 1, description: 'Save your first card.' },
+  { id: 'coll-10', serverCodes: ['binder_beginnings'], category: 'collecting', name: 'Binder Starter', icon: '📒', rarity: 'common', metric: 'collectionCount', threshold: 10, description: '10 cards in your collection.' },
+  { id: 'coll-50', serverCodes: ['collection_climber'], category: 'collecting', name: 'Shelf Builder', icon: '🗄️', rarity: 'rare', metric: 'collectionCount', threshold: 50, description: '50 cards in your collection.' },
+  { id: 'coll-100', serverCodes: ['collection_king'], category: 'collecting', name: 'Century Vault', icon: '🏦', rarity: 'epic', metric: 'collectionCount', threshold: 100, description: '100 cards in your collection.' },
+  { id: 'coll-500', serverCodes: ['collection_legend'], category: 'collecting', name: 'The Vault', icon: '👑', rarity: 'legendary', metric: 'collectionCount', threshold: 500, description: '500 cards in your collection.' },
   { id: 'rookie-hunter', category: 'collecting', name: 'Rookie Hunter', icon: '⭐', rarity: 'rare', metric: 'rookieCount', threshold: 10, description: 'Own 10 rookie cards.' },
   { id: 'vintage-hunter', category: 'collecting', name: 'Vintage Hunter', icon: '🕰️', rarity: 'epic', metric: 'vintageCount', threshold: 5, description: 'Own 5 cards from before 1990.' },
   { id: 'category-master', category: 'collecting', name: 'Category Master', icon: '🌈', rarity: 'epic', metric: 'categoryCount', threshold: 4, description: 'Collect across 4 card categories.' },
@@ -163,7 +163,8 @@ export function evaluateBadges(stats = {}, serverBadges = []) {
     if (b?.name) byKey.set(String(b.name).toLowerCase(), b)
   }
   return BADGE_DEFS.map((def) => {
-    const srv = byKey.get(def.id) || byKey.get(def.name.toLowerCase()) || null
+    const srv = byKey.get(def.id) || byKey.get(def.name.toLowerCase())
+      || (def.serverCodes || []).map((c) => byKey.get(c)).find(Boolean) || null
     const localProgress = num(stats[def.metric])
     const progress = Math.min(def.threshold, Math.max(localProgress, srv ? num(srv.progress) : 0))
     const unlocked = progress >= def.threshold || !!srv?.unlocked
@@ -174,7 +175,7 @@ export function evaluateBadges(stats = {}, serverBadges = []) {
       pct: def.threshold > 0 ? Math.round(((unlocked ? def.threshold : progress) / def.threshold) * 100) : 100,
       unlocked,
       serverUnlocked: !!srv?.unlocked,
-      xpBonus: RARITIES[def.rarity]?.xpBonus || 0,
+      xpBonus: 0, // live progression_achievements bonus_xp = 0 (Dec 23 audit)
     }
   })
 }

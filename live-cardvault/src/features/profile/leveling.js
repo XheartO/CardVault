@@ -44,10 +44,10 @@ export const SELLER_RANKS = [
 export const XP_EVENTS = {
   // Collector track (server awards these today; local awards are preview only)
   daily_checkin: { track: 'collector', label: 'Daily check-in', xp: 10, dailyCap: 10, note: 'Once a day — streaks multiply the fun, not the grind.' },
-  verified_scan: { track: 'collector', label: 'Verified scan', xp: 15, dailyCap: 150, note: 'Point, shoot, it just knows. Verified identifications only.' },
-  collection_add: { track: 'collector', label: 'Add a card to your collection', xp: 10, dailyCap: 100, note: 'Each saved card counts once.' },
+  verified_scan: { track: 'collector', label: 'Verified scan', xp: 8, dailyCap: 24, note: 'Point, shoot, it just knows. Verified identifications only.' },
+  collection_add: { track: 'collector', label: 'Add a card to your collection', xp: 10, dailyCap: 40, note: 'Each saved card counts once.' },
   streak_milestone: { track: 'collector', label: '7-day streak milestone', xp: 50, dailyCap: 50, note: 'Awarded when a streak hits a multiple of 7 days.' },
-  badge_unlock: { track: 'collector', label: 'Badge unlocked', xp: 25, dailyCap: null, note: 'Plus a rarity bonus on rare/epic/legendary badges.' },
+  badge_unlock: { track: 'collector', label: 'Badge unlocked', xp: 0, dailyCap: null, note: 'Badges are recognition only — no bonus XP (server bonus_xp is 0).' },
   // Seller track (pre-marketplace model; earned from sales at launch)
   listing_created: { track: 'seller', label: 'List a card (verified scan + photos)', xp: 5, dailyCap: 25, note: 'Small XP, daily cap — listing spam earns nothing.' },
   sale_completed: { track: 'seller', label: 'Completed sale (buyer confirms / payout clears)', xp: 100, dailyCap: null, note: 'Main seller XP source, scaled by value tier with caps. Distinct buyers only — wash trading earns nothing.' },

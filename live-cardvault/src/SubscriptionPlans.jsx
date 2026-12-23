@@ -1,7 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { joinSubscriptionWaitlist, getMySubscriptionWaitlist } from './supabase.js'
 import { SUBSCRIPTION_PLANS, COMPARISON_ROWS, planPrice, yearlySavingsPct } from './subscriptionPlans.js'
-
-const WAITLIST_KEY = 'iridesmint-pro-waitlist'
 
 function cell(v) {
   if (v === true) return <span aria-label="Included">✓</span>
@@ -9,15 +8,28 @@ function cell(v) {
   return v
 }
 
-// Preview layout only: no payment exists. CTA joins a local waitlist.
+// Preview layout only: no payment exists. CTA records waitlist interest
+// server-side (0033) against the signed-in member — never local-only.
 export default function SubscriptionPlans() {
   const [cycle, setCycle] = useState('monthly')
-  const [joined, setJoined] = useState(() => {
-    try { return localStorage.getItem(WAITLIST_KEY) || '' } catch { return '' }
-  })
-  const join = (planId) => {
-    try { localStorage.setItem(WAITLIST_KEY, planId) } catch { /* private mode */ }
-    setJoined(planId)
+  const [joined, setJoined] = useState('')
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true
+    getMySubscriptionWaitlist()
+      .then((row) => { if (live && row?.plan) setJoined(row.plan) })
+      .catch(() => { /* not joined / offline: CTA still offered */ })
+    return () => { live = false }
+  }, [])
+  const join = async (planId) => {
+    setBusy(planId); setErr('')
+    try {
+      const row = await joinSubscriptionWaitlist(planId, cycle)
+      setJoined(row?.plan || planId)
+    } catch {
+      setErr('Could not save your waitlist spot — check your connection and try again.')
+    } finally { setBusy('') }
   }
   return (
     <div className="sub-plans">
@@ -47,13 +59,14 @@ export default function SubscriptionPlans() {
             ) : joined === plan.id ? (
               <p className="ok" role="status">✓ You're on the {plan.name} waitlist — we'll notify you at launch.</p>
             ) : (
-              <button type="button" className="btn-primary" onClick={() => join(plan.id)}>
-                Notify me — join {plan.name} waitlist
+              <button type="button" className="btn-primary" disabled={!!busy} onClick={() => join(plan.id)}>
+                {busy === plan.id ? 'Saving…' : `Notify me — join ${plan.name} waitlist`}
               </button>
             )}
           </section>
         ))}
       </div>
+      {err && <p className="err" role="alert">{err}</p>}
       <h3 className="sub-compare-head">Compare plans</h3>
       <div className="sub-table-wrap">
         <table className="sub-table">
