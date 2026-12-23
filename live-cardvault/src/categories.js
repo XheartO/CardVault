@@ -99,6 +99,7 @@ export const NON_SPORT_CATEGORY_SLUGS = [
   'pokemon', 'magic', 'yugioh', 'lorcana', 'onepiece', 'one-piece',
   'digimon', 'flesh-and-blood', 'flesh_and_blood', 'fab',
   'star-wars', 'star_wars', 'dragon-ball', 'dragon_ball', 'dragonball',
+  'dragon-ball-masters', 'dragon-ball-fusion-world', 'dragon-ball-historical-ccg',
 ]
 
 export function isSportsCategory(category) {
