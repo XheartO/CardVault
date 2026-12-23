@@ -4,13 +4,13 @@ export const EMPTY_ITEM = { holder: '', gradeCompany: '', grade: '', cert: '', c
 
 const COMPANIES = ['PSA', 'BGS', 'CGC', 'SGC']
 
-export default function ItemForm({ form, setForm }) {
+export default function ItemForm({ form, setForm, hideQuantity = false }) {
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
   // Keep a company already stored on the item even if it isn't in the list.
   const companies = form.gradeCompany && !COMPANIES.includes(form.gradeCompany) ? [...COMPANIES, form.gradeCompany] : COMPANIES
   return (
     <div className="save-form">
-      <label>Quantity <input inputMode="numeric" value={form.quantity} onChange={set('quantity')} /></label>
+      {!hideQuantity && <label>Quantity <input inputMode="numeric" value={form.quantity} onChange={set('quantity')} /></label>}
       <label>Holder <input value={form.holder} placeholder="e.g. Top loader, Slab, Binder" onChange={set('holder')} /></label>
       <div className="form-row">
         <label>Grade company

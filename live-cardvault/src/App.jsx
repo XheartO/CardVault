@@ -1168,7 +1168,7 @@ export default function App() {
             <ScanView userId={uid} onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
             <details className="manual manual-lookup">
               <summary><b>Manual lookup</b><span className="muted small">Set + card number</span></summary>
-              <p className="muted">Can&apos;t scan? Identify by set and card number.</p>
+              <p className="muted">Identify by set and card number for pricing. To add a card to your collection, scan it — catalog/manual adds are disabled so collection values stay honest.</p>
               <select value={lookup.setId} onChange={(e) => setLookup({ ...lookup, setId: e.target.value })}>
                 <option value="">Pick a set…</option>
                 {sets?.map((s) => <option key={s.id} value={s.id}>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</option>)}
@@ -1201,7 +1201,7 @@ export default function App() {
             {addMenu && (
               <div className="add-menu">
                 <button onClick={() => { setAddMenu(false); setTab('scan') }}>Scan a card</button>
-                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Look up by set and number</button>
+                <button onClick={() => { setAddMenu(false); setTab('scan') }}>Bulk scan a binder page</button>
                 
               </div>
             )}
@@ -1290,7 +1290,7 @@ export default function App() {
             {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>Retry</button></p>}
 
             {!collection && !collErr && <p className="muted">Loading…</p>}
-            {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + to add a card by scanning or manual lookup.</p>}
+            {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + and scan a card to add it. Only scanned cards can join your collection.</p>}
             {collection && collection.length > 0 && collFiltered.length === 0 && (
               <p className="muted">No items match these filters.</p>
             )}

@@ -551,15 +551,30 @@ export function itemFields({ holder, gradeCompany, grade, cert, condition, purch
   }
 }
 
-export async function saveToCollection({ cardId, ...form }) {
-  const fields = itemFields(form)
-  const s = await ensureAuth()
-  const { data } = await api('/collection_items', {
+// Anti-fraud (Travis Dec 22): collection adds are scan-only. There is no
+// catalog/manual add path — the server RPC verifies the caller owns a
+// completed scan session and that the card is that scan's identified /
+// top-3 / OCR-matched card, one copy per scan. Browsing a card in the
+// catalog can never inflate a collection.
+export async function saveToCollection({ cardId, scanSessionId, ...form }) {
+  if (!scanSessionId) throw new Error('Scan this card to add it to your collection.')
+  const fields = itemFields({ ...form, quantity: 1 })
+  await ensureAuth()
+  const { data } = await api('/rpc/add_scanned_card_to_collection', {
     method: 'POST',
-    body: { user_id: s.user_id, card_id: cardId, ...fields },
-    prefer: 'return=representation',
+    body: {
+      p_scan_session_id: scanSessionId,
+      p_card_id: cardId,
+      p_holder: fields.holder,
+      p_grade_company: fields.grade_company,
+      p_grade: fields.grade,
+      p_certification_number: fields.certification_number,
+      p_condition: fields.condition,
+      p_purchase_price: fields.purchase_price,
+      p_notes: fields.notes,
+    },
   })
-  return data?.[0] || null
+  return Array.isArray(data) ? (data[0] || null) : (data || null)
 }
 
 export async function updateCollectionItem(itemId, form) {

@@ -18,7 +18,9 @@ import PriceEstimate from './PriceEstimate.jsx'
 //   orange Featured pill where applicable, set title, large card name,
 //   large price, tag pills from the card's own real data only,
 //   Details table (Database Match, View More Sales, label/value rows,
-//   View All), sticky Save to Collection button at the bottom.
+//   View All), sticky actions at the bottom. Anti-fraud: Save/Add only
+//   appears with a scanSessionId (scanned card); catalog browsing shows
+//   a scan-to-add note instead, so collections can't be inflated.
 //   Marketplace beta: listings for this card + Sell yours entry points.
 // ---------------------------------------------------------------------------
 
@@ -112,6 +114,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   function openAdd() {
+    if (!scanSessionId) return // scan-only adds; catalog view never adds
     setForm(EMPTY_ITEM); setEditing(false); setConfirmRemove(false); setSavedMsg(''); setSaveOpen(true); setDetailPane('details')
   }
 
@@ -139,7 +142,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         if (onItemChanged) onItemChanged({ ...collectionItem, ...row })
         setSavedMsg('Changes saved.')
       } else {
-        await saveToCollection({ cardId: card.id, ...form })
+        await saveToCollection({ cardId: card.id, scanSessionId, ...form })
         if (scanSessionId) recordScanFeedback({ sessionId: scanSessionId, action: 'saved_to_collection', cardId: card.id, slabbed: form.gradeCompany ? true : undefined })
         setSavedMsg('Saved to your collection.')
       }
@@ -288,7 +291,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         {savedMsg && <div className={failed ? 'saved-msg err' : 'saved-msg'} role="status">{savedMsg}</div>}
 
         </>)}
-        {saveOpen && <div className="detail-save-sheet" ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} /></div>}
+        {saveOpen && <div className="detail-save-sheet" ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} hideQuantity={!editing} /></div>}
       </div>
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}
@@ -306,11 +309,13 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         ) : collectionItem ? (
           <>
             <button className="btn-primary" onClick={openEdit}>Edit</button>
-            <button className="btn-ghost" onClick={openAdd}>Add another</button>
+            {scanSessionId && <button className="btn-ghost" onClick={openAdd}>Add this scanned copy</button>}
             <button className="btn-ghost err" onClick={() => { setSavedMsg(''); setConfirmRemove(true) }}>Remove</button>
           </>
+        ) : scanSessionId ? (
+          <button className="btn-primary" onClick={openAdd}>Save scanned card to Collection</button>
         ) : (
-          <button className="btn-primary" onClick={openAdd}>Save to Collection</button>
+          <p className="muted small scan-to-add-note">Scan this card to add it to your collection — catalog cards can&apos;t be added, so collection values stay honest.</p>
         )}
       </div>
     </div>
