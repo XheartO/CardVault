@@ -1370,3 +1370,9 @@ h2{font-size:17px;margin:14px 0 8px}
 .sub-no{color:var(--muted)}
 .sub-faq{margin-top:20px;line-height:1.5}
 @media (max-width:360px){.sub-price b{font-size:28px}.sub-card{padding:16px 12px}.sub-table{font-size:13px}}
+
+/* User lookup (Dec 24): people search results */
+.user-lookup-row{align-items:center}
+.user-lookup-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:left}
+.user-lookup-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.user-lookup-badge{font-size:11px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;color:#fff;background:linear-gradient(120deg,#7c3aed,#06b6d4)}

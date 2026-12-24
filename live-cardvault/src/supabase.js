@@ -9,6 +9,7 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { Browser } from '@capacitor/browser'
 import { parseAuthRedirect, parseNativeAuthUrl, authRedirectUrl, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
 import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
+import { normalizeUserQuery, rankProfiles } from './userLookup.js'
 
 export const BASE = import.meta.env.VITE_SUPABASE_URL
 export const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -847,25 +848,39 @@ export async function getFollowList(userId, kind, limit = 50) {
   return data?.people || []
 }
 
-/** Username / display-name search (ilike). Profiles are readable by any
- * signed-in user under the existing SELECT policy. */
+async function withFollowCounts(rows) {
+  const list = (rows || []).filter((p) => p?.username)
+  return Promise.all(list.map(async (p) => {
+    try {
+      const s = await getFollowState(p.id)
+      return { ...p, followers_count: s?.followers_count ?? 0, following_count: s?.following_count ?? 0 }
+    } catch {
+      return { ...p, followers_count: 0, following_count: 0 }
+    }
+  }))
+}
+
+/** Username / display-name search (ilike). Claimed profiles only
+ * (username set); safe public columns only — never email/private data.
+ * Wildcards are stripped so a query can't enumerate the directory. */
 export async function searchProfiles(q) {
-  const query = String(q || '').trim()
+  const query = normalizeUserQuery(q)
   if (query.length < 2) return []
   const pat = encodeURIComponent(`%${query}%`)
   const { data } = await api(
     `/profiles?select=${PROFILE_COLS}&username=not.is.null&or=(username.ilike.${pat},display_name.ilike.${pat})&order=username.asc&limit=20`,
   )
-  return data || []
+  return withFollowCounts(rankProfiles(data || [], query))
 }
 
-/** Browsable directory: collectors with a claimed username and a public
- * collection, oldest first. */
+/** Browsable directory: claimed collector profiles, oldest first.
+ * Collection privacy stays on the profile itself; unclaimed/anonymous
+ * profiles are never listed. */
 export async function listPublicCollectors(limit = 50) {
   const { data } = await api(
-    `/profiles?select=${PROFILE_COLS}&username=not.is.null&collection_public=eq.true&order=created_at.asc&limit=${limit}`,
+    `/profiles?select=${PROFILE_COLS}&username=not.is.null&order=created_at.asc&limit=${limit}`,
   )
-  return data || []
+  return withFollowCounts(data || [])
 }
 
 export function validUsername(name) {
