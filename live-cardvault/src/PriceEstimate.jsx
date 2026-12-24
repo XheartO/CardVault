@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getPriceEstimateData, fmtDate, requestPriceLookup, submitPriceLookup, runCardSightPriceLookup } from './supabase'
+import { getPriceEstimateData, fmtDate, requestPriceLookup, getPriceLookup, runCardSightPriceLookup } from './supabase'
 import {
   compactPriceEstimate, formatMoney, freshnessLabel, summarizePriceEstimate, variantLabel,
 } from './priceEstimate.js'
 import { priceBadge } from './priceBadge.js'
 import {
   shouldRequestPriceLookup, priceLookupStatusLabel, isPriceLookupTerminal,
+  priceLookupPollDelay, PRICE_LOOKUP_MAX_POLLS,
 } from './priceLookup.js'
-import { fetchLivePrice } from './priceAdapters.js'
+import { hasStructuredPriceSource } from './priceAdapters.js'
 
 function Sparkline({ points, currency }) {
   if (!points || points.length < 2) return null
@@ -104,8 +105,8 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
     if (lookupKeyRef.current === key) return undefined
     lookupKeyRef.current = key
     let live = true
-    // Enqueue (deduped/cached server-side), fetch the structured source
-    // from this browser, submit for server-side validation, then refetch
+    // Enqueue (deduped/cached server-side); the worker or CardSight Edge
+    // Function fetches and writes server-side, then we refetch
     // observations. Identification already rendered; this fills in price.
     ;(async () => {
       try {
@@ -120,18 +121,24 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
           return
         }
         setLookupJob({ ...job, status: 'running' })
-        const livePrice = await fetchLivePrice(card, summary.selectedVariant)
-        if (!live) return
-        // No no-key structured source (sports etc.): CardSight runs
-        // server-side via Edge Function; the key never reaches here.
+        // Server-only price writes (migration 0037): the browser never
+        // submits observations. Structured-source cards are completed
+        // by the price-lookup worker — poll the job. Everything else
+        // runs CardSight server-side via the Edge Function.
         let done = null
-        if (livePrice.status === 'no_source') {
+        if (hasStructuredPriceSource(card)) {
+          for (let attempt = 0; attempt < PRICE_LOOKUP_MAX_POLLS && live; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, priceLookupPollDelay(attempt)))
+            if (!live) return
+            done = await getPriceLookup(job.job_id).catch(() => null)
+            if (!done || isPriceLookupTerminal(done)) break
+            setLookupJob(done)
+          }
+          if (!done || !isPriceLookupTerminal(done)) done = { job_id: job.job_id, status: 'failed' }
+        } else {
           done = await runCardSightPriceLookup(job.job_id).catch(() => null)
           if (!live) return
-        }
-        if (!done) {
-          done = await submitPriceLookup(
-            job.job_id, livePrice.status, livePrice.observations, livePrice.attempts)
+          if (!done) done = { job_id: job.job_id, status: 'failed' }
         }
         if (!live) return
         setLookupJob(done)

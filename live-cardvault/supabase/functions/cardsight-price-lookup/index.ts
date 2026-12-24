@@ -39,15 +39,15 @@ const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g
 const BAD_GRADED_TITLE = /\blot\b|reprint|proxy|custom|damaged/i;
 
 // Reserve one API call against the monthly budget BEFORE making it. If the
-// counter is not deployed yet we fail open rather than break pricing; once
-// it exists (migration 0030) every call is counted.
+// counter cannot be reached we fail CLOSED (Claude Dec 24, 2026) so the
+// free tier is never overrun; migration 0030's counter is live.
 async function reserveCall(): Promise<{ allowed: boolean; calls?: number }> {
   try {
     const r = await rest("/rpc/bump_cardsight_usage", { method: "POST",
       body: JSON.stringify({ p_calls: 1, p_pause_at: PAUSE_AT }) });
-    if (r.status >= 300 || !r.data) return { allowed: true };
+    if (r.status >= 300 || !r.data) return { allowed: false };
     return { allowed: r.data.allowed !== false, calls: r.data.calls };
-  } catch { return { allowed: true }; }
+  } catch { return { allowed: false }; }
 }
 
 async function cardsight(path: string, params: Record<string, string>) {
@@ -68,6 +68,17 @@ Deno.serve(async (req) => {
     { headers: { apikey: SERVICE_KEY, Authorization: auth } });
   if (!userRes.ok) return json({ error: "sign_in_required" }, 401);
   const user = await userRes.json();
+
+  // Invite-only beta: non-admitted accounts must not burn CardSight
+  // quota (migration 0037 also gates request_price_lookup). When
+  // invite_only is off (public launch) any secured account may price.
+  const cfgQ = await rest(`/founding_config?id=eq.1&select=invite_only`);
+  if (cfgQ.data?.[0]?.invite_only) {
+    const profQ = await rest(`/profiles?id=eq.${user.id}&select=beta_admitted_at`);
+    if (!profQ.data?.[0]?.beta_admitted_at)
+      return json({ error: "invite_required" }, 403);
+  }
+  if (user.is_anonymous) return json({ error: "invite_required" }, 403);
 
   const { job_id } = await req.json().catch(() => ({}));
   if (!isValidUuid(job_id)) return json({ error: "job_id_required" }, 400);
@@ -108,7 +119,7 @@ Deno.serve(async (req) => {
     const match = (search.results || []).find((r: any) =>
       r.type === "card" && norm(r.name) === name && norm(r.cardNumber) === number &&
       (!year || String(r.year || "").startsWith(year)) &&
-      (!setTokens.length || setTokens.some((t) => norm(`${r.releaseName} ${r.setName}`).includes(t))));
+      (!setTokens.length || setTokens.some((t) => norm(`${r.releaseName} ${r.setName}`).includes(t)))); // M9: tighten only with real CardSight samples
     if (!match) return complete("no_source",
       [{ source: "cardsight", outcome: "no_exact_match", query: q }]);
 

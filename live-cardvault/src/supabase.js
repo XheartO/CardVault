@@ -350,7 +350,10 @@ export async function getLatestPrice(cardId, { gradeCompany = null, grade = null
     return m ? String(Number(m[1])) : String(v ?? '').trim()
   }
   return (data || []).find((row) => {
-    if (variantId && row.variant_id && row.variant_id !== variantId) return false
+    // Exact variant only: a variant-less (base) row must never price a
+    // parallel, and a future-dated row must never win "latest".
+    if (variantId && row.variant_id !== variantId) return false
+    if (row.observed_at && Date.parse(row.observed_at) > Date.now() + 86400000) return false
     if (gradeCompany && grade) {
       return normCompany(row.grade_company) === normCompany(gradeCompany)
         && normGrade(row.grade) === normGrade(grade)
@@ -443,8 +446,6 @@ export async function getPriceLookup(jobId) {
   return data
 }
 
-/** Submit browser-fetched structured observations for the member's own
- * job; the RPC re-validates source/bounds/outliers/dedupe server-side. */
 /** CardSight lookup runs server-side in the cardsight-price-lookup Edge
  * Function — the API key is a function secret, never in the client.
  * Returns the completed job, or null when the function/secret is not
@@ -466,17 +467,6 @@ export async function runCardSightPriceLookup(jobId) {
 /** Founder-only CardSight usage (migration 0030). Throws for non-founders. */
 export async function getCardSightUsage() {
   const { data } = await api('/rpc/get_cardsight_usage', { method: 'POST', body: {} })
-  return data
-}
-
-export async function submitPriceLookup(jobId, status, observations, attempts) {
-  const { data } = await api('/rpc/submit_price_lookup', {
-    method: 'POST',
-    body: {
-      p_job_id: jobId, p_status: status,
-      p_observations: observations || [], p_attempts: attempts || [],
-    },
-  })
   return data
 }
 
@@ -540,6 +530,7 @@ export function itemFields({ holder, gradeCompany, grade, cert, condition, purch
   if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error('Purchase price must be a number, like 12.50.')
   if (text(gradeCompany) && !text(grade)) throw new Error('Enter the grade, or choose Ungraded.')
   if (!text(gradeCompany) && text(grade)) throw new Error('Choose the grade company for that grade.')
+  if (text(gradeCompany) && !text(cert)) throw new Error('Graded cards need a certification number.')
   return {
     holder: text(holder),
     quantity: qty,

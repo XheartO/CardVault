@@ -18,11 +18,11 @@ export const SUBSCRIPTION_PLANS = [
     features: [
       'Everything in Free',
       'Full Raw → PSA 10 exact-grade price ladder',
-      'Price history charts + wishlist price-drop alerts',
-      'Bulk scan sessions + offline scan queue priority',
+      'Price history charts; wishlist price-drop alerts (planned)',
+      'Bulk scan sessions; offline queue priority (planned)',
       'Collection analytics: value change, set completion, top movers',
-      'CSV export of your collection',
-      'Priority support',
+      'CSV export of your collection (planned)',
+      'Priority support (planned)',
     ],
   },
   {
@@ -34,7 +34,7 @@ export const SUBSCRIPTION_PLANS = [
       'Lower marketplace fees when fees launch (planned)',
       'Advanced analytics: realized vs. asking, sell-through, inventory aging',
       'Multi-collection / shop inventory views (planned)',
-      'Priority support, fastest lane',
+      'Priority support, fastest lane (planned)',
     ],
   },
 ]
@@ -44,14 +44,14 @@ export const COMPARISON_ROWS = [
   ['Scan-only honest collection', true, true, true],
   ['Raw price estimates', true, true, true],
   ['Raw → PSA 10 grade ladder', false, true, true],
-  ['Price history + drop alerts', false, true, true],
+  ['Price history (drop alerts planned)', false, true, true],
   ['Bulk scan + offline queue', 'Basic', true, true],
   ['Collection analytics', 'Basic', true, 'Advanced'],
-  ['CSV export', false, true, true],
+  ['CSV export', false, 'Planned', 'Planned'],
   ['Marketplace buy/sell (beta)', true, true, true],
   ['Seller tools + sales dashboard', false, false, true],
   ['Lower future marketplace fees', false, false, 'Planned'],
-  ['Support', 'Standard', 'Priority', 'Priority+'],
+  ['Support', 'Standard', 'Planned', 'Planned'],
 ]
 
 export function planPrice(plan, cycle) {

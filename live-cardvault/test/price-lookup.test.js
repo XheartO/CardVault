@@ -5,7 +5,7 @@ import {
   shouldRequestPriceLookup, priceLookupStatusLabel,
   isPriceLookupTerminal, priceLookupPollDelay,
 } from '../src/priceLookup.js'
-import { parseTcgdex, parseScryfall, fetchLivePrice } from '../src/priceAdapters.js'
+import { parseTcgdex, parseScryfall, parseYgoprodeck, fetchLivePrice, hasStructuredPriceSource } from '../src/priceAdapters.js'
 
 const NOW = Date.parse('2026-12-21T00:00:00Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -47,8 +47,16 @@ test('scan result and card detail trigger the async lookup', () => {
   assert.match(scan, /triggerLookup scanSessionId=\{session\.id\}/)
   assert.match(detail, /triggerLookup/)
   assert.match(panel, /requestPriceLookup/)
-  assert.match(panel, /fetchLivePrice/)
-  assert.match(panel, /submitPriceLookup/)
+  // Server-only price writes (0037): browser polls the worker job or
+  // calls the CardSight Edge Function; it never submits observations.
+  assert.match(panel, /hasStructuredPriceSource/)
+  assert.match(panel, /getPriceLookup/)
+  assert.match(panel, /runCardSightPriceLookup/)
+  assert.doesNotMatch(panel, /submitPriceLookup|fetchLivePrice/)
+  const supa = readFileSync(new URL('../src/supabase.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(supa, /submit_price_lookup/)
+  assert.equal(hasStructuredPriceSource({ category: 'pokemon', metadata: { tcgdex_card_id: 'x' } }), true)
+  assert.equal(hasStructuredPriceSource({ category: 'basketball', metadata: {} }), false)
 })
 
 test('tcgdex parser is finish-exact and id-exact', () => {
@@ -73,6 +81,47 @@ test('scryfall parser maps finishes, sports fetch is honest no_source', async ()
     async () => { throw new Error('must not fetch') })
   assert.equal(sports.status, 'no_source')
   assert.equal(sports.observations.length, 0)
+})
+
+test('ygoprodeck parser is rarity-exact and refuses ambiguous printings', async () => {
+  const card = { category: 'yugioh', metadata: { ygoprodeck_id: 123, set_code: 'LOB-EN001' } }
+  const payload = { data: [{ id: 123, ygoprodeck_url: 'https://example.invalid/card', card_sets: [
+    { set_code: 'LOB-EN001', set_rarity: 'Ultra Rare', set_price: '10.00' },
+    { set_code: 'LOB-EN001', set_rarity: 'Secret Rare', set_price: '100.00' },
+    { set_code: 'MRD-EN001', set_rarity: 'Ultra Rare', set_price: '999.00' },
+  ] }] }
+  // Exact rarity wins, not the first printing under the set code.
+  const exact = parseYgoprodeck(payload, card, { rarity: 'Secret Rare' })
+  assert.equal(exact.outcome, 'ok')
+  assert.equal(exact.observations.length, 1)
+  assert.equal(exact.observations[0].sale_price, 100)
+  // Punctuation/case in the stored rarity still matches exactly.
+  assert.equal(parseYgoprodeck(payload, card, { rarity: 'ultra-rare' })
+    .observations[0].sale_price, 10)
+  // No rarity + several printings, unknown rarity, and duplicate rarity
+  // are all ambiguous: never borrow another rarity's price.
+  for (const variant of [null, {}, { rarity: 'Ghost Rare' }]) {
+    const r = parseYgoprodeck(payload, card, variant)
+    assert.equal(r.observations.length, 0)
+    assert.equal(r.outcome, 'variant_not_priced:ambiguous_rarity')
+  }
+  const dup = { data: [{ id: 123, card_sets: [
+    { set_code: 'LOB-EN001', set_rarity: 'Ultra Rare', set_price: '10.00' },
+    { set_code: 'LOB-EN001', set_rarity: 'Ultra Rare', set_price: '12.00' },
+  ] }] }
+  assert.equal(parseYgoprodeck(dup, card, { rarity: 'Ultra Rare' }).outcome,
+    'variant_not_priced:ambiguous_rarity')
+  // A single printing under the set code prices even without a rarity.
+  const single = { data: [{ id: 123, card_sets: [
+    { set_code: 'LOB-EN001', set_rarity: 'Ultra Rare', set_price: '10.00' }] }] }
+  assert.equal(parseYgoprodeck(single, card, null).observations[0].sale_price, 10)
+  // fetchLivePrice threads the selected variant through.
+  const live = await fetchLivePrice(card, { rarity: 'Secret Rare' }, async () => payload)
+  assert.equal(live.status, 'done')
+  assert.equal(live.observations[0].sale_price, 100)
+  const liveAmbiguous = await fetchLivePrice(card, null, async () => payload)
+  assert.equal(liveAmbiguous.status, 'no_source')
+  assert.equal(liveAmbiguous.attempts[0].outcome, 'variant_not_priced:ambiguous_rarity')
 })
 
 test('migration 0022 keeps claim/complete worker-only', () => {

@@ -1,10 +1,10 @@
-// Structured no-key price adapters, browser edition (Dec 21, 2026).
-// Exact external-ID matching only — no Google/eBay scraping. These APIs
-// send CORS headers, so the member's browser fetches them directly and
-// submits observations through submit_price_lookup (migration 0023),
-// which re-validates source, bounds, outliers, and dedupe server-side.
-// Mirrors worker/price_adapters.py, which takes over once the worker
-// runs somewhere with real egress (Oracle).
+// Structured no-key price adapters (Dec 21, 2026; server-only writes
+// Dec 24, 2026). Exact external-ID matching only — no Google/eBay
+// scraping. The browser NEVER submits prices anymore (migration 0037:
+// a signed-in client could forge observations everyone sees). The
+// price-lookup worker fetches these sources server-side and writes via
+// the worker-only complete_price_lookup RPC; these parsers remain for
+// tests and for hasStructuredPriceSource routing.
 
 function num(value) {
   const n = Number(value)
@@ -53,14 +53,20 @@ export function parseScryfall(payload, card, variant) {
   return { observations: out, outcome: out.length ? 'ok' : 'no_price_at_source' }
 }
 
-export function parseYgoprodeck(payload, card) {
+export function parseYgoprodeck(payload, card, variant) {
   const ext = card?.metadata?.ygoprodeck_id
   const row = (payload?.data || []).find((r) => String(r.id) === String(ext))
   if (!ext || !row) return { observations: [], outcome: 'id_mismatch' }
   const setCode = String(card.metadata.set_code || '').toUpperCase()
   const out = []
-  const printing = (row.card_sets || []).find(
+  const printings = (row.card_sets || []).filter(
     (p) => setCode && String(p.set_code || '').toUpperCase() === setCode)
+  // One set code can cover several rarities at very different prices.
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const wanted = norm(variant?.rarity)
+  const matches = wanted ? printings.filter((p) => norm(p.set_rarity) === wanted) : printings
+  if (printings.length && matches.length !== 1) return { observations: [], outcome: 'variant_not_priced:ambiguous_rarity' }
+  const printing = matches[0]
   const price = num(printing?.set_price)
   if (price) out.push(obs('ygoprodeck', price, 'USD', `ygoprodeck:${ext}:${setCode}:${today()}`, { source_url: row.ygoprodeck_url || undefined }))
   return { observations: out, outcome: out.length ? 'ok' : 'no_price_at_source' }
@@ -103,7 +109,7 @@ export async function fetchLivePrice(card, variant, fetchImpl = getJson) {
     }
     if (category === 'yugioh' && meta.ygoprodeck_id) {
       const payload = await fetchImpl(`https://db.ygoprodeck.com/api/v7/cardinfo.php?id=${encodeURIComponent(meta.ygoprodeck_id)}`)
-      const r = parseYgoprodeck(payload, card)
+      const r = parseYgoprodeck(payload, card, variant)
       return { ...r, attempts: [{ source: 'ygoprodeck', outcome: r.outcome }],
         status: r.observations.length ? 'done' : 'no_source' }
     }
@@ -120,4 +126,16 @@ export async function fetchLivePrice(card, variant, fetchImpl = getJson) {
   return { observations: [], status: 'no_source',
     attempts: [{ source: 'none', outcome: 'no_structured_source', category,
       detail: 'No no-key structured source; CardSight server lookup attempted next.' }] }
+}
+
+/** True when the server price worker has an exact-ID structured source
+ * for this card; otherwise the CardSight Edge Function handles the job. */
+export function hasStructuredPriceSource(card) {
+  const category = String(card?.category || '').toLowerCase()
+  const meta = card?.metadata || {}
+  return Boolean(
+    (category === 'pokemon' && meta.tcgdex_card_id) ||
+    (category === 'magic' && meta.scryfall_id) ||
+    (category === 'yugioh' && meta.ygoprodeck_id) ||
+    (category === 'lorcana' && meta.lorcast_id))
 }
