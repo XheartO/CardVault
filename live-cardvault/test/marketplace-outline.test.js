@@ -26,7 +26,7 @@ test('radiating iridescent outlines cover categories and surfaces', () => {
 
 test('Profile setup (claim + secure) comes before stats/XP, no duplicates', () => {
   const setup = app.indexOf('id="profile-setup"')
-  const stats = app.indexOf('profile-stat-strip', setup)
+  const stats = app.indexOf('<FbHeader', setup)
   const hub = app.indexOf('<ProfileHub', setup)
   assert.ok(setup > 0 && setup < stats && setup < hub)
   assert.match(app, /1\. Claim your username/)
@@ -45,6 +45,7 @@ test('Founding OG + Beta insignia are distinct permanent accolades', async () =>
   const none = evaluateBadges(deriveBadgeStats({ profile: {} }), [])
   assert.ok(!none.find((b) => b.id === 'founding-og')?.unlocked)
   assert.ok(!none.find((b) => b.id === 'beta-tester')?.unlocked)
-  assert.match(app, /og-badge/)
-  assert.match(app, /beta-badge/)
+  const fb = fs.readFileSync(path.join(__dirname, '..', 'src/features/profile/FbProfile.jsx'), 'utf8')
+  assert.match(fb, /og-badge/)
+  assert.match(fb, /beta-badge/)
 })

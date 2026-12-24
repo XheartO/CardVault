@@ -15,7 +15,7 @@ test('main screens use one-pane-at-a-time segmented sections', () => {
   assert.match(app, /collectionPane/)
   assert.match(app, /\['cards', 'Cards'\], \['packs', 'Packs'\], \['insights', 'Insights'\], \['engage', 'Engage'\]/)
   assert.match(app, /profilePane/)
-  assert.match(app, /\['overview', 'Overview'\], \['progress', 'Progress'\], \['scans', 'Scans'\]/)
+  assert.match(app, /\['posts', 'Posts'\], \['collection', 'Collection'\], \['wishlist', 'Wishlist'\], \['about', 'About'\], \['photos', 'Photos'\]/)
   assert.match(explore, /\['discover', 'Discover'\], \['categories', 'Categories'\], \['grades', 'Grades'\], \['rookies', 'Rookies'\], \['collectors', 'Collectors'\]/)
   assert.match(detail, /\['overview', 'Overview'\], \['sales', 'Sales'\], \['details', 'Details'\]/)
 })

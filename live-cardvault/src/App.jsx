@@ -7,7 +7,7 @@ import {
   getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
-  updateProfile, uploadAvatar, getCurrentUser, getAuthSettings,
+  updateProfile, uploadAvatar, uploadCover, getCurrentUser, getAuthSettings,
   secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
   deleteCollectionItems, signScanPhotos, getUnreadCount,
 } from './supabase'
@@ -21,6 +21,7 @@ import MessagesView from './MessagesView'
 import MarketplaceView from './MarketplaceView.jsx'
 import ProfileHub from './features/profile/ProfileHub'
 import FounderBadge from './features/profile/FounderBadge.jsx'
+import { FbHeader, FbTabs, FbIntro, FbPost, COVER_DEFAULTS } from './features/profile/FbProfile.jsx'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
@@ -95,9 +96,22 @@ function CardThumb({ cardId, className }) {
  * collection (safe columns only — never purchase_price or notes).
  * Tapping a card opens the existing CardDetail; no save/add buttons. */
 function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage, onOpenProfile, onMarketplace }) {
+  const [fbTab, setFbTab] = useState('posts')
   const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
-  const initials = (profile?.display_name || profile?.username || username || '?').slice(0, 1).toUpperCase()
   const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
+  const collGrid = profile?.collection_public && collection?.length > 0 && (
+    <div className="coll-grid">
+      {collection.map((r) => (
+        <button key={r.collection_item_id} className="coll-tile" onClick={() => onDetail(r)}>
+          <span className="coll-img-wrap"><CardThumb cardId={r.card_id} className="coll-img" /></span>
+          <span className="coll-set">{r.set_name || ''}</span>
+          <span className="coll-name">#{r.card_number} {r.subject_name || r.card_name}</span>
+          {(r.grade_company && r.grade) && <span className="coll-price">{r.grade_company} {r.grade}</span>}
+          {r.certification_number && <span className="muted small">Cert {r.certification_number}</span>}
+        </button>
+      ))}
+    </div>
+  )
   return (
     <div className="pub-profile">
       <button className="btn-ghost" onClick={onBack}>‹ Back</button>
@@ -105,41 +119,44 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
       {!profile && !err && <p className="muted">Loading profile…</p>}
       {profile && (
         <>
-          <div className="pub-head">
-            {profile.avatar_url
-              ? <img className="avatar avatar-lg" src={profile.avatar_url} alt="" />
-              : <span className="avatar avatar-lg avatar-ph">{initials}</span>}
-            <div>
-              <h1>{name}</h1>
-              <p className="muted">@{profile.username}</p>
-              {(profile.is_founder || profile.is_og || profile.is_beta_tester) && <p className="og-row founder-row">{profile.is_founder && <FounderBadge compact />}{profile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
-              <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
-              <UserRatings userId={profile.id} />
-            </div>
-          </div>
+          <FbHeader profile={profile} name={name}
+            stats={[[collection?.length ?? '…', 'Cards'], [setCount, 'Sets'], [profile.collection_public ? 'Public' : 'Private', 'Collection']]}
+            actions={<>
+              {onMessage && <button className="btn-primary" onClick={() => onMessage(profile)}>Message</button>}
+              {onMarketplace && <button className="btn-ghost" onClick={() => onMarketplace(profile)}>Listings</button>}
+            </>}>
+            <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
+            <UserRatings userId={profile.id} />
+          </FbHeader>
           <FollowSocial userId={profile.id} onOpenProfile={onOpenProfile} onMessage={onMessage} />
-          <PublicProgress userId={profile.id} />
-          {onMessage && <button className="btn-primary message-btn" onClick={() => onMessage(profile)}>Message</button>}
-          {onMarketplace && <button className="btn-ghost message-btn" onClick={() => onMarketplace(profile)}>View marketplace listings</button>}
-          <div className="stats">
-            <div><b>{collection?.length ?? '…'}</b><span>cards</span></div>
-            <div><b>{setCount}</b><span>sets</span></div>
-            <div><b>{profile.collection_public ? 'Public' : 'Private'}</b><span>collection</span></div>
-          </div>
-          {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
-          {profile.collection_public && collection && collection.length === 0 && <p className="muted">No cards in this collection yet.</p>}
-          {profile.collection_public && collection && collection.length > 0 && (
-            <div className="coll-grid">
-              {collection.map((r) => (
-                <button key={r.collection_item_id} className="coll-tile" onClick={() => onDetail(r)}>
-                  <span className="coll-img-wrap"><CardThumb cardId={r.card_id} className="coll-img" /></span>
-                  <span className="coll-set">{r.set_name || ''}</span>
-                  <span className="coll-name">#{r.card_number} {r.subject_name || r.card_name}</span>
-                  {(r.grade_company && r.grade) && <span className="coll-price">{r.grade_company} {r.grade}</span>}
-                  {r.certification_number && <span className="muted small">Cert {r.certification_number}</span>}
-                </button>
-              ))}
-            </div>
+          <FbTabs value={fbTab} onChange={setFbTab} options={[['posts', 'Posts'], ['collection', 'Collection'], ['about', 'About'], ['photos', 'Photos']]} />
+          {fbTab === 'posts' && (<>
+            <FbIntro rows={[['🍃', profile.is_founder ? 'Founder of IridesMint' : 'IridesMint collector'], ['🃏', `${collection?.length ?? '…'} cards · ${setCount} sets`], ['📅', `Joined ${fmtDate(profile.created_at)}`]]} />
+            {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
+            {profile.collection_public && collection?.length === 0 && <p className="muted">No cards in this collection yet.</p>}
+            {profile.collection_public && collection?.slice(0, 10).map((r) => (
+              <FbPost key={r.collection_item_id} author={name} avatarUrl={profile.avatar_url}
+                caption={`#${r.card_number} ${r.subject_name || r.card_name}${r.set_name ? ` · ${r.set_name}` : ''}`}
+                footer={(r.grade_company && r.grade) ? `${r.grade_company} ${r.grade}${r.certification_number ? ` · Cert ${r.certification_number}` : ''}` : 'In the collection 🍃'}
+                onClick={() => onDetail(r)} />
+            ))}
+          </>)}
+          {fbTab === 'collection' && (<>
+            {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
+            {profile.collection_public && collection?.length === 0 && <p className="muted">No cards in this collection yet.</p>}
+            {collGrid}
+          </>)}
+          {fbTab === 'about' && (<>
+            <FbIntro rows={[['👤', `@${profile.username}`], ['📅', `Member since ${fmtDate(profile.created_at)}`], ['🃏', `Collection is ${profile.collection_public ? 'public' : 'private'}`]]} />
+            <PublicProgress userId={profile.id} />
+          </>)}
+          {fbTab === 'photos' && (
+            profile.collection_public && collection?.length > 0
+              ? <div className="fb-photos">{collection.slice(0, 60).map((r) => (
+                  <button key={r.collection_item_id} onClick={() => onDetail(r)} aria-label={r.subject_name || r.card_name}>
+                    <CardThumb cardId={r.card_id} className="fb-photo-img" />
+                  </button>))}</div>
+              : <p className="muted">No public photos yet.</p>
           )}
           <p className="muted small">What the owner paid and their private notes are never shown on public profiles.</p>
         </>
@@ -236,9 +253,11 @@ export default function App() {
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState(null)
   const [profileMenuSection, setProfileMenuSection] = useState(null)
-  const [profilePane, setProfilePane] = useState('overview') // overview | progress | scans
+  const [profilePane, setProfilePane] = useState('posts') // posts | collection | wishlist | about | photos
   const [profileCustom, setProfileCustom] = useState(() => readCustomization())
   const [profileShareMsg, setProfileShareMsg] = useState('')
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
   const [backUi, setBackUi] = useState({ canGoBack: false, label: 'Back', visible: false })
   const tabHistoryRef = useRef([])
   const profileReturnTabRef = useRef('explore')
@@ -1594,23 +1613,46 @@ export default function App() {
             {myProfile?.username && secureUser && !secureUser.is_anonymous && (
               <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
             )}
-            <div className="pub-head profile-hero profile-collx-hero">
-              {myProfile?.avatar_url
-                ? <img className="avatar avatar-lg profile-collx-avatar" src={myProfile.avatar_url} alt="" />
-                : <span className="avatar avatar-lg avatar-ph profile-collx-avatar">{(myProfile?.display_name || myProfile?.username || '?').slice(0, 1).toUpperCase()}</span>}
-              <div className="profile-collx-identity">
-                <p className="profile-hero-name"><b>{myProfile?.display_name || 'Collector'}</b></p>
-                <p className="muted profile-username">{myProfile?.username ? `@${myProfile.username}` : 'No username claimed yet'}</p>
-                {(myProfile?.is_founder || myProfile?.is_og || myProfile?.is_beta_tester) && <p className="og-row founder-row">{myProfile.is_founder && <FounderBadge compact />}{myProfile.is_og && <span className="og-badge" title="Founding OG — season zero">🍃 OG</span>}{myProfile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}</p>}
-                <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
-              </div>
-            </div>
-            <div className="stats profile-stat-strip" aria-label="Collection statistics">
-              <div><b>{collection ? profileItemCount.toLocaleString() : '…'}</b><span>Items</span></div>
-              <div><b>{collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…'}</b><span>Value</span></div>
-              <div><b>{Object.keys(ownedBySet).length}</b><span>Sets</span></div>
-              <div><b>{history?.length ?? '…'}</b><span>Scans</span></div>
-            </div>
+            <FbHeader profile={myProfile} name={myProfile?.display_name || 'Collector'}
+              bio={profileCustom.bio} bannerId={profileCustom.banner} onEditCover={() => setCoverPickerOpen((v) => !v)}
+              stats={[[collection ? profileItemCount.toLocaleString() : '…', 'Items'], [collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…', 'Value'], [Object.keys(ownedBySet).length, 'Sets'], [history?.length ?? '…', 'Scans']]}
+              actions={<>
+                <button type="button" className="btn-primary" onClick={openProfileCustomize}>Edit profile</button>
+                <button type="button" className="btn-ghost" onClick={shareMyProfile}>Share</button>
+                <button type="button" className="btn-ghost" onClick={() => goTab('scan')}>Scan</button>
+              </>}>
+              {!myProfile?.username && <p className="muted">No username claimed yet</p>}
+              <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
+                        </FbHeader>
+            {coverPickerOpen && (
+              <section className="fb-card fb-cover-picker" aria-label="Choose cover photo">
+                <h2>Cover photo</h2>
+                <p className="muted small">Pick an IridesMint cover made for you, or upload your own.</p>
+                <div className="fb-cover-grid">
+                  {COVER_DEFAULTS.map((c) => (
+                    <button key={c.id} type="button" disabled={coverBusy}
+                      className={myProfile?.cover_url === `cover:${c.id}` ? 'fb-cover-opt selected' : 'fb-cover-opt'}
+                      aria-label={`Cover: ${c.name}`} aria-pressed={myProfile?.cover_url === `cover:${c.id}`}
+                      onClick={async () => { setCoverBusy(true); try { const p = await updateProfile({ cover_url: `cover:${c.id}` }); setMyProfile(p); setProfileMsg('Cover saved.') } catch (e) { setProfileMsg(`Could not save cover: ${e.message}`) } setCoverBusy(false) }}>
+                      <img src={c.url} alt="" /><span>{c.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="btn-ghost avatar-upload">
+                  {coverBusy ? 'Uploading…' : 'Upload your own cover'}
+                  <input type="file" accept="image/*" hidden disabled={coverBusy} onChange={async (e) => {
+                    const f = e.target.files?.[0]; e.target.value = ''
+                    if (!f) return
+                    setCoverBusy(true)
+                    try { const url = await uploadCover(f); const p = await updateProfile({ cover_url: url }); setMyProfile(p); setProfileMsg('Cover uploaded.') }
+                    catch (err) { setProfileMsg(`Cover upload failed: ${err.message}`) }
+                    setCoverBusy(false)
+                  }} />
+                </label>
+                {myProfile?.cover_url && <button type="button" className="btn-ghost" disabled={coverBusy} onClick={async () => { const p = await updateProfile({ cover_url: null }); setMyProfile(p) }}>Remove cover</button>}
+                {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
+              </section>
+            )}
             {myProfile?.id && <UserRatings userId={myProfile.id} />}
             {myProfile?.id && <FollowSocial userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
             {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
@@ -1631,8 +1673,18 @@ export default function App() {
               <span>{profileIncomplete ? 'Finish setting up your account' : 'Scan a card'}</span>
               <span className="profile-chevron" aria-hidden="true">›</span>
             </button>
-            <SegmentedTabs label="Profile sections" value={profilePane} onChange={setProfilePane} options={[['overview', 'Overview'], ['progress', 'Progress'], ['scans', 'Scans']]} />
-            {profilePane === 'overview' && (
+            <FbTabs value={profilePane} onChange={setProfilePane} options={[['posts', 'Posts'], ['collection', 'Collection'], ['wishlist', 'Wishlist'], ['about', 'About'], ['photos', 'Photos']]} />
+            {profilePane === 'posts' && (<>
+            <FbIntro rows={[['🍃', profileCustom.bio || 'IridesMint collector'], ['⭐', profileCustom.favorite && `Favorite: ${profileCustom.favorite}`], ['🐐', profileCustom.goat && `GOAT: ${profileCustom.goat}`], ['📅', myProfile?.created_at && `Joined ${fmtDate(myProfile.created_at)}`]]} />
+            {(history || []).slice(0, 5).map((h) => (
+              <FbPost key={h.id} author={myProfile?.display_name || 'Collector'} avatarUrl={myProfile?.avatar_url}
+                when={fmtDate(h.created_at)}
+                caption={h.card ? `Scanned #${h.card.card_number} ${h.card.subject_name || h.card.name}` : 'Scanned a card'}
+                photo={h.photo_url ? <img className="fb-post-photo" src={h.photo_url} alt="" /> : null}
+                footer={`${h.confidence != null ? `${Math.round(h.confidence * 100)}% match` : h.status}${h.ocr_verified ? ' · OCR ✓' : ''}`}
+                onClick={h.card ? () => setDetail({ card: h.card }) : undefined} />
+            ))}
+            {history?.length === 0 && <p className="muted">No posts yet — scan a card and it shows up here.</p>}
             <nav className="profile-menu" aria-label="Profile menu">
               <button type="button" className="profile-menu-row" onClick={() => goTab('messages')}>
                 <span className="profile-menu-icon"><Icon name="chat" size={27} /></span><span>Messages</span>
@@ -1654,9 +1706,33 @@ export default function App() {
                 </button>
               ))}
             </nav>
+            </>)}
+            {profilePane === 'collection' && (<>
+              {!collection && <p className="muted">Loading…</p>}
+              {collection?.length === 0 && <p className="muted">No cards yet — scan your first card.</p>}
+              <div className="coll-grid">
+                {(collection || []).slice(0, 60).map((it) => { const c = it.cards || {}; return (
+                  <button key={it.id} className="coll-tile" onClick={() => openItem(it)}>
+                    <span className="coll-img-wrap"><CardThumb cardId={it.card_id} className="coll-img" /></span>
+                    <span className="coll-set">{c.set_name || ''}</span>
+                    <span className="coll-name">#{c.card_number} {c.subject_name || c.name}{it.quantity > 1 ? ` ×${it.quantity}` : ''}</span>
+                  </button>) })}
+              </div>
+              {collection?.length > 60 && <button type="button" className="btn-ghost" onClick={() => goTab('collection')}>See full collection</button>}
+            </>)}
+            {profilePane === 'wishlist' && (
+              <FbIntro title="Wishlist" rows={[['🎯', 'Cards you are hunting live here when wishlist launches.']]} />
             )}
-            {profilePane === 'progress' && <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />}
-            {profilePane === 'scans' && (<>
+            {profilePane === 'about' && <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />}
+            {profilePane === 'photos' && (<>
+            <h2>Scan photos</h2>
+            <div className="fb-photos">
+              {(history || []).filter((h) => h.photo_url).slice(0, 60).map((h) => (
+                <button key={h.id} onClick={() => h.card && setDetail({ card: h.card })} aria-label="Scan photo">
+                  <img src={h.photo_url} alt="" />
+                </button>))}
+            </div>
+            {history && !history.some((h) => h.photo_url) && <p className="muted">No scan photos yet.</p>}
             <h2>Recent scans</h2>
             {!history && <p className="muted">Loading…</p>}
             {history?.length === 0 && <p className="muted">No scans yet.</p>}

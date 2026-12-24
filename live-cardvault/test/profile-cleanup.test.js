@@ -8,7 +8,7 @@ const profile = app.slice(app.lastIndexOf("tab === 'profile' && ("))
 
 test('profile tab: one header, no duplicate ProgressPanel', () => {
   assert.doesNotMatch(app, /<ProgressPanel/)
-  assert.equal((profile.match(/profile-collx-hero/g) || []).length, 1)
+  assert.equal((profile.match(/<FbHeader/g) || []).length, 1)
   assert.doesNotMatch(hub, /ph-banner"|Profile header/)
 })
 
@@ -24,11 +24,11 @@ test('profile tab: XP and badges in collapsed dropdown with summary', () => {
 })
 
 test('profile tab: stats near top, editing grouped, recent scans capped', () => {
-  assert.ok(profile.indexOf('profile-stat-strip') < profile.indexOf('<ProfileHub'))
-  assert.match(profile, />Items<\/span>/)
-  assert.match(profile, />Value<\/span>/)
-  assert.match(profile, />Sets<\/span>/)
-  assert.match(profile, />Scans<\/span>/)
+  assert.ok(profile.indexOf('<FbHeader') < profile.indexOf('<ProfileHub'))
+  assert.match(profile, /'Items'\]/)
+  assert.match(profile, /'Value'\]/)
+  assert.match(profile, /'Sets'\]/)
+  assert.match(profile, /'Scans'\]/)
   assert.match(profile, /Edit profile \/ Settings/)
   assert.match(profile, /history\?\.slice\(0, 5\)/)
   assert.match(profile, /Show all \$\{history\.length\} scans/)
