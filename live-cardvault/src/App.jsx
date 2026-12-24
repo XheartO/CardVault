@@ -21,7 +21,7 @@ import MessagesView from './MessagesView'
 import MarketplaceView from './MarketplaceView.jsx'
 import ProfileHub from './features/profile/ProfileHub'
 import FounderBadge from './features/profile/FounderBadge.jsx'
-import { FbHeader, FbTabs, FbIntro, FbPost, FbWeekly, COVER_DEFAULTS } from './features/profile/FbProfile.jsx'
+import { FbHeader, FbTabs, FbIntro, FbPost, COVER_DEFAULTS } from './features/profile/FbProfile.jsx'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
@@ -120,15 +120,15 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
       {profile && (
         <>
           <FbHeader profile={profile} name={name}
-            subtitle={profile.is_founder ? 'Founder of IridesMint' : 'Collector'}
+            stats={[[collection?.length ?? '…', 'Cards'], [setCount, 'Sets'], [profile.collection_public ? 'Public' : 'Private', 'Collection']]}
             actions={<>
-              {onMessage && <button className="btn-primary fb-dash" onClick={() => onMessage(profile)}>Message</button>}
-              {onMarketplace && <button className="btn-ghost fb-create" onClick={() => onMarketplace(profile)}>Listings</button>}
+              {onMessage && <button className="btn-primary" onClick={() => onMessage(profile)}>Message</button>}
+              {onMarketplace && <button className="btn-ghost" onClick={() => onMarketplace(profile)}>Listings</button>}
             </>}>
-            <FollowSocial variant="fb" userId={profile.id} onOpenProfile={onOpenProfile} onMessage={onMessage} />
-            <p className="muted small">Member since {fmtDate(profile.created_at)} · {collection?.length ?? '…'} cards · {setCount} sets</p>
+            <p className="muted small">Member since {fmtDate(profile.created_at)}</p>
             <UserRatings userId={profile.id} />
           </FbHeader>
+          <FollowSocial userId={profile.id} onOpenProfile={onOpenProfile} onMessage={onMessage} />
           <FbTabs value={fbTab} onChange={setFbTab} options={[['posts', 'Posts'], ['collection', 'Collection'], ['about', 'About'], ['photos', 'Photos']]} />
           {fbTab === 'posts' && (<>
             <FbIntro rows={[['🍃', profile.is_founder ? 'Founder of IridesMint' : 'IridesMint collector'], ['🃏', `${collection?.length ?? '…'} cards · ${setCount} sets`], ['📅', `Joined ${fmtDate(profile.created_at)}`]]} />
@@ -258,9 +258,6 @@ export default function App() {
   const [profileShareMsg, setProfileShareMsg] = useState('')
   const [coverPickerOpen, setCoverPickerOpen] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
-  const [weeklyDismissed, setWeeklyDismissed] = useState(() => {
-    try { return localStorage.getItem('iridesmint_weekly_dismissed') === new Date().toISOString().slice(0, 10) } catch { return false }
-  })
   const [backUi, setBackUi] = useState({ canGoBack: false, label: 'Back', visible: false })
   const tabHistoryRef = useRef([])
   const profileReturnTabRef = useRef('explore')
@@ -1617,25 +1614,16 @@ export default function App() {
               <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
             )}
             <FbHeader profile={myProfile} name={myProfile?.display_name || 'Collector'}
-              subtitle={myProfile?.is_founder ? 'Founder of IridesMint' : 'Collector'}
-              bio={profileCustom.bio} bannerId={profileCustom.banner}
-              onEditCover={() => setCoverPickerOpen((v) => !v)}
-              onEditProfile={openProfileCustomize} onShare={shareMyProfile}
-              onAvatarFile={async (f) => {
-                setAvatarBusy(true)
-                try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Profile photo updated.') }
-                catch (err) { setProfileMsg(`Profile photo failed: ${err.message}`) }
-                setAvatarBusy(false)
-              }}
+              bio={profileCustom.bio} bannerId={profileCustom.banner} onEditCover={() => setCoverPickerOpen((v) => !v)}
+              stats={[[collection ? profileItemCount.toLocaleString() : '…', 'Items'], [collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…', 'Value'], [Object.keys(ownedBySet).length, 'Sets'], [history?.length ?? '…', 'Scans']]}
               actions={<>
-                <button type="button" className="btn-primary fb-dash" onClick={() => setProfilePane('about')}>▦ Dashboard</button>
-                <button type="button" className="btn-ghost fb-create" onClick={() => goTab('scan')}>＋ Create</button>
+                <button type="button" className="btn-primary" onClick={openProfileCustomize}>Edit profile</button>
+                <button type="button" className="btn-ghost" onClick={shareMyProfile}>Share</button>
+                <button type="button" className="btn-ghost" onClick={() => goTab('scan')}>Scan</button>
               </>}>
-              {myProfile?.id && <FollowSocial variant="fb" userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
               {!myProfile?.username && <p className="muted">No username claimed yet</p>}
-              <p className="muted small">{collection ? `${profileItemCount.toLocaleString()} items · ${Object.keys(ownedBySet).length} sets · ${history?.length ?? '…'} scans` : ''}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
-              {avatarBusy && <p className="muted small">Uploading profile photo…</p>}
-            </FbHeader>
+              <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
+                        </FbHeader>
             {coverPickerOpen && (
               <section className="fb-card fb-cover-picker" aria-label="Choose cover photo">
                 <h2>Cover photo</h2>
@@ -1666,14 +1654,7 @@ export default function App() {
               </section>
             )}
             {myProfile?.id && <UserRatings userId={myProfile.id} />}
-            {!weeklyDismissed && (
-              <FbWeekly
-                done={(history || []).filter((h) => h.created_at && (Date.now() - new Date(h.created_at).getTime()) < 7 * 864e5).length}
-                goal={8}
-                onOpen={() => goTab('scan')}
-                onDismiss={() => { setWeeklyDismissed(true); try { localStorage.setItem('iridesmint_weekly_dismissed', new Date().toISOString().slice(0, 10)) } catch { /* private mode */ } }}
-              />
-            )}
+            {myProfile?.id && <FollowSocial userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
             {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
             <section className="profile-collecting" aria-label="What I'm Collecting">
               <div className="profile-section-head">
