@@ -39,8 +39,8 @@ test('migration blocks self-follow, duplicates, anon, and block evasion', () => 
 test('profile UI exposes Follow, counts, lists, and Message', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   const comp = readFileSync(new URL('../src/FollowSocial.jsx', import.meta.url), 'utf8')
-  assert.match(app, /FollowSocial userId=\{profile\.id\}/)
-  assert.match(app, /FollowSocial userId=\{myProfile\.id\} isOwn/)
+  assert.match(app, /FollowSocial variant="fb" userId={profile.id}/)
+  assert.match(app, /FollowSocial variant="fb" userId={myProfile.id} isOwn/)
   assert.match(comp, />Followers</)
   assert.match(comp, />Following</)
   assert.match(comp, />Message</)

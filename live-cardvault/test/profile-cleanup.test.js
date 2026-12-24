@@ -25,10 +25,13 @@ test('profile tab: XP and badges in collapsed dropdown with summary', () => {
 
 test('profile tab: stats near top, editing grouped, recent scans capped', () => {
   assert.ok(profile.indexOf('<FbHeader') < profile.indexOf('<ProfileHub'))
-  assert.match(profile, /'Items'\]/)
-  assert.match(profile, /'Value'\]/)
-  assert.match(profile, /'Sets'\]/)
-  assert.match(profile, /'Scans'\]/)
+  // Screenshot layout (Dec 24): Dashboard/Create + weekly progress,
+  // identity stats as a centered line, no share-a-note bubble.
+  assert.match(profile, /Dashboard/)
+  assert.match(profile, /Create/)
+  assert.match(profile, /FbWeekly/)
+  assert.match(profile, /items ·/)
+  assert.doesNotMatch(profile, /Share a note/)
   assert.match(profile, /Edit profile \/ Settings/)
   assert.match(profile, /history\?\.slice\(0, 5\)/)
   assert.match(profile, /Show all \$\{history\.length\} scans/)

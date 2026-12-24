@@ -3,34 +3,57 @@ import FounderBadge from './FounderBadge.jsx'
 import { bannerById } from './leveling'
 import './fb-profile.css'
 
-/** Facebook-style profile building blocks (Dec 24, 2026, Travis request):
- * cover banner, overlapping avatar, name/handle/badges, action row,
- * stats strip, sticky tabs, intro card and feed-style post cards.
- * IridesMint branding throughout — leaf cover art, iridescent accents. */
+/** Facebook-style profile (Dec 24, 2026, Travis screenshot layout):
+ * full cover, huge centered circular avatar overlapping, camera buttons
+ * on cover + avatar, centered name with verified-style Founder check,
+ * subtitle, followers/following, bio, friends row, Dashboard/Create
+ * buttons, sticky tabs, intro + feed post cards. No share-a-note bubble
+ * (Travis correction Dec 24). IridesMint branding — leaf, iridescent. */
 
 export { COVER_DEFAULTS } from './covers.js'
 import { COVER_DEFAULTS } from './covers.js'
 export const resolveCover = (v) => !v ? null : v.startsWith('cover:') ? (COVER_DEFAULTS.find((c) => c.id === v.slice(6))?.url || null) : v
 
-export function FbHeader({ profile, name, bio, bannerId, stats, actions, onEditCover, children }) {
+export function FbHeader({ profile, name, subtitle, bio, bannerId, actions, onEditCover, onAvatarFile, onEditProfile, onShare, children }) {
   const initials = (profile?.display_name || profile?.username || name || '?').slice(0, 1).toUpperCase()
   const banner = bannerById(bannerId)
+  const cover = resolveCover(profile?.cover_url)
   return (
     <header className="fb-head">
       <div className="fb-cover" style={{ background: banner.css }}>
-        {resolveCover(profile?.cover_url)
-          ? <img className="fb-cover-img" src={resolveCover(profile.cover_url)} alt="" />
+        {cover
+          ? <img className="fb-cover-img" src={cover} alt="" />
           : <><img className="fb-cover-leaf" src={brandLeaf} alt="" aria-hidden="true" /><span className="fb-cover-glow" aria-hidden="true" /></>}
-        {onEditCover && <button type="button" className="fb-cover-edit" onClick={onEditCover}>📷 Edit cover</button>}
+        {(onEditProfile || onShare) && (
+          <div className="fb-cover-tools">
+            {onEditProfile && <button type="button" className="fb-cover-tool" aria-label="Edit profile" onClick={onEditProfile}>✎</button>}
+            {onShare && <button type="button" className="fb-cover-tool" aria-label="Share profile" onClick={onShare}>•••</button>}
+          </div>
+        )}
+        {onEditCover && (
+          <button type="button" className="fb-cam fb-cam-cover" aria-label="Edit cover photo" onClick={onEditCover}>📷</button>
+        )}
       </div>
       <div className="fb-head-body">
         <div className="fb-avatar-wrap">
           {profile?.avatar_url
             ? <img className="fb-avatar" src={profile.avatar_url} alt="" />
             : <span className="fb-avatar fb-avatar-ph">{initials}</span>}
-          <img className="fb-avatar-leaf" src={brandLeaf} alt="" aria-hidden="true" />
+          {onAvatarFile
+            ? (
+              <label className="fb-cam fb-cam-avatar" aria-label="Change profile photo">
+                📷
+                <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onAvatarFile(f) }} />
+              </label>
+            )
+            : <img className="fb-avatar-leaf" src={brandLeaf} alt="" aria-hidden="true" />}
         </div>
-        <h1 className="fb-name">{name}</h1>
+        <h1 className="fb-name">
+          {name}
+          {profile?.is_founder && <span className="fb-verified" title="Founder of IridesMint" aria-label="Founder of IridesMint">✓</span>}
+          {onEditProfile && <button type="button" className="fb-name-chev" aria-label="Edit profile" onClick={onEditProfile}>⌄</button>}
+        </h1>
+        {subtitle && <p className="fb-subtitle">{subtitle}</p>}
         {profile?.username && <p className="fb-handle">@{profile.username}</p>}
         {(profile?.is_founder || profile?.is_og || profile?.is_beta_tester) && (
           <p className="og-row founder-row fb-badges">
@@ -39,16 +62,9 @@ export function FbHeader({ profile, name, bio, bannerId, stats, actions, onEditC
             {profile.is_beta_tester && <span className="beta-badge" title="Closed-beta tester">🧪 Beta</span>}
           </p>
         )}
-        {bio && <p className="fb-bio">{bio}</p>}
         {children}
+        {bio && <p className="fb-bio">{bio}</p>}
         {actions && <div className="fb-actions">{actions}</div>}
-        {stats?.length > 0 && (
-          <div className="fb-stats" aria-label="Profile statistics">
-            {stats.map(([value, label]) => (
-              <div key={label}><b>{value}</b><span>{label}</span></div>
-            ))}
-          </div>
-        )}
       </div>
     </header>
   )
@@ -74,6 +90,29 @@ export function FbIntro({ title = 'Intro', rows, children }) {
         <p key={label} className="fb-intro-row"><span aria-hidden="true">{label}</span>{value}</p>
       ))}
       {children}
+    </section>
+  )
+}
+
+/** Weekly progress card (screenshot layout): real scan count this week. */
+export function FbWeekly({ done, goal = 8, onOpen, onDismiss }) {
+  const pct = Math.min(100, Math.round((done / goal) * 100))
+  return (
+    <section className="fb-card fb-weekly" aria-label="Weekly progress">
+      <div className="fb-weekly-head">
+        <h2>Weekly progress</h2>
+        {onDismiss && <button type="button" className="fb-weekly-x" aria-label="Dismiss weekly progress" onClick={onDismiss}>✕</button>}
+      </div>
+      <p className="fb-weekly-sub">Complete steps this week to help you reach your goals.</p>
+      <button type="button" className="fb-weekly-row" onClick={onOpen}>
+        <span className="fb-weekly-icon" aria-hidden="true">✎</span>
+        <span className="fb-weekly-text">
+          <b>Scan {goal} cards this week</b>
+          <span>{done}/{goal} complete</span>
+          <span className="fb-weekly-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
+        </span>
+        <span className="fb-weekly-chev" aria-hidden="true">›</span>
+      </button>
     </section>
   )
 }

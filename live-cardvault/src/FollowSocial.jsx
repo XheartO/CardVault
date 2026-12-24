@@ -29,12 +29,13 @@ function PersonRow({ person, onOpenProfile, onMessage }) {
  * Counts come from get_follow_state (real DB counts, never invented);
  * lists expand inline with honest empty states. Message opens the
  * existing Messages thread with that collector. */
-export default function FollowSocial({ userId, isOwn = false, onOpenProfile, onMessage }) {
+export default function FollowSocial({ userId, isOwn = false, onOpenProfile, onMessage, variant }) {
   const [state, setState] = useState(null)
   const [openList, setOpenList] = useState(null) // followers | following
   const [people, setPeople] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [friends, setFriends] = useState([])
 
   useEffect(() => {
     if (!userId) return undefined
@@ -43,8 +44,13 @@ export default function FollowSocial({ userId, isOwn = false, onOpenProfile, onM
     getFollowState(userId)
       .then((r) => { if (live) setState(normalizeFollowState(r)) })
       .catch(() => { if (live) setState(normalizeFollowState(null)) })
+    if (variant === 'fb') {
+      getFollowList(userId, 'following', 12)
+        .then((r) => { if (live) setFriends((r || []).filter((x) => !x.is_self).slice(0, 3)) })
+        .catch(() => { if (live) setFriends([]) })
+    }
     return () => { live = false }
-  }, [userId])
+  }, [userId, variant])
 
   async function toggleFollow() {
     if (!state || busy) return
@@ -78,6 +84,49 @@ export default function FollowSocial({ userId, isOwn = false, onOpenProfile, onM
 
   if (!state) return null
   const self = isOwn || state.isSelf
+  if (variant === 'fb') {
+    return (
+      <section className="fb-follow" aria-label="Followers and following">
+        <div className="fb-follow-line">
+          <button type="button" aria-expanded={openList === 'followers'} onClick={() => toggleList('followers')}>
+            <b>{state.followersCount.toLocaleString()}</b> followers
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" aria-expanded={openList === 'following'} onClick={() => toggleList('following')}>
+            <b>{state.followingCount.toLocaleString()}</b> following
+          </button>
+        </div>
+        {!self && state.followsYou && <p className="muted small">Follows you</p>}
+        {friends.length > 0 && (
+          <div className="fb-friends">
+            <span className="fb-friends-avatars">
+              {friends.map((f) => f.avatar_url
+                ? <img key={f.id} src={f.avatar_url} alt="" />
+                : <span key={f.id} className="avatar avatar-ph">{nameOf(f).replace('@', '').slice(0, 1).toUpperCase()}</span>)}
+            </span>
+            <span>Friends with things in common</span>
+          </div>
+        )}
+        {!self && (
+          <button type="button" disabled={busy} aria-pressed={state.isFollowing}
+            className={state.isFollowing ? 'follow-btn on' : 'follow-btn'}
+            onClick={toggleFollow}>
+            {followButtonLabel(state, busy)}
+          </button>
+        )}
+        {err && <p className="err small" role="alert">{err}</p>}
+        {openList && (
+          <div className="follow-list" aria-label={openList === 'followers' ? 'Followers list' : 'Following list'}>
+            {!people && <p className="muted small">Loading…</p>}
+            {people?.length === 0 && <p className="muted small">{emptyFollowListText(openList, self)}</p>}
+            {people?.map((p) => (
+              <PersonRow key={p.id} person={p} onOpenProfile={onOpenProfile} onMessage={onMessage} />
+            ))}
+          </div>
+        )}
+      </section>
+    )
+  }
   return (
     <section className="follow-social" aria-label="Followers and following">
       <div className="follow-counts">
