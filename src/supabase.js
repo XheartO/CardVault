@@ -773,7 +773,7 @@ export const DEFAULT_AVATARS = [
   '/avatars/avatar-6.png',
 ]
 
-const PROFILE_COLS = 'id,username,display_name,avatar_url,created_at,collection_public,is_founder,founder_since,is_og,og_since,is_beta_tester,beta_joined_at'
+const PROFILE_COLS = 'id,username,display_name,avatar_url,cover_url,created_at,collection_public,is_founder,founder_since,is_og,og_since,is_beta_tester,beta_joined_at'
 
 /** The signed-in user's own profile row (created by trigger on signup). */
 export async function getMyProfile() {
@@ -940,6 +940,21 @@ export async function uploadAvatar(file) {
     body: blob,
   })
   if (!up.ok) throw new Error(`Avatar upload failed (${up.status})`)
+  return `${AVATAR_BASE}/${path}`
+}
+
+/** Upload a profile cover photo to the public avatars bucket under the
+ * user's own id folder. Returns the public URL. */
+export async function uploadCover(file) {
+  const s = await ensureAuth()
+  const blob = await downscaleImage(file)
+  const path = `${s.user_id}/cover-${Date.now()}.jpg`
+  const up = await fetch(`${BASE}/storage/v1/object/avatars/${path}`, {
+    method: 'PUT',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'image/jpeg' },
+    body: blob,
+  })
+  if (!up.ok) throw new Error(`Cover upload failed (${up.status})`)
   return `${AVATAR_BASE}/${path}`
 }
 
@@ -1465,5 +1480,10 @@ export const setFlair = (code) => rpcJson('set_flair', { p_code: code })
 export const getPublicProgress = (userId) => rpcJson('get_public_progress', { p_user_id: userId })
 
 // ---- Season Zero exclusive packs (0019; server-rolled, earned only) ----
+// ---- Subscription waitlist (0033; server-recorded interest, no payment) ----
+export const joinSubscriptionWaitlist = (plan, cycle) =>
+  rpcJson('join_subscription_waitlist', { p_plan: plan, p_billing_cycle: cycle })
+export const getMySubscriptionWaitlist = () => rpcJson('get_my_subscription_waitlist')
+
 export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
 export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })
