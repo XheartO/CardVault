@@ -50,6 +50,7 @@ function ListingCard({ listing, onOpen }) {
         <span className="muted small"> + {Number(listing.shipping_price) ? fmtPrice(listing.shipping_price) : 'free'} shipping</span>
       </span>
       <SellerLine listing={listing} />
+      {listing.featured && <span className="mkt-status mkt-featured">Featured</span>}
       {listing.status !== 'active' && <span className="mkt-status">{LISTING_STATUSES[listing.status] || listing.status}</span>}
     </button>
   )
@@ -669,6 +670,7 @@ export default function MarketplaceView({
           </select>
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort listings">
             <option value="newest">Newest</option>
+            <option value="featured">Featured first</option>
             <option value="price_low">Price: low to high</option>
             <option value="price_high">Price: high to low</option>
           </select>

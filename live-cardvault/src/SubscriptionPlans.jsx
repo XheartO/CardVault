@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { joinSubscriptionWaitlist, getMySubscriptionWaitlist } from './supabase.js'
+import { joinSubscriptionWaitlist, getMySubscriptionWaitlist, getMyEntitlement } from './supabase.js'
 import { SUBSCRIPTION_PLANS, COMPARISON_ROWS, planPrice, yearlySavingsPct } from './subscriptionPlans.js'
+import { entitlementLabel, tierRank } from './founderAdmin.js'
 
 function cell(v) {
   if (v === true) return <span aria-label="Included">✓</span>
@@ -13,6 +14,7 @@ function cell(v) {
 export default function SubscriptionPlans() {
   const [cycle, setCycle] = useState('monthly')
   const [joined, setJoined] = useState('')
+  const [entitlement, setEntitlement] = useState(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -20,6 +22,9 @@ export default function SubscriptionPlans() {
     getMySubscriptionWaitlist()
       .then((row) => { if (live && row?.plan) setJoined(row.plan) })
       .catch(() => { /* not joined / offline: CTA still offered */ })
+    getMyEntitlement()
+      .then((row) => { if (live && row?.tier) setEntitlement(row) })
+      .catch(() => { /* entitlement infra unavailable: beta copy still honest */ })
     return () => { live = false }
   }, [])
   const join = async (planId) => {
@@ -34,6 +39,14 @@ export default function SubscriptionPlans() {
   return (
     <div className="sub-plans">
       <p className="sub-beta-note"><b>Beta is free.</b> Paid plans are coming soon — draft prices below, no payment is taken here and nothing auto-charges. Beta members keep full access free during beta.</p>
+      {entitlement && entitlement.tier !== 'free' && (
+        <p className="ok" role="status">
+          ✓ Your account has <b>{entitlementLabel(entitlement)}</b> access.
+          {entitlement.source === 'founder_comp'
+            ? ' No subscription or payment is required for this grant.'
+            : ''}
+        </p>
+      )}
       <div className="seg-toggle sub-cycle" role="group" aria-label="Billing cycle">
         <button type="button" className={cycle === 'monthly' ? 'active' : ''} aria-pressed={cycle === 'monthly'} onClick={() => setCycle('monthly')}>Monthly</button>
         <button type="button" className={cycle === 'yearly' ? 'active' : ''} aria-pressed={cycle === 'yearly'} onClick={() => setCycle('yearly')}>Yearly · save ~17%</button>
@@ -56,6 +69,8 @@ export default function SubscriptionPlans() {
             </ul>
             {plan.id === 'free' ? (
               <p className="sub-current">Your plan during beta</p>
+            ) : tierRank(entitlement?.tier) >= tierRank(plan.id) ? (
+              <p className="sub-current">Included with your {entitlementLabel(entitlement)} access</p>
             ) : joined === plan.id ? (
               <p className="ok" role="status">✓ You're on the {plan.name} waitlist — we'll notify you at launch.</p>
             ) : (

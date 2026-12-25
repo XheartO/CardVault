@@ -34,6 +34,8 @@ import CardSightMeter from './features/quota/CardSightMeter.jsx'
 import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import SubscriptionPlans from './SubscriptionPlans.jsx'
+import FounderAdmin from './FounderAdmin.jsx'
+import { isFounderAdminProfile } from './founderAdmin.js'
 import { summarizePriceEstimate } from './priceEstimate.js'
 import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
@@ -1414,6 +1416,9 @@ export default function App() {
                     ['pro', 'gift', 'Pro', 'Soon'],
                     ['export', 'export', 'Export', 'Soon'],
                     ['iridesmint-pro', 'crown', 'IridesMint Pro', 'Soon'],
+                    ...(isFounderAdminProfile(myProfile)
+                      ? [['founder-admin', 'crown', 'Founder Admin', 'Founder']]
+                      : []),
                   ].map(([key, icon, label, badge]) => (
                     <div key={key} className="settings-row-wrap">
                       <button type="button" className="settings-row" aria-expanded={key === 'chat' ? undefined : settingsSection === key}
@@ -1541,6 +1546,7 @@ export default function App() {
                           {key === 'pro' && <p><b>Coming soon.</b> Pro rewards are not available yet and nothing can be purchased here.</p>}
                           {key === 'export' && <p><b>Coming soon.</b> Collection export is not available yet.</p>}
                           {key === 'iridesmint-pro' && <SubscriptionPlans />}
+                          {key === 'founder-admin' && isFounderAdminProfile(myProfile) && <FounderAdmin />}
                         </div>
                       )}
                     </div>

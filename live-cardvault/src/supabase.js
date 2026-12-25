@@ -1491,5 +1491,42 @@ export const joinSubscriptionWaitlist = (plan, cycle) =>
   rpcJson('join_subscription_waitlist', { p_plan: plan, p_billing_cycle: cycle })
 export const getMySubscriptionWaitlist = () => rpcJson('get_my_subscription_waitlist')
 
+// ---- Premium entitlement + Founder admin (0038; server-enforced) ----
+export const getMyEntitlement = () => rpcJson('get_my_entitlement')
+export const founderAdminOverview = () => rpcJson('founder_admin_overview')
+export const founderAdminSearchUsers = (query = '') =>
+  rpcJson('founder_admin_search_users', { p_query: query })
+export const founderAdminSetBadge = (username, badge, enabled, reason) =>
+  rpcJson('founder_admin_set_badge', {
+    p_username: username, p_badge: badge, p_enabled: enabled, p_reason: reason,
+  })
+export const founderAdminSetBetaAdmission = (username, admitted, reason) =>
+  rpcJson('founder_admin_set_beta_admission', {
+    p_username: username, p_admitted: admitted, p_reason: reason,
+  })
+export const founderAdminSetPremium = (username, tier, reason) =>
+  rpcJson('founder_admin_set_premium', {
+    p_username: username, p_tier: tier, p_reason: reason,
+  })
+export const founderAdminSetModeration = (username, status, reason) =>
+  rpcJson('founder_admin_set_moderation', {
+    p_username: username, p_status: status, p_reason: reason,
+  })
+export const founderAdminSetLimits = (betaMemberLimit, inviteOnly, reason) =>
+  rpcJson('founder_admin_set_limits', {
+    p_beta_member_limit: betaMemberLimit,
+    p_invite_only: inviteOnly,
+    p_reason: reason,
+  })
+export const founderAdminModerateListing = (listingId, action, reason) =>
+  rpcJson('founder_admin_moderate_listing', {
+    p_listing_id: listingId, p_action: action, p_reason: reason,
+  })
+export const founderAdminResolveReport = (reportId, status, endListing, reason) =>
+  rpcJson('founder_admin_resolve_report', {
+    p_report_id: reportId, p_status: status,
+    p_end_listing: endListing, p_reason: reason,
+  })
+
 export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
 export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })

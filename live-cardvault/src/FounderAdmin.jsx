@@ -1,0 +1,298 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  founderAdminOverview, founderAdminSearchUsers, founderAdminSetBadge,
+  founderAdminSetBetaAdmission, founderAdminSetPremium,
+  founderAdminSetModeration, founderAdminSetLimits,
+  founderAdminModerateListing, founderAdminResolveReport,
+} from './supabase.js'
+import { entitlementLabel } from './founderAdmin.js'
+
+// Founder-only admin (0038). This panel is only rendered for Travis's
+// Founder accounts, but that is convenience, not security: every RPC
+// re-checks @starboytravi/@xhearto + is_founder + secured auth server-side.
+export default function FounderAdmin() {
+  const [overview, setOverview] = useState(null)
+  const [users, setUsers] = useState([])
+  const [query, setQuery] = useState('')
+  const [selectedName, setSelectedName] = useState('')
+  const [reason, setReason] = useState('Founder admin')
+  const [limit, setLimit] = useState('')
+  const [inviteOnly, setInviteOnly] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async (q = query) => {
+    const [ov, found] = await Promise.all([
+      founderAdminOverview(),
+      founderAdminSearchUsers(q),
+    ])
+    setOverview(ov)
+    setUsers(found?.users || [])
+    setLimit(String(ov?.config?.beta_member_limit ?? ''))
+    setInviteOnly(Boolean(ov?.config?.invite_only))
+    return ov
+  }, [query])
+
+  useEffect(() => {
+    load('').catch((e) => setErr(`Founder admin unavailable: ${e.message}`))
+    // Initial load only; search is explicit below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const selected = users.find((u) => u.username === selectedName)
+    || overview?.comped?.find((u) => u.username === selectedName)
+    || null
+
+  async function run(label, fn, confirmText) {
+    if (reason.trim().length < 3) {
+      setErr('Enter an admin reason first — it goes in the audit log.')
+      return
+    }
+    if (confirmText && !window.confirm(confirmText)) return
+    setBusy(label); setErr(''); setMsg('')
+    try {
+      await fn()
+      await load()
+      setMsg(`${label} saved and audit-logged.`)
+    } catch (e) {
+      setErr(`${label} failed: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const search = async () => {
+    setBusy('Search'); setErr('')
+    try {
+      const found = await founderAdminSearchUsers(query)
+      setUsers(found?.users || [])
+    } catch (e) {
+      setErr(`Search failed: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  if (!overview && !err) return <p className="muted">Loading Founder admin…</p>
+
+  const counts = overview?.counts || {}
+  return (
+    <div className="founder-admin">
+      <p className="sub-beta-note">
+        <b>Founder Admin.</b> Locked server-side to @starboytravi and
+        @xhearto. Every change needs a reason and is audit-logged.
+        Founder itself cannot be granted or revoked here.
+      </p>
+      {err && <p className="err" role="alert">{err}</p>}
+      {msg && <p className="ok" role="status">{msg}</p>}
+
+      <div className="founder-admin-counts" aria-label="Admin counts">
+        {[
+          ['Claimed', counts.claimed_profiles],
+          ['Beta admitted', counts.beta_admitted],
+          ['Comped premium', counts.comped_premium],
+          ['Open reports', counts.open_reports],
+          ['Active listings', counts.active_listings],
+          ['Featured', counts.featured_listings],
+          ['Restricted', counts.restricted_accounts],
+        ].map(([label, value]) => (
+          <span key={label}><b>{value ?? '—'}</b>{label}</span>
+        ))}
+      </div>
+
+      <label className="founder-admin-field">
+        Audit reason
+        <input className="search-input" value={reason} maxLength={500}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Why are you making this change?" />
+      </label>
+
+      <h3>Accounts</h3>
+      <div className="founder-admin-row">
+        <input className="search-input" type="search" value={query}
+          placeholder="Search username or display name"
+          aria-label="Search accounts"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') search() }} />
+        <button type="button" className="btn-primary" disabled={!!busy} onClick={search}>
+          Search
+        </button>
+      </div>
+      <div className="founder-admin-users">
+        {users.map((u) => (
+          <button key={u.id} type="button"
+            className={selectedName === u.username ? 'founder-admin-user on' : 'founder-admin-user'}
+            onClick={() => setSelectedName(u.username)}>
+            <b>@{u.username}</b>
+            <span>
+              {u.is_founder ? 'Founder · ' : ''}{u.is_og ? 'OG · ' : ''}
+              {u.is_beta_tester ? 'Beta · ' : ''}{entitlementLabel(u.entitlement)}
+              {u.moderation_status !== 'active' ? ` · ${u.moderation_status}` : ''}
+            </span>
+          </button>
+        ))}
+        {users.length === 0 && <p className="muted">No claimed accounts match.</p>}
+      </div>
+
+      {selected && (
+        <section className="founder-admin-panel" aria-label={`Manage @${selected.username}`}>
+          <h3>@{selected.username}</h3>
+          <p className="muted small">
+            {entitlementLabel(selected.entitlement)} · Beta admission:{' '}
+            {selected.beta_admitted ? 'yes' : 'no'} · Moderation:{' '}
+            {selected.moderation_status}
+          </p>
+          <div className="founder-admin-actions">
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run(selected.is_og ? 'Revoke OG' : 'Grant OG',
+                () => founderAdminSetBadge(selected.username, 'og', !selected.is_og, reason))}>
+              {selected.is_og ? 'Revoke OG' : 'Grant OG'}
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run(selected.is_beta_tester ? 'Revoke Beta badge' : 'Grant Beta badge',
+                () => founderAdminSetBadge(selected.username, 'beta', !selected.is_beta_tester, reason))}>
+              {selected.is_beta_tester ? 'Revoke Beta badge' : 'Grant Beta badge'}
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run(selected.beta_admitted ? 'Revoke beta admission' : 'Grant beta admission',
+                () => founderAdminSetBetaAdmission(selected.username, !selected.beta_admitted, reason),
+                selected.beta_admitted ? `Revoke beta admission for @${selected.username}?` : null)}>
+              {selected.beta_admitted ? 'Revoke admission' : 'Grant admission'}
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run('Grant permanent Pro',
+                () => founderAdminSetPremium(selected.username, 'pro', reason))}>
+              Comp Pro forever
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run('Grant permanent Dealer',
+                () => founderAdminSetPremium(selected.username, 'dealer', reason))}>
+              Comp Dealer forever
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy || !selected.comp_tier}
+              onClick={() => run('Revoke premium comp',
+                () => founderAdminSetPremium(selected.username, null, reason),
+                `Revoke permanent premium comp for @${selected.username}?`)}>
+              Revoke comp
+            </button>
+            {['active', 'restricted', 'suspended'].map((status) => (
+              <button key={status} type="button" className="btn-ghost"
+                disabled={!!busy || selected.moderation_status === status}
+                onClick={() => run(`Set moderation ${status}`,
+                  () => founderAdminSetModeration(selected.username, status, reason),
+                  status === 'active' ? null
+                    : `${status === 'restricted' ? 'Restrict' : 'Suspend'} @${selected.username} from the marketplace?`)}>
+                {status === 'active' ? 'Restore access' : status}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Restricted/suspended accounts are blocked from marketplace RPCs
+            server-side. Travis's Founder accounts are protected from
+            revocation and moderation.
+          </p>
+        </section>
+      )}
+
+      <h3>Limits</h3>
+      <div className="founder-admin-row">
+        <label className="founder-admin-field">
+          Beta member limit
+          <input className="search-input" type="number" min="1" max="1000"
+            value={limit} onChange={(e) => setLimit(e.target.value)} />
+        </label>
+        <label className="founder-admin-check">
+          <input type="checkbox" checked={inviteOnly}
+            onChange={(e) => setInviteOnly(e.target.checked)} />
+          Invite-only beta
+        </label>
+        <button type="button" className="btn-primary" disabled={!!busy}
+          onClick={() => run('Update limits',
+            () => founderAdminSetLimits(Number(limit), inviteOnly, reason),
+            inviteOnly ? null : 'Turn invite-only beta OFF? Anyone secured could claim a username.')}>
+          Save limits
+        </button>
+      </div>
+
+      <h3>Reports</h3>
+      {(overview?.reports || []).length === 0 && <p className="muted">No open reports.</p>}
+      {(overview?.reports || []).map((r) => (
+        <div key={r.id} className="founder-admin-item">
+          <b>{r.listing_title || 'Listing'}</b>
+          <span className="muted small">
+            @{r.seller_username || 'unknown'} · reported by @{r.reporter_username || 'unknown'} · {r.status}
+          </span>
+          <span>{r.reason}</span>
+          <div className="founder-admin-actions">
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run('Mark report reviewed',
+                () => founderAdminResolveReport(r.id, 'reviewed', false, reason))}>
+              Reviewed
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run('Close report',
+                () => founderAdminResolveReport(r.id, 'closed', false, reason))}>
+              Close
+            </button>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => run('Close report and end listing',
+                () => founderAdminResolveReport(r.id, 'closed', true, reason),
+                'Close this report and end the listing?')}>
+              Close + end listing
+            </button>
+          </div>
+        </div>
+      ))}
+
+      <h3>Listings</h3>
+      {(overview?.listings || []).length === 0 && <p className="muted">No active or ended listings.</p>}
+      {(overview?.listings || []).map((l) => (
+        <div key={l.id} className="founder-admin-item">
+          <b>{l.title}</b>
+          <span className="muted small">
+            @{l.seller_username || 'unknown'} · {l.status} · ${Number(l.price).toFixed(2)}
+            {l.featured_at ? ' · Featured' : ''}
+          </span>
+          <div className="founder-admin-actions">
+            {l.status === 'active' && (
+              <button type="button" className="btn-ghost" disabled={!!busy}
+                onClick={() => run(l.featured_at ? 'Unfeature listing' : 'Feature listing',
+                  () => founderAdminModerateListing(l.id, l.featured_at ? 'unfeature' : 'feature', reason))}>
+                {l.featured_at ? 'Unfeature' : 'Feature'}
+              </button>
+            )}
+            {l.status === 'active' && (
+              <button type="button" className="btn-ghost" disabled={!!busy}
+                onClick={() => run('End listing',
+                  () => founderAdminModerateListing(l.id, 'end', reason),
+                  'End this listing?')}>
+                End listing
+              </button>
+            )}
+            {l.status === 'ended' && (
+              <button type="button" className="btn-ghost" disabled={!!busy}
+                onClick={() => run('Restore listing',
+                  () => founderAdminModerateListing(l.id, 'restore', reason))}>
+                Restore listing
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      <h3>Audit log</h3>
+      {(overview?.audit || []).length === 0 && <p className="muted">No admin actions yet.</p>}
+      {(overview?.audit || []).map((a) => (
+        <div key={a.id} className="founder-admin-item">
+          <b>{a.action}</b>
+          <span className="muted small">
+            @{a.actor_username || 'founder'} → {a.target_username ? `@${a.target_username}` : a.target_type}
+            {' · '}{new Date(a.created_at).toLocaleString()}
+          </span>
+          <span>{a.reason}</span>
+        </div>
+      ))}
+    </div>
+  )
+}

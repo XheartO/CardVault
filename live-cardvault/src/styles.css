@@ -1376,3 +1376,26 @@ h2{font-size:17px;margin:14px 0 8px}
 .user-lookup-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:left}
 .user-lookup-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
 .user-lookup-badge{font-size:11px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;color:#fff;background:linear-gradient(120deg,#7c3aed,#06b6d4)}
+
+/* Founder Admin (0038) */
+.founder-admin{min-width:0}
+.founder-admin h3{margin:22px 0 10px}
+.founder-admin-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+.founder-admin-counts span{display:grid;gap:2px;padding:10px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.04);color:var(--muted);font-size:12px}
+.founder-admin-counts b{color:var(--text);font-size:20px}
+.founder-admin-field{display:grid;gap:6px;font-weight:700;margin:12px 0}
+.founder-admin-field input{min-height:44px;width:100%;box-sizing:border-box}
+.founder-admin-row{display:grid;gap:10px;align-items:end}
+.founder-admin-row .search-input{min-height:44px;width:100%;box-sizing:border-box}
+.founder-admin-users{display:grid;gap:8px;margin-top:12px}
+.founder-admin-user{display:grid;gap:3px;text-align:left;padding:12px;border-radius:14px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text);min-height:44px}
+.founder-admin-user.on{border-color:rgba(103,232,249,.75);background:rgba(34,211,238,.12)}
+.founder-admin-user span{color:var(--muted);font-size:12px;line-height:1.35}
+.founder-admin-panel,.founder-admin-item{margin:12px 0;padding:14px;border:1px solid var(--border);border-radius:16px;background:rgba(255,255,255,.035)}
+.founder-admin-item{display:grid;gap:6px}
+.founder-admin-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.founder-admin-actions button{min-height:44px}
+.founder-admin-check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
+.founder-admin-check input{width:22px;height:22px}
+.mkt-featured{color:#fbbf24;border-color:rgba(251,191,36,.55)}
+@media (min-width:640px){.founder-admin-counts{grid-template-columns:repeat(4,minmax(0,1fr))}.founder-admin-row{grid-template-columns:1fr auto auto}}
