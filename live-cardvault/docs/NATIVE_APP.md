@@ -8,15 +8,16 @@ projects in `android/` and `ios/` are shells around the built `dist/`.
 - **App name:** IridesMint
 - **Web dir:** `dist`
 - **Config:** `capacitor.config.json`
-- **Icon/splash sources:** `resources/icon.png` (1024×1024 leaf master),
-  `resources/splash.png` (2732×2732). Generated native sizes are
-  committed under `android/app/src/main/res/` and
-  `ios/App/App/Assets.xcassets/`. Note: PNGs and
-  `gradle-wrapper.jar` are binary and cannot travel through the
-  text-only GitHub snapshot push used from this VM; after a fresh clone
-  run `python3 scripts/generate-native-assets.py` (Pillow) to recreate
-  every icon/splash size, and let Android Studio/`gradle wrapper`
-  recreate the wrapper jar.
+- **Checked-in artwork:** `resources/iridesmint-icon-source.jpg`. The
+  generator creates `resources/icon.png` (1024×1024),
+  `resources/splash.png` (2732×2732), Android density/adaptive assets,
+  and the iOS app icon/splash variants. Generated PNGs are intentionally
+  recreated after clone rather than stored as binary build artifacts.
+  Install Pillow once with `python3 -m pip install pillow`, then run
+  `npm run cap:assets` (or `python3 scripts/generate-native-assets.py`).
+  `cap:sync` and `cap:copy` run the generator automatically. The
+  `gradle-wrapper.jar` is likewise binary; let Android Studio or
+  `gradle wrapper` recreate it.
 
 ## Everyday workflow
 
