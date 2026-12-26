@@ -1,7 +1,8 @@
 # IridesMint core launch readiness
 Audit snapshot: 2026-12-25
 Branch reviewed: `iridesmint/lb0-everything`
-Latest reviewed commit: `21264f3fb7adb1a1972c1e7bf4c29ab7b3ff029a`
+Latest reviewed application commit: `21264f3fb7adb1a1972c1e7bf4c29ab7b3ff029a`
+Audit documentation/CI updates: branch `iridesmint/lb0-everything`, through `458b34fcc97f8241edcee22d4a6bec48397ec1c7`
 Latest Vercel preview: `cardvault-ltd7void7-cardvault5.vercel.app` (READY; preview only)
 
 ## Launch strategy
@@ -28,6 +29,9 @@ Live Supabase project: `IridesMint` (`syhzclgjpckzkdousuel`), status `ACTIVE_HEA
 - 27 Auth users at audit time
 - All public-schema base tables inspected had RLS enabled.
 - Scan worker and Cardsight price lookup Edge Functions are ACTIVE and require JWT verification.
+- Billing is explicitly disabled (`enabled=false`, mode `disabled`); the 0039 scaffold is not a live paid checkout.
+- Invite-only beta is enabled with a configured 15-member limit; beta-open and Season Zero flags are on.
+- Marketplace currently has 1 active listing, 0 offers, 0 transactions and 0 reports. Treat transaction/payment operations as unproven.
 
 Category coverage is uneven. The largest current catalog categories include Yu-Gi-Oh! (36,566 cards), Magic: The Gathering (33,149), Pokémon (19,909), Basketball (18,736), and DBS Masters (6,645). Several categories are much smaller. Counts show catalog presence, not validated recognition accuracy.
 
@@ -88,4 +92,8 @@ The root `README.md` describes the Expo prototype as the current app and says ma
 
 ## Changes made during this audit
 
-Documentation only. No production deployment, production promotion, data ingestion, embedding job, billing activation, payment charge, storage visibility change, or destructive database change was performed.
+- Corrected the root and live-app READMEs so they distinguish the deployed Vite/React app from the separate Expo prototype and describe current launch caveats.
+- Added a dated evidence-based launch-readiness audit.
+- Added a GitHub Actions workflow to install locked dependencies, run the live web app test suite, and build the production bundle. Its first run is in progress; results are not yet confirmed.
+
+No application behavior or live data was changed. No production deployment, production promotion, data ingestion, embedding job, billing activation, payment charge, storage visibility change, or destructive database change was performed.
