@@ -526,6 +526,15 @@ input:focus, select:focus { outline-color: #22d3ee; }
 @media (prefers-reduced-motion:reduce){
   .bottom-nav .scan-fab,.bottom-nav .scan-fab::after{animation:none}
 }
+/* Seven-tab bottom nav (Dec 26): Marketplace + Messages join, Scan stays
+   center. Tighter labels/icons and a slightly smaller FAB keep every tab
+   tappable on a 360px phone without wrapping or overflow. */
+.bottom-nav{padding-left:2px;padding-right:2px}
+.bottom-nav button{position:relative;min-width:0;padding:2px 0;gap:1px}
+.bottom-nav button span{font-size:10px;line-height:1.15;white-space:nowrap;letter-spacing:-.01em}
+.bottom-nav .scan-fab{flex:0 0 60px;width:60px;height:60px;min-height:60px;margin:-26px 2px 0}
+.bottom-nav .scan-fab span{font-size:9px}
+.bottom-nav .nav-badge{position:absolute;top:-2px;right:calc(50% - 22px);min-width:16px;height:16px;padding:0 4px;font-size:10px;pointer-events:none}
 
 /* Prominent Home catalog search (Dec 18): iridescent ring, icon, clear. */
 .home-search-top{position:relative;align-items:center;margin:12px 0 4px}

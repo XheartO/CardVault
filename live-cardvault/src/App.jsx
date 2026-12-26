@@ -1761,12 +1761,14 @@ export default function App() {
         )}
       </main>
 
-      {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav">
-        <button className={!viewUser && tab === 'home' ? 'active' : ''} onClick={() => goTab('home')}><Icon name="home" size={24} /><span>Home</span></button>
-        <button className={!viewUser && tab === 'explore' ? 'active' : ''} onClick={() => goTab('explore')}><Icon name="search" size={24} /><span>Explore</span></button>
-        <button className={'scan-fab' + (!viewUser && tab === 'scan' ? ' active' : '')} onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={30} /><span>Scan</span></button>
-        <button className={!viewUser && tab === 'collection' ? 'active' : ''} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={24} /><span>Collection</span></button>
-        <button className={!viewUser && tab === 'profile' ? 'active' : ''} onClick={() => goTab('profile')}><Icon name="user" size={24} /><span>Profile</span></button>
+      {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav" aria-label="Main">
+        <button className={!viewUser && tab === 'home' ? 'active' : ''} aria-current={!viewUser && tab === 'home' ? 'page' : undefined} onClick={() => goTab('home')}><Icon name="home" size={22} /><span>Home</span></button>
+        <button className={!viewUser && tab === 'explore' ? 'active' : ''} aria-current={!viewUser && tab === 'explore' ? 'page' : undefined} onClick={() => goTab('explore')}><Icon name="search" size={22} /><span>Explore</span></button>
+        <button className={!viewUser && tab === 'marketplace' ? 'active' : ''} aria-current={!viewUser && tab === 'marketplace' ? 'page' : undefined} onClick={() => openMarketplace('browse')}><Icon name="bag" size={22} /><span>Marketplace</span></button>
+        <button className={'scan-fab' + (!viewUser && tab === 'scan' ? ' active' : '')} aria-current={!viewUser && tab === 'scan' ? 'page' : undefined} onClick={() => goTab('scan')} aria-label="Scan"><Icon name="scan" size={28} /><span>Scan</span></button>
+        <button className={!viewUser && tab === 'collection' ? 'active' : ''} aria-current={!viewUser && tab === 'collection' ? 'page' : undefined} onClick={() => { goTab('collection'); setCollFolder(null) }}><Icon name="cards" size={22} /><span>Collection</span></button>
+        <button className={(!viewUser && tab === 'messages' ? 'active ' : '') + 'has-badge'} aria-current={!viewUser && tab === 'messages' ? 'page' : undefined} aria-label={unread ? `Messages, ${unread} unread` : 'Messages'} onClick={() => goTab('messages')}><Icon name="chat" size={22} /><span>Messages</span>{unread > 0 && <span className="badge nav-badge">{unread > 99 ? '99+' : unread}</span>}</button>
+        <button className={!viewUser && tab === 'profile' ? 'active' : ''} aria-current={!viewUser && tab === 'profile' ? 'page' : undefined} onClick={() => goTab('profile')}><Icon name="user" size={22} /><span>Profile</span></button>
       </nav>}
     </div>
   )
