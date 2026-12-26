@@ -10,13 +10,14 @@
     "test:db": "node --test \"test/db/*.test.js\"",
     "test": "node --test \"test/*.test.js\"",
     "test:categories": "node --test test/categories.test.js",
-    "cap:sync": "npm run build && npx cap sync",
-    "cap:copy": "npm run build && npx cap copy",
+    "cap:sync": "npm run cap:assets && npm run build && npx cap sync",
+    "cap:copy": "npm run cap:assets && npm run build && npx cap copy",
     "cap:android": "npm run cap:sync && npx cap open android",
     "cap:ios": "npm run cap:sync && npx cap open ios",
     "cap:run:android": "npm run cap:sync && npx cap run android",
     "cap:run:ios": "npm run cap:sync && npx cap run ios",
-    "cap:doctor": "npx cap doctor"
+    "cap:doctor": "npx cap doctor",
+    "cap:assets": "python3 scripts/generate-native-assets.py"
   },
   "keywords": [],
   "author": "",
