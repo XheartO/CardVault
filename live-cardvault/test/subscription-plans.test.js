@@ -18,7 +18,10 @@ test('paywall is honest: beta free, waitlist only, no checkout', () => {
   assert.match(jsx, /Beta is free/)
   assert.match(jsx, /no payment is taken here/)
   assert.match(jsx, /join .* waitlist/i)
-  assert.doesNotMatch(jsx, /checkout|stripe|card number/i)
+  // Billing scaffold (0039) may reference checkout, but only behind the
+  // server kill-switch; no card fields ever in-app.
+  assert.match(jsx, /billing_enabled === true/)
+  assert.doesNotMatch(jsx, /card number/i)
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   assert.match(app, /<SubscriptionPlans \/>/)
 })

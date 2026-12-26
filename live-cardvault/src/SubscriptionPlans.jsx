@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { joinSubscriptionWaitlist, getMySubscriptionWaitlist, getMyEntitlement } from './supabase.js'
+import { joinSubscriptionWaitlist, getMySubscriptionWaitlist, getMyEntitlement, getMyBilling, startBillingCheckout, openBillingPortal } from './supabase.js'
 import { SUBSCRIPTION_PLANS, COMPARISON_ROWS, planPrice, yearlySavingsPct } from './subscriptionPlans.js'
 import { entitlementLabel, tierRank } from './founderAdmin.js'
+import { billingCta, subscriptionSummary } from './billing.js'
 
 function cell(v) {
   if (v === true) return <span aria-label="Included">✓</span>
@@ -15,6 +16,7 @@ export default function SubscriptionPlans() {
   const [cycle, setCycle] = useState('monthly')
   const [joined, setJoined] = useState('')
   const [entitlement, setEntitlement] = useState(null)
+  const [billing, setBilling] = useState(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -25,8 +27,21 @@ export default function SubscriptionPlans() {
     getMyEntitlement()
       .then((row) => { if (live && row?.tier) setEntitlement(row) })
       .catch(() => { /* entitlement infra unavailable: beta copy still honest */ })
+    getMyBilling()
+      .then((row) => { if (live && row) setBilling(row) })
+      .catch(() => { /* billing scaffold unavailable: waitlist-only */ })
     return () => { live = false }
   }, [])
+  const billingEnabled = billing?.billing_enabled === true
+  const goBilling = async (fn, key) => {
+    setBusy(key); setErr('')
+    try {
+      const { url } = await fn()
+      if (url) window.location.assign(url)
+    } catch {
+      setErr('Billing is not available yet — no payment was taken.')
+    } finally { setBusy('') }
+  }
   const join = async (planId) => {
     setBusy(planId); setErr('')
     try {
@@ -69,8 +84,13 @@ export default function SubscriptionPlans() {
             </ul>
             {plan.id === 'free' ? (
               <p className="sub-current">Your plan during beta</p>
-            ) : tierRank(entitlement?.tier) >= tierRank(plan.id) ? (
+            ) : billingCta({ billingEnabled, entitlement, plan: plan.id, joinedPlan: joined }) === 'included' ? (
               <p className="sub-current">Included with your {entitlementLabel(entitlement)} access</p>
+            ) : billingCta({ billingEnabled, entitlement, plan: plan.id, joinedPlan: joined }) === 'checkout' ? (
+              <button type="button" className="btn-primary" disabled={!!busy}
+                onClick={() => goBilling(() => startBillingCheckout(plan.id, cycle), plan.id)}>
+                {busy === plan.id ? 'Opening…' : `Subscribe to ${plan.name}`}
+              </button>
             ) : joined === plan.id ? (
               <p className="ok" role="status">✓ You're on the {plan.name} waitlist — we'll notify you at launch.</p>
             ) : (
@@ -81,6 +101,15 @@ export default function SubscriptionPlans() {
           </section>
         ))}
       </div>
+      {billingEnabled && billing?.subscription && (
+        <p className="sub-beta-note">
+          {subscriptionSummary(billing.subscription)}{' '}
+          <button type="button" disabled={!!busy}
+            onClick={() => goBilling(openBillingPortal, 'portal')}>
+            {busy === 'portal' ? 'Opening…' : 'Manage / cancel subscription'}
+          </button>
+        </p>
+      )}
       {err && <p className="err" role="alert">{err}</p>}
       <h3 className="sub-compare-head">Compare plans</h3>
       <div className="sub-table-wrap">

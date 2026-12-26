@@ -1493,6 +1493,26 @@ export const getMySubscriptionWaitlist = () => rpcJson('get_my_subscription_wait
 
 // ---- Premium entitlement + Founder admin (0038; server-enforced) ----
 export const getMyEntitlement = () => rpcJson('get_my_entitlement')
+
+// ---- Billing scaffold (0039; DISABLED until Travis enables Stripe) ----
+export const getMyBilling = () => rpcJson('get_my_billing')
+async function billingFunction(name, body) {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`,
+      'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `Billing unavailable (${res.status})`)
+  return data
+}
+// Only reachable when server billing is enabled; both fail closed (503)
+// in the edge functions while disabled. Redirect target is Stripe-hosted.
+export const startBillingCheckout = (plan, cycle) =>
+  billingFunction('billing-checkout', { plan, cycle })
+export const openBillingPortal = () => billingFunction('billing-portal', {})
 export const founderAdminOverview = () => rpcJson('founder_admin_overview')
 export const founderAdminSearchUsers = (query = '') =>
   rpcJson('founder_admin_search_users', { p_query: query })
