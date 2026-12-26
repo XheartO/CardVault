@@ -86,7 +86,7 @@ Marketplace listings, offers, transaction state, messaging and moderation founda
 - The privacy page's 90-day scan-photo retention promise is now backed by an active hourly cleanup job; existing expired object count is currently zero.
 - Vercel runtime error aggregation showed no errors in the most recent one-hour window. The connected plan does not retain the requested seven-day runtime logs, so this is not a seven-day clean bill of health.
 - Latest preview deployment is READY. That confirms deployment/build readiness only, not successful end-to-end product behavior.
-- New GitHub Actions workflow generated native assets, ran all 270 live-web tests (270 passed, 0 failed), and completed the Vite production build successfully on the profile-permission revision. The subsequent legal-copy revision is running the same workflow.
+- New GitHub Actions workflow generated native assets, ran all 270 live-web tests (270 passed, 0 failed), and completed the Vite production build successfully on the profile-permission revision. The subsequent legal-copy revision also passed the same workflow.
 
 ## Source-of-truth warning
 
@@ -109,8 +109,8 @@ The root `README.md` describes the Expo prototype as the current app and says ma
 
 - Corrected the root and live-app READMEs so they distinguish the deployed Vite/React app from the separate Expo prototype and describe current launch caveats.
 - Added a dated evidence-based launch-readiness audit.
-- Added a GitHub Actions workflow that generates native assets, installs locked dependencies, runs the live web app test suite and builds the production bundle. Verified result on the profile-permission revision: 270/270 tests passed and the production web bundle built successfully.
+- Added a GitHub Actions workflow that generates native assets, installs locked dependencies, runs the live web app test suite and builds the production bundle. Verified results: both the profile-permission and legal-copy revisions passed all 270/270 live-web tests and completed the production Vite build.
 - Added a checked-in IridesMint icon source and fixed the native asset generator to use it and generate correctly scaled iOS splash variants.
-- Applied four reviewed Supabase migrations: `launch_query_hardening`, `lock_trigger_function_rpc`, `profiles_column_privileges`, `scan_worker_telemetry`, and `schedule_scan_photo_retention`; verified the relevant advisors, grants, and cron schedule after application.
+- Applied five reviewed Supabase migrations: `launch_query_hardening`, `lock_trigger_function_rpc`, `profiles_column_privileges`, `scan_worker_telemetry`, and `schedule_scan_photo_retention`; verified the relevant advisors, grants, and cron schedule after application.
 
 No catalog ingestion, embeddings, billing activation, payment charge, storage visibility change, production promotion or destructive data change was performed. No production deployment, production promotion, data ingestion, embedding job, billing activation, payment charge, storage visibility change, or destructive database change was performed.
