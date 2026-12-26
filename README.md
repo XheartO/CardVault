@@ -1,65 +1,53 @@
-# CardVault
+# IridesMint
 
-**The world's trading card ecosystem.**
+**Point. Scan. Know.** A trading-card scanner, identifier, pricing intelligence and collection platform.
 
-CardVault is a cross-platform app foundation for trading-card discovery, identification, collections, market intelligence, and peer-to-peer trading.
+IridesMint helps collectors identify supported cards, understand available market evidence, and organize their collections. The catalog will expand continuously after the core product launches; launch does not depend on having every card ever printed.
 
-## Current app
+## Repository layout
 
-The Expo + React Native app lives in this repository.
+This repository currently contains two app codebases:
 
-- **Home:** branded collector dashboard.
-- **Scanner:** live camera preview, front/back capture, retake, and photo review. Matching and secure upload are not connected yet.
-- **Collection:** add cards manually, categorize them, record grade and estimated value, search, remove, and persist on this device.
-- **Marketplace:** product foundation only. Listings and checkout are not live.
-- **Profile:** account foundation only. Sign-in and cloud sync are not live.
+- **`live-cardvault/`** is the recovered Vite + React web app and current deployed product source. It connects to Supabase for catalog, scan sessions, pricing and cloud collections. See [live app README](live-cardvault/README.md).
+- **`app/` and root Expo configuration** are a separate Expo + React Native prototype. Its local collection, camera and account flows are not the deployed web product.
 
-This is an early usable prototype, not a production marketplace. Local collection data currently stays on the device and is not synced to Supabase.
+The current Vercel preview is built from `iridesmint/lb0-everything`. Production promotion and project-root changes require separate end-to-end verification.
 
-## Run locally
+## Core launch scope
 
-Requirements: Node.js 22.13+ and npm.
+1. Front/back card capture with clear retake and upload states.
+2. Card identification with top candidates, OCR support and an honest no-match path.
+3. Market estimates distinguishing completed sales, asking/market data and untyped recorded observations.
+4. Explicit currency, condition, grade, variant, source and freshness.
+5. Persistent cloud collection with private user data.
+6. A category-aware catalog that can grow after launch without claiming universal coverage prematurely.
+
+The peer-to-peer marketplace is a separate milestone. Listings and offers are not equivalent to payment processing, escrow, refunds or fulfilment. Do not claim checkout is live until those systems are integrated and audited.
+
+## Live backend snapshot
+
+See [the current launch-readiness audit](docs/LAUNCH_READINESS_2026-12-25.md) for the Supabase catalog snapshot, evidence quality and launch gates.
+
+## Run the deployed web app locally
 
 ```bash
+cd live-cardvault
 npm install
-npx expo start
+npm run dev
+npm test
+npm run build
 ```
 
-For browser preview:
+Use `.env.example` for local configuration. Never commit real environment values, service-role keys, worker credentials, tokens or private user data.
 
-```bash
-npx expo start --web
-```
+## Safety and release discipline
 
-For Android/iOS development, install Expo Go and scan the QR code shown by Expo. Native camera behavior should be tested on a real device.
+- Keep scan photos private by default.
+- Identification is not authentication, condition assessment or a grading guarantee.
+- Do not present estimates or asking prices as completed sales.
+- Do not redistribute images without documented rights.
+- Review schema migrations and rollback plans before applying them.
+- Use preview deployments and end-to-end tests before production promotion.
+- Keep billing disabled until approved pricing, provider setup, legal/tax review and test-mode verification are complete.
 
-## Stack
-
-- **Client:** Expo + React Native + Expo Router
-- **Backend foundation:** Supabase (Postgres, Auth, Storage, Edge Functions, pgvector)
-- **Visual recognition direction:** SigLIP image embeddings with OCR and catalog metadata as independent signals
-- **Source control:** private GitHub repository
-
-## Product safeguards
-
-1. Never commit API keys, service-role keys, access tokens, environment files, private user data, or private storage objects.
-2. Never run destructive database changes without reviewing the migration and confirming backups/rollback.
-3. Card identification is not authentication, condition assessment, or a grade guarantee.
-4. Display market values only when source, sale status, currency, date, grade, and variant are sufficiently trustworthy.
-5. Keep user-uploaded scan images private by default.
-
-## Project documentation
-
-- [Architecture](docs/ARCHITECTURE.md)
-- [Scanner pipeline](docs/SCANNER.md)
-- [Pricing and image rights](docs/DATA_AND_RIGHTS.md)
-- [December 5 app handoff](docs/DECEMBER_5_HANDOFF.md)
-- [Security rules](SECURITY.md)
-
-## Development workflow
-
-- Keep changes focused and documented.
-- Use branches and pull requests for substantial changes.
-- Record schema changes as reviewed Supabase migrations.
-- Keep Supabase as the authoritative live data store unless a deliberate architecture decision changes that.
-- Do not put model weights or large datasets in Git. Use an approved artifact/model store.
+See [Security](SECURITY.md), [Architecture](docs/ARCHITECTURE.md), [Data and rights](docs/DATA_AND_RIGHTS.md), and the [launch-readiness audit](docs/LAUNCH_READINESS_2026-12-25.md).
