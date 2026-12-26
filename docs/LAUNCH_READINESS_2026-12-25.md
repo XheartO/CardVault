@@ -1,8 +1,8 @@
 # IridesMint core launch readiness
 Audit snapshot: 2026-12-25
 Branch reviewed: `iridesmint/lb0-everything`
-Latest reviewed application commit: `21264f3fb7adb1a1972c1e7bf4c29ab7b3ff029a`
-Audit documentation/CI updates: branch `iridesmint/lb0-everything`, through `1b34465cd7386a9c0d89991f76e65cd381be2e84`
+Latest reviewed application commit: `467cfabfbfcd50b16dc9b5305b122499e73a9291`
+Audit documentation updates: branch `iridesmint/lb0-everything`, through `b1c3762f5b67734a3c3514eaf0f9f7198f969dda`
 Latest Vercel preview: `cardvault-ltd7void7-cardvault5.vercel.app` (READY; preview only)
 
 ## Launch strategy
@@ -29,6 +29,9 @@ Live Supabase project: `IridesMint` (`syhzclgjpckzkdousuel`), status `ACTIVE_HEA
 - 27 Auth users at audit time
 - All public-schema base tables inspected had RLS enabled.
 - Scan worker and Cardsight price lookup Edge Functions are ACTIVE and require JWT verification.
+- Current scanner worker is the separate Python/systemd service, not the `scan-card` Edge Function. The web client creates one photo URL per scan; paired front/back capture is not implemented. The active `scan-card` Edge Function is an alternate path not called by the current client.
+- Existing scan history: 23 sessions (19 done, 4 failed); 9/19 completed scans were marked auto-accept, OCR verdicts were 4 agree, 12 unknown and 3 disagree. Mean visual similarity was 0.9028 and mean margin 0.0573. This sample is far too small to claim per-category accuracy.
+- Existing completed sessions had null `completed_at` and `model_version`; migration `0043_scan_worker_telemetry.sql` now records completion time, model, OCR fields, match margin and worker failure reason for new scans.
 - Billing is explicitly disabled (`enabled=false`, mode `disabled`); the 0039 scaffold is not a live paid checkout.
 - Invite-only beta is enabled with a configured 15-member limit; beta-open and Season Zero flags are on.
 - Marketplace currently has 1 active listing, 0 offers, 0 transactions and 0 reports. Treat transaction/payment operations as unproven.
@@ -48,6 +51,7 @@ Before broad public launch, build a rights-cleared inventory, remove or replace 
 - 44,262 of 139,838 catalog cards have at least one observation.
 - All 310,894 observations currently have `is_verified = false`.
 - The `card_price_summary` table currently has zero rows; the live UI derives estimates from observation rows.
+- Price lookup queue snapshot: 4 done, 5 failed, 3 no-source jobs. The Cardsight usage counter showed 4 provider calls for the month; no paid plan or billing activation was performed.
 - 202 observations are explicitly typed as auctions; 68,021 are estimates; 43 are fixed-price records; 242,628 have no `sale_type` value and must be described as recorded observations, not completed sales.
 - 39,812 observations are EUR and 271,082 are USD. Currency must remain explicit and never be blended.
 - The `card_price_summary` table currently has zero rows; the live UI derives estimates from observation rows.
@@ -55,7 +59,7 @@ Before broad public launch, build a rights-cleared inventory, remove or replace 
 The current price UI code deliberately distinguishes auction, market/asking and untyped recorded evidence, marks unverified data, and avoids high-confidence labels without verification. Preserve that honesty. Do not market the 310k rows as 310k verified sales.
 
 ### 3. Scanner end-to-end validation
-The Supabase Edge Functions `scan-card` and `cardsight-price-lookup` are ACTIVE with JWT verification. The scan worker code exists. The current database had 19 completed and 4 failed scan sessions in the observed table snapshot; this is not enough to establish production-grade accuracy or reliability.
+The Supabase Edge Functions `scan-card` and `cardsight-price-lookup` are ACTIVE with JWT verification. The current client uses the separate Python/systemd scan worker, which is not directly observable through the connected hosting tools. The current database has 19 completed and 4 failed scan sessions; only 9 of 19 were auto-accepted, and OCR was unknown on 12. This is not enough to establish production-grade accuracy or reliability. The current client submits one image per scan, not a paired front/back set.
 
 Required before public release:
 - Test front/back capture on real iOS and Android devices.
@@ -73,11 +77,16 @@ Marketplace listings, offers, transaction state, messaging and moderation founda
 - The Supabase advisor currently reports 56 authenticated-callable SECURITY DEFINER functions. The core scan/price worker RPCs enforce a dedicated worker identity; founder-admin RPCs call the founder identity guard; marketplace RPCs require a signed-in member and validate deal participants. These are intentional server-side boundaries, but the full exposed-function inventory still needs review before public launch.
 - The advisor's anonymous SECURITY DEFINER warning was removed by revoking direct EXECUTE on the trigger-only `listing_photos_require_storage_object()` function. No public-schema SECURITY DEFINER function is currently executable by `anon`.
 - Applied migration `launch_query_hardening`: wrapped eight RLS identity checks in scalar subqueries, set a fixed empty search path on `founder_admin_reason`, and removed the exact duplicate trigram index. Supabase now reports zero performance warnings.
+- Applied `lock_trigger_function_rpc`: the trigger-only listing-photo validator is no longer directly executable by anon/authenticated clients.
+- Applied `profiles_column_privileges`: ordinary clients can read/update only collector-facing profile fields; internal moderation/admission fields are not directly selectable or editable. Column-privilege checks confirmed the restriction.
+- Applied `scan_worker_telemetry`: new scans persist completion/model/OCR/margin/error metadata.
+- Applied `schedule_scan_photo_retention`: active hourly pg_cron job deletes private `card-scans` objects older than 90 days, unlinks session/image rows, and records a purge log. The function is not executable by anon/authenticated clients. Current expired-object count is zero; a manual no-op test returned zero deleted.
 - No critical security issues are currently reported. The advisor still flags guest/anonymous-access policies; these need to remain row-scoped because the product supports anonymous-auth users, and they must be tested with separate accounts.
 - Leaked-password protection is currently disabled. I could not change this Auth dashboard setting through the connected project tools; enable it in Supabase Dashboard → Authentication → Settings → Password Security before public launch.
+- The privacy page's 90-day scan-photo retention promise is now backed by an active hourly cleanup job; existing expired object count is currently zero.
 - Vercel runtime error aggregation showed no errors in the most recent one-hour window. The connected plan does not retain the requested seven-day runtime logs, so this is not a seven-day clean bill of health.
 - Latest preview deployment is READY. That confirms deployment/build readiness only, not successful end-to-end product behavior.
-- New GitHub Actions workflow generated native assets, ran all 270 live-web tests (270 passed, 0 failed), and completed the Vite production build successfully.
+- New GitHub Actions workflow generated native assets, ran all 270 live-web tests (270 passed, 0 failed), and completed the Vite production build successfully on the profile-permission revision. The subsequent legal-copy revision is running the same workflow.
 
 ## Source-of-truth warning
 
@@ -100,8 +109,8 @@ The root `README.md` describes the Expo prototype as the current app and says ma
 
 - Corrected the root and live-app READMEs so they distinguish the deployed Vite/React app from the separate Expo prototype and describe current launch caveats.
 - Added a dated evidence-based launch-readiness audit.
-- Added a GitHub Actions workflow that generates native assets, installs locked dependencies, runs the live web app test suite and builds the production bundle. Verified result: 270/270 tests passed and the production web bundle built successfully.
+- Added a GitHub Actions workflow that generates native assets, installs locked dependencies, runs the live web app test suite and builds the production bundle. Verified result on the profile-permission revision: 270/270 tests passed and the production web bundle built successfully.
 - Added a checked-in IridesMint icon source and fixed the native asset generator to use it and generate correctly scaled iOS splash variants.
-- Applied two reviewed Supabase migrations (`launch_query_hardening` and `lock_trigger_function_rpc`) and verified the relevant advisors and grants after application.
+- Applied four reviewed Supabase migrations: `launch_query_hardening`, `lock_trigger_function_rpc`, `profiles_column_privileges`, `scan_worker_telemetry`, and `schedule_scan_photo_retention`; verified the relevant advisors, grants, and cron schedule after application.
 
 No catalog ingestion, embeddings, billing activation, payment charge, storage visibility change, production promotion or destructive data change was performed. No production deployment, production promotion, data ingestion, embedding job, billing activation, payment charge, storage visibility change, or destructive database change was performed.
