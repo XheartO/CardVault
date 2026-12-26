@@ -20,6 +20,9 @@ BG = (5, 5, 7)
 
 
 def load_master() -> Image.Image:
+    source_art = ROOT / "resources/iridesmint-icon-source.jpg"
+    if source_art.exists():
+        return Image.open(source_art).convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
     icon = ROOT / "resources/icon.png"
     if icon.exists():
         return Image.open(icon).convert("RGB")
@@ -48,10 +51,14 @@ def main() -> None:
     ios_icon = ROOT / "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
     ios_icon.parent.mkdir(parents=True, exist_ok=True)
     master.save(ios_icon, optimize=True)
-    for name in ("splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"):
+    for name, size in (
+        ("splash-2732x2732-2.png", 910),
+        ("splash-2732x2732-1.png", 1820),
+        ("splash-2732x2732.png", 2732),
+    ):
         p = ROOT / f"ios/App/App/Assets.xcassets/Splash.imageset/{name}"
         p.parent.mkdir(parents=True, exist_ok=True)
-        splash.save(p, optimize=True)
+        splash.resize((size, size), Image.LANCZOS).save(p, optimize=True)
 
     densities = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
     for density, size in densities.items():
