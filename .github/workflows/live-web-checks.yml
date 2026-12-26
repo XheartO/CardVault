@@ -1,0 +1,41 @@
+name: IridesMint live web checks
+
+on:
+  pull_request:
+    paths:
+      - "live-cardvault/**"
+      - ".github/workflows/live-web-checks.yml"
+  push:
+    branches: ["iridesmint/lb0-everything"]
+    paths:
+      - "live-cardvault/**"
+      - ".github/workflows/live-web-checks.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iridesmint-live-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: live-cardvault
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13"
+          cache: npm
+          cache-dependency-path: live-cardvault/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run live web app tests
+        run: npm test
+      - name: Build production web bundle
+        run: npm run build
