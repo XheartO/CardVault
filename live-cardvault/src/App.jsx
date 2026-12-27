@@ -9,8 +9,9 @@ import {
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, uploadCover, getCurrentUser, getAuthSettings,
   secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
-  deleteCollectionItems, signScanPhotos, getUnreadCount,
+  deleteCollectionItems, signScanPhotos, getUnreadCount, recordRiskSignals,
 } from './supabase'
+import { reportRiskSignals } from './riskSignals.js'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
 import { PublicProgress, UnlockToast, syncProgress } from './Progress'
@@ -264,6 +265,7 @@ export default function App() {
   const [backUi, setBackUi] = useState({ canGoBack: false, label: 'Back', visible: false })
   const tabHistoryRef = useRef([])
   const profileReturnTabRef = useRef('explore')
+  const riskReportedForRef = useRef(null)
   const openSetReturnRef = useRef(null)
   const [notificationPrefs, setNotificationPrefs] = useState(() => {
     try { return { messages: true, priceDrops: false, marketplace: false, ...JSON.parse(localStorage.getItem('iridesmint_notification_prefs') || '{}') } }
@@ -357,6 +359,12 @@ export default function App() {
       setMemberState(nextState)
       if (recoveryDone) setRecoveryPending(false)
       if (isMemberState(nextState)) syncProgress().catch(() => {})
+      // Phase 0 risk shadow mode (0042): log-only signal report, once
+      // per account per page load. Fire-and-forget; never blocks UX.
+      if (profile && riskReportedForRef.current !== session.user_id) {
+        riskReportedForRef.current = session.user_id
+        reportRiskSignals(recordRiskSignals, 'session').catch(() => {})
+      }
       return nextState
     } catch (e) {
       const message = friendlyMemberAuthError(e, 'Could not restore your IridesMint session. Check your connection and try again.')

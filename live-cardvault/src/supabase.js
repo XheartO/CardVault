@@ -1513,6 +1513,16 @@ async function billingFunction(name, body) {
 export const startBillingCheckout = (plan, cycle) =>
   billingFunction('billing-checkout', { plan, cycle })
 export const openBillingPortal = () => billingFunction('billing-portal', {})
+// ---- Risk signals Phase 0 shadow mode (0042; log-only, no enforcement) ----
+export const recordRiskSignals = ({ installId, fingerprint, context } = {}) =>
+  rpcJson('record_risk_signals', {
+    p_install_id: installId || null,
+    p_fingerprint: fingerprint || null,
+    p_context: context || 'session',
+  })
+export const founderRiskShadowOverview = (limit = 50) =>
+  rpcJson('founder_risk_shadow_overview', { p_limit: limit })
+
 export const founderAdminOverview = () => rpcJson('founder_admin_overview')
 export const founderScannerLearningStats = () => rpcJson('founder_scanner_learning_stats')
 export const founderExemplarList = (status = 'pending_review', limit = 20) =>

@@ -5,7 +5,7 @@ import {
   founderAdminSetModeration, founderAdminSetLimits,
   founderAdminModerateListing, founderAdminResolveReport,
   founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
-  founderScanCalibrationRefresh,
+  founderScanCalibrationRefresh, founderRiskShadowOverview,
 } from './supabase.js'
 import { entitlementLabel } from './founderAdmin.js'
 import { calibrationLabel, bucketLabel } from './scanCalibration.js'
@@ -27,6 +27,7 @@ export default function FounderAdmin() {
   const [err, setErr] = useState('')
   const [learning, setLearning] = useState(null)
   const [pendingExemplars, setPendingExemplars] = useState([])
+  const [riskShadow, setRiskShadow] = useState(null)
 
   const load = useCallback(async (q = query) => {
     const [ov, found] = await Promise.all([
@@ -36,6 +37,7 @@ export default function FounderAdmin() {
     setOverview(ov)
     founderScannerLearningStats().then(setLearning).catch(() => {})
     founderExemplarList('pending_review', 20).then((r) => setPendingExemplars(Array.isArray(r) ? r : [])).catch(() => {})
+    founderRiskShadowOverview(20).then(setRiskShadow).catch(() => {})
     setUsers(found?.users || [])
     setLimit(String(ov?.config?.beta_member_limit ?? ''))
     setInviteOnly(Boolean(ov?.config?.invite_only))
@@ -160,6 +162,46 @@ export default function FounderAdmin() {
             onClick={() => run('Exemplar deactivate', () => founderExemplarSetStatus(e.id, false))}>Deactivate</button>
         </div>
       ))}
+
+      <h3>Risk (shadow)</h3>
+      <p className="muted small">
+        Phase 0 shadow mode: signals are hashed and would-be actions
+        logged only. Nothing is enforced — no blocks, restrictions, or
+        warnings.
+      </p>
+      {riskShadow ? (
+        <>
+          <div className="founder-admin-counts" aria-label="Risk shadow stats">
+            {[
+              ['Observations', riskShadow.total_observations],
+              ['Last 7 days', riskShadow.observations_7d],
+              ['Accounts seen', riskShadow.distinct_profiles],
+              ['Installs seen', riskShadow.distinct_installs],
+              ['Would watch', riskShadow.by_action_7d?.watch ?? 0],
+              ['Would verify+', (riskShadow.by_action_7d?.verify ?? 0)
+                + (riskShadow.by_action_7d?.restrict ?? 0)
+                + (riskShadow.by_action_7d?.block ?? 0)],
+            ].map(([label, value]) => (
+              <span key={label}><b>{value ?? '—'}</b>{label}</span>
+            ))}
+          </div>
+          {(riskShadow.recent || []).slice(0, 10).map((o, i) => (
+            <div key={`${o.created_at}-${i}`} className="founder-admin-row">
+              <span>
+                @{o.username || 'unknown'} · {o.would_be_action} · score {o.score}
+                {o.exempt ? ' · exempt' : ''}
+                {o.matched_signal_types?.length
+                  ? ` · matched ${o.matched_signal_types.join(', ')}` : ''}
+                {o.shared_signal_types?.length
+                  ? ` · shared ${o.shared_signal_types.join(', ')}` : ''}
+                {` · ${o.context} · ${new Date(o.created_at).toLocaleString()}`}
+              </span>
+            </div>
+          ))}
+          {(riskShadow.recent || []).length === 0
+            && <p className="muted">No shadow observations yet.</p>}
+        </>
+      ) : <p className="muted">Risk shadow stats unavailable.</p>}
 
       <h3>Accounts</h3>
       <div className="founder-admin-row">
