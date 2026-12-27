@@ -15,6 +15,6 @@ test('mockup pass: aurora ambience + holographic frames', () => {
 test('mockup pass: real data, no fake mockup cards/prices', () => {
   assert.doesNotMatch(app + scan, /Aurora Wyrm|12,847|Lunar Kitsune/)
   assert.match(app, /spot-carousel/)
-  assert.match(scan, /Align card in frame/)
+  assert.match(scan, /Line the card up inside the frame/)
   assert.match(scan, /Add to Collection/)
 })

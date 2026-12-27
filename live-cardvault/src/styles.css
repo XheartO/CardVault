@@ -1425,3 +1425,9 @@ h2{font-size:17px;margin:14px 0 8px}
 .manual-lookup-fallback{margin-top:12px;border:1px solid rgba(196,181,253,.28);border-radius:16px;padding:4px 12px;background:rgba(255,255,255,.025)}
 .manual-lookup-fallback summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:750;color:#c4b5fd}
 @media (max-height:700px){.viewfinder{min-height:380px;max-height:calc(100dvh - 210px)}}
+
+/* Dec 26: scanner first — toggles below camera */
+.scanner-first{padding-top:4px}
+.scan-flash-overlay{position:absolute;top:12px;right:12px;z-index:5;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
+.scan-toggles-below{margin-top:10px}
+.scan-toggles-below .scan-mode-tabs{margin-top:0}

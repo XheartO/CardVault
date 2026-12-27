@@ -556,8 +556,9 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   }
 
   return (
-    <div className="scanner scanner-clean">
-      <div className="scan-head"><div><h1>Scan</h1><p className="muted">{sideMode === 'front-back' ? (sideStep === 'front' ? 'Capture the front, then the back' : 'Now the back') : 'Align card in frame — front or back, no set needed'} · Point. Shoot. Slabracadabra</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+    <div className="scanner scanner-clean scanner-first">
+      {scanMode === 'bulk' ? (
+        <><BulkScan setId={setId} onSaved={onSaved} /><div className="scan-toggles-below">
       <div className="segmented-tabs scan-mode-tabs" role="tablist" aria-label="Scan mode">
         {[['single', 'Single card'], ['bulk', 'Bulk / binder']].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={scanMode === id}
@@ -580,8 +581,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           {sideStep === 'back' && <> <button type="button" className="btn-ghost" onClick={() => { resetSides(); setStatus('') }}>Start over</button></>}
         </p>
       )}
-      {scanMode === 'bulk' ? (
-        <BulkScan setId={setId} onSaved={onSaved} />
+      </div></>
       ) : (<>
       <div className="viewfinder">
         {camError ? (
@@ -593,6 +593,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           <video ref={videoRef} autoPlay playsInline muted />
         )}
         <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
+        <button className="scan-flash scan-flash-overlay" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button>
         <p className={`guide-hint quality-${quality?.level || 'unknown'}`} role="status" aria-live="polite">{sideMode === 'front-back' ? (sideStep === 'front' ? 'Line up the FRONT inside the frame' : 'Flip the card — line up the BACK') : (quality?.message || 'Line the card up inside the frame — front or back')}</p>
         {captured && <div className="capture-flash" aria-hidden="true" />}
         <div className="scan-control-bar">
@@ -600,6 +601,30 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           <button className="capture-btn" onClick={onCapture} aria-label="Capture" disabled={!!camError} />
           <button className="gallery-btn bulk-btn" onClick={() => setScanMode('bulk')} aria-label="Bulk scan"><Icon name="cards" /><span>Bulk</span></button>
         </div>
+      </div>
+      <div className="scan-toggles-below">
+      <div className="segmented-tabs scan-mode-tabs" role="tablist" aria-label="Scan mode">
+        {[['single', 'Single card'], ['bulk', 'Bulk / binder']].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={scanMode === id}
+            className={scanMode === id ? 'segmented-tab on' : 'segmented-tab'} onClick={() => setScanMode(id)}>{label}</button>
+        ))}
+        <button type="button" className="segmented-tab scan-upload-tab" onClick={() => fileRef.current?.click()}>Upload photo</button>
+      </div>
+      {scanMode === 'single' && (
+        <div className="segmented-tabs scan-side-tabs" role="tablist" aria-label="Card sides to scan">
+          {SIDE_MODES.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={sideMode === id}
+              className={sideMode === id ? 'segmented-tab on' : 'segmented-tab'}
+              onClick={() => { setSideMode(id); resetSides(); setStatus('') }}>{label}</button>
+          ))}
+        </div>
+      )}
+      {scanMode === 'single' && sideMode === 'front-back' && (
+        <p className="scan-side-step" role="status">
+          {sideStep === 'front' ? 'Step 1 of 2 — capture the FRONT' : 'Step 2 of 2 — flip it, capture the BACK'}
+          {sideStep === 'back' && <> <button type="button" className="btn-ghost" onClick={() => { resetSides(); setStatus('') }}>Start over</button></>}
+        </p>
+      )}
       </div>
       {status && <p className="scan-status">{status}</p>}
       {queued > 0 && (

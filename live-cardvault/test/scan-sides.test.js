@@ -63,3 +63,11 @@ test('ScanView wires toggle, two-step capture, combined result, session save', (
   assert.match(src, /scanSessionId=\{pickedSessionId \|\| session\.id\}/)
   assert.match(src, /sideMode === 'front-back'.*needs a connection/s)
 })
+
+test('scanner first: viewfinder renders before mode/side toggles', () => {
+  const src = readFileSync(new URL('../src/ScanView.jsx', import.meta.url), 'utf8')
+  const cam = src.slice(src.indexOf(') : (<>', src.indexOf('scanner-first')))
+  assert.ok(cam.indexOf('className="viewfinder"') < cam.indexOf('scan-toggles-below', cam.indexOf('className="viewfinder"')))
+  assert.doesNotMatch(cam.slice(0, cam.indexOf('className="viewfinder"')), /scan-mode-tabs|scan-side-tabs|scan-head/)
+  assert.match(src, /scan-flash-overlay/)
+})
