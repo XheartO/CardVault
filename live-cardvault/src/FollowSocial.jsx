@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getFollowState, followUser, unfollowUser, getFollowList } from './supabase'
 import { normalizeFollowState, followButtonLabel, emptyFollowListText } from './follows.js'
+import { HandleText, PersonName } from './HandleText.jsx'
 
 const nameOf = (p) => p?.display_name || (p?.username ? `@${p.username}` : 'Collector')
 
@@ -13,8 +14,8 @@ function PersonRow({ person, onOpenProfile, onMessage }) {
           ? <img className="avatar avatar-sm" src={person.avatar_url} alt="" />
           : <span className="avatar avatar-sm avatar-ph">{nameOf(person).replace('@', '').slice(0, 1).toUpperCase()}</span>}
         <span className="follow-person-text">
-          <b>{nameOf(person)}</b>
-          <span className="muted small">@{person.username}{person.is_founder ? ' · Founder' : ''}</span>
+          <b><PersonName profile={person} showHandle={false} /></b>
+          <span className="muted small"><HandleText username={person.username} />{person.is_founder ? ' · Founder' : ''}</span>
         </span>
       </button>
       {!person.is_self && onMessage && (

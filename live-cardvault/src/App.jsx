@@ -36,6 +36,7 @@ import PriceEstimate from './PriceEstimate.jsx'
 import SubscriptionPlans from './SubscriptionPlans.jsx'
 import FounderAdmin from './FounderAdmin.jsx'
 import { isFounderAdminProfile } from './founderAdmin.js'
+import { HandleText, PersonName, IridescentMentions } from './HandleText.jsx'
 import { summarizePriceEstimate } from './priceEstimate.js'
 import UserRatings from './UserRatings.jsx'
 import FollowSocial from './FollowSocial.jsx'
@@ -99,7 +100,7 @@ function CardThumb({ cardId, className }) {
  * Tapping a card opens the existing CardDetail; no save/add buttons. */
 function PublicProfileView({ username, profile, collection, err, onBack, onDetail, onMessage, onOpenProfile, onMarketplace }) {
   const [fbTab, setFbTab] = useState('posts')
-  const name = profile?.display_name || (profile ? `@${profile.username}` : `@${username}`)
+  const name = profile ? <PersonName profile={profile} showHandle={false} /> : <HandleText username={username} />
   const setCount = collection ? new Set(collection.map((r) => r.set_name).filter(Boolean)).size : 0
   const collGrid = profile?.collection_public && collection?.length > 0 && (
     <div className="coll-grid">
@@ -137,7 +138,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
             {!profile.collection_public && <p className="muted">This collector keeps their collection private.</p>}
             {profile.collection_public && collection?.length === 0 && <p className="muted">No cards in this collection yet.</p>}
             {profile.collection_public && collection?.slice(0, 10).map((r) => (
-              <FbPost key={r.collection_item_id} author={name} avatarUrl={profile.avatar_url}
+              <FbPost key={r.collection_item_id} author={profile.display_name || `@${profile.username}`} authorProfile={profile} avatarUrl={profile.avatar_url}
                 caption={`#${r.card_number} ${r.subject_name || r.card_name}${r.set_name ? ` · ${r.set_name}` : ''}`}
                 footer={(r.grade_company && r.grade) ? `${r.grade_company} ${r.grade}${r.certification_number ? ` · Cert ${r.certification_number}` : ''}` : 'In the collection 🍃'}
                 onClick={() => onDetail(r)} />
@@ -149,7 +150,7 @@ function PublicProfileView({ username, profile, collection, err, onBack, onDetai
             {collGrid}
           </>)}
           {fbTab === 'about' && (<>
-            <FbIntro rows={[['👤', `@${profile.username}`], ['📅', `Member since ${fmtDate(profile.created_at)}`], ['🃏', `Collection is ${profile.collection_public ? 'public' : 'private'}`]]} />
+            <FbIntro rows={[['👤', <HandleText key="handle" username={profile.username} />], ['📅', `Member since ${fmtDate(profile.created_at)}`], ['🃏', `Collection is ${profile.collection_public ? 'public' : 'private'}`]]} />
             <PublicProgress userId={profile.id} />
           </>)}
           {fbTab === 'photos' && (
@@ -1415,7 +1416,7 @@ export default function App() {
                             <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
                           </>)}
                           {key === 'account' && (<>
-                            <p>{myProfile?.username ? <>Username <b>@{myProfile.username}</b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Member account secured.'}</p>
+                            <p>{myProfile?.username ? <>Username <b><HandleText username={myProfile.username} /></b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Member account secured.'}</p>
                             {profileIncomplete && <button type="button" className="btn-primary" onClick={scrollToProfileSetup}>Finish setting up</button>}
                             <button type="button" className="btn-ghost member-settings-signout" onClick={handleSignOut}>Sign out</button>
                             <details className="panel profile-settings">
@@ -1545,7 +1546,7 @@ export default function App() {
                 <h2>Finish setting up</h2>
                 <p className="muted small">Two quick steps so collectors can find you and you never lose your collection.</p>
                 {myProfile.username
-                  ? <p className="ok">✓ Username claimed — <b>@{myProfile.username}</b></p>
+                  ? <p className="ok">✓ Username claimed — <b><HandleText username={myProfile.username} /></b></p>
                   : (<>
                 <div className="settings-sub">
               <h3>1. Claim your username</h3>
@@ -1558,7 +1559,7 @@ export default function App() {
                     if (r.ok) { setMyProfile(r.profile); setUsernameMsg(`Username claimed — welcome to IridesMint, @${r.profile.username}.`); setUsernameInput('') }
                     else setUsernameMsg(r.error)
                   }}>Claim username</button>
-                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}>{usernameMsg}</p>}
+                  {usernameMsg && <p className={usernameMsg.startsWith('Username claimed') ? 'ok' : 'err'}><IridescentMentions text={usernameMsg} /></p>}
                 </>
               </div>
                     </>)}
@@ -1595,9 +1596,9 @@ export default function App() {
               </section>
             )}
             {myProfile?.username && secureUser && !secureUser.is_anonymous && (
-              <p className="profile-setup-done muted small">✓ <b>@{myProfile.username}</b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
+              <p className="profile-setup-done muted small">✓ <b><HandleText username={myProfile.username} /></b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
             )}
-            <FbHeader profile={myProfile} name={myProfile?.display_name || 'Collector'}
+            <FbHeader profile={myProfile} name={myProfile ? <PersonName profile={myProfile} showHandle={false} /> : 'Collector'}
               bio={profileCustom.bio} bannerId={profileCustom.banner} onEditCover={() => setCoverPickerOpen((v) => !v)}
               stats={[[collection ? profileItemCount.toLocaleString() : '…', 'Items'], [collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…', 'Value'], [Object.keys(ownedBySet).length, 'Sets'], [history?.length ?? '…', 'Scans']]}
               actions={<>
@@ -1661,7 +1662,7 @@ export default function App() {
             {profilePane === 'posts' && (<>
             <FbIntro rows={[['🍃', profileCustom.bio || 'IridesMint collector'], ['⭐', profileCustom.favorite && `Favorite: ${profileCustom.favorite}`], ['🐐', profileCustom.goat && `GOAT: ${profileCustom.goat}`], ['📅', myProfile?.created_at && `Joined ${fmtDate(myProfile.created_at)}`]]} />
             {(history || []).slice(0, 5).map((h) => (
-              <FbPost key={h.id} author={myProfile?.display_name || 'Collector'} avatarUrl={myProfile?.avatar_url}
+              <FbPost key={h.id} author={myProfile?.display_name || 'Collector'} authorProfile={myProfile} avatarUrl={myProfile?.avatar_url}
                 when={fmtDate(h.created_at)}
                 caption={h.card ? `Scanned #${h.card.card_number} ${h.card.subject_name || h.card.name}` : 'Scanned a card'}
                 photo={h.photo_url ? <img className="fb-post-photo" src={h.photo_url} alt="" /> : null}

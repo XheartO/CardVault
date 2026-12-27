@@ -1,5 +1,6 @@
 import { brandLeaf } from '../../brandLeaf'
 import FounderBadge from './FounderBadge.jsx'
+import { HandleText, PersonName } from '../../HandleText.jsx'
 import { bannerById } from './leveling'
 import './fb-profile.css'
 
@@ -31,7 +32,7 @@ export function FbHeader({ profile, name, bio, bannerId, stats, actions, onEditC
           <img className="fb-avatar-leaf" src={brandLeaf} alt="" aria-hidden="true" />
         </div>
         <h1 className="fb-name">{name}</h1>
-        {profile?.username && <p className="fb-handle">@{profile.username}</p>}
+        {profile?.username && <p className="fb-handle"><HandleText username={profile.username} /></p>}
         {(profile?.is_founder || profile?.is_og || profile?.is_beta_tester) && (
           <p className="og-row founder-row fb-badges">
             {profile.is_founder && <FounderBadge compact />}
@@ -79,7 +80,7 @@ export function FbIntro({ title = 'Intro', rows, children }) {
 }
 
 /** Feed-style post card: author row, caption, optional photo, footer. */
-export function FbPost({ author, avatarUrl, when, caption, photo, footer, onClick }) {
+export function FbPost({ author, authorProfile, avatarUrl, when, caption, photo, footer, onClick }) {
   const Tag = onClick ? 'button' : 'article'
   return (
     <Tag type={onClick ? 'button' : undefined} className="fb-card fb-post" onClick={onClick}>
@@ -87,7 +88,7 @@ export function FbPost({ author, avatarUrl, when, caption, photo, footer, onClic
         {avatarUrl
           ? <img className="avatar avatar-sm" src={avatarUrl} alt="" />
           : <span className="avatar avatar-sm avatar-ph">{(author || '?').slice(0, 1).toUpperCase()}</span>}
-        <span className="fb-post-meta"><b>{author}</b>{when && <span className="muted small">{when}</span>}</span>
+        <span className="fb-post-meta"><b>{authorProfile ? <PersonName profile={authorProfile} fallback={author || 'Collector'} /> : author}</b>{when && <span className="muted small">{when}</span>}</span>
       </span>
       {caption && <span className="fb-post-caption">{caption}</span>}
       {photo}

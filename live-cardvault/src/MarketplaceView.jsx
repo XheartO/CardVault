@@ -14,6 +14,7 @@ import {
 } from './marketplace.js'
 import FollowSocial from './FollowSocial.jsx'
 import UserRatings from './UserRatings.jsx'
+import { HandleText, PersonName, IridescentMentions } from './HandleText.jsx'
 
 const nameOf = (p) => p?.display_name || (p?.username ? `@${p.username}` : 'Collector')
 const COMPANIES = ['PSA', 'BGS', 'CGC', 'SGC']
@@ -32,7 +33,7 @@ function SellerLine({ listing }) {
   const r = listing.seller_ratings?.seller
   return (
     <span className="mkt-seller-line">
-      @{seller.username || 'collector'}
+      <HandleText username={seller.username || 'collector'} />
       {seller.is_founder ? ' · Founder' : ''}
       {r?.count ? ` · ★ ${Number(r.average).toFixed(1)} (${r.count})` : ' · No seller ratings yet'}
     </span>
@@ -111,7 +112,7 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
       </button>
 
       <section className="panel mkt-seller-panel" aria-label="Seller">
-        <h2>{nameOf(listing.seller)}</h2>
+        <h2><PersonName profile={listing.seller} showHandle={false} /></h2>
         <SellerLine listing={listing} />
         <UserRatings userId={listing.seller_id} ratings={listing.seller_ratings} />
         {!own && <FollowSocial userId={listing.seller_id} onOpenProfile={onOpenProfile} onMessage={onMessage} />}
@@ -432,7 +433,7 @@ function Offers({ offers, uid, onChanged, onMessage }) {
           <div key={o.id} className="panel mkt-row-panel">
             <p><b>{o.listing?.title}</b></p>
             <p className="muted small">
-              {incoming ? 'Offer from' : 'Your offer to'} {nameOf(other)} ·
+              {incoming ? 'Offer from' : 'Your offer to'} <PersonName profile={other} /> ·
               {' '}{fmtPrice(o.amount)}
               {o.counter_amount ? ` · counter ${fmtPrice(o.counter_amount)}` : ''} ·
               {' '}{OFFER_STATUSES[o.status] || o.status} · expires {fmtDate(o.expires_at)}
@@ -504,7 +505,7 @@ function Deals({ transactions, uid, onChanged, onMessage }) {
           <div key={t.id} className="panel mkt-row-panel">
             <p><b>{t.listing?.title || 'Marketplace deal'}</b></p>
             <p className="muted small">
-              {seller ? 'You sold to' : 'You bought from'} {nameOf(other)} ·
+              {seller ? 'You sold to' : 'You bought from'} <PersonName profile={other} /> ·
               {' '}{fmtPrice(t.amount)} + {fmtPrice(t.shipping_amount)} shipping =
               {' '}{fmtPrice(t.total_amount)} · {DEAL_STATUSES[t.status] || t.status}
             </p>
@@ -513,7 +514,7 @@ function Deals({ transactions, uid, onChanged, onMessage }) {
             )}
             {t.dispute_reason && <p className="err small">Dispute: {t.dispute_reason}</p>}
             {t.status === 'pending' && (
-              <p className="muted small">Arrange payment with {nameOf(other)} in Messages.
+              <p className="muted small">Arrange payment with <PersonName profile={other} /> in Messages.
                 The seller confirms receipt here — IridesMint never holds the money.</p>
             )}
             <div className="mkt-actions">
@@ -558,7 +559,7 @@ function Deals({ transactions, uid, onChanged, onMessage }) {
             </div>
             {actions.includes('review') && (
               <div className="mkt-review">
-                <p><b>Rate {nameOf(other)} as {seller ? 'buyer' : 'seller'}</b></p>
+                <p><b>Rate <PersonName profile={other} /> as {seller ? 'buyer' : 'seller'}</b></p>
                 <div className="mkt-stars" role="radiogroup" aria-label="Star rating">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button key={n} type="button" role="radio" aria-checked={review.rating === n}
@@ -658,7 +659,7 @@ export default function MarketplaceView({
       {err && <p className="err" role="alert">{err} <button type="button" className="view-all" onClick={refresh}>Retry</button></p>}
 
       {pane === 'browse' && (<>
-        {sellerFilter && <p className="muted">Listings by <b>{nameOf(sellerFilter)}</b></p>}
+        {sellerFilter && <p className="muted">Listings by <b><PersonName profile={sellerFilter} /></b></p>}
         {cardFilter && <p className="muted">Listings for this exact card</p>}
         <div className="mkt-browse-tools">
           <input className="search-input round" type="search" value={search}
@@ -710,8 +711,8 @@ export default function MarketplaceView({
         {!mine?.notifications?.length && <p className="muted">No marketplace alerts yet.</p>}
         {mine?.notifications?.map((n) => (
           <div key={n.id} className={`panel mkt-row-panel${n.read_at ? '' : ' mkt-unread'}`}>
-            <p><b>{n.title}</b> <span className="muted small">{fmtDate(n.created_at)}</span></p>
-            {n.body && <p className="muted">{n.body}</p>}
+            <p><b><IridescentMentions text={n.title} /></b> <span className="muted small">{fmtDate(n.created_at)}</span></p>
+            {n.body && <p className="muted"><IridescentMentions text={n.body} /></p>}
           </div>
         ))}
       </>)}

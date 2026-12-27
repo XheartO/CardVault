@@ -6,6 +6,7 @@ import {
   founderAdminModerateListing, founderAdminResolveReport,
 } from './supabase.js'
 import { entitlementLabel } from './founderAdmin.js'
+import { HandleText } from './HandleText.jsx'
 
 // Founder-only admin (0038). This panel is only rendered for Travis's
 // Founder accounts, but that is convenience, not security: every RPC
@@ -124,7 +125,7 @@ export default function FounderAdmin() {
           <button key={u.id} type="button"
             className={selectedName === u.username ? 'founder-admin-user on' : 'founder-admin-user'}
             onClick={() => setSelectedName(u.username)}>
-            <b>@{u.username}</b>
+            <b><HandleText username={u.username} /></b>
             <span>
               {u.is_founder ? 'Founder · ' : ''}{u.is_og ? 'OG · ' : ''}
               {u.is_beta_tester ? 'Beta · ' : ''}{entitlementLabel(u.entitlement)}
@@ -137,7 +138,7 @@ export default function FounderAdmin() {
 
       {selected && (
         <section className="founder-admin-panel" aria-label={`Manage @${selected.username}`}>
-          <h3>@{selected.username}</h3>
+          <h3><HandleText username={selected.username} /></h3>
           <p className="muted small">
             {entitlementLabel(selected.entitlement)} · Beta admission:{' '}
             {selected.beta_admitted ? 'yes' : 'no'} · Moderation:{' '}
@@ -221,7 +222,7 @@ export default function FounderAdmin() {
         <div key={r.id} className="founder-admin-item">
           <b>{r.listing_title || 'Listing'}</b>
           <span className="muted small">
-            @{r.seller_username || 'unknown'} · reported by @{r.reporter_username || 'unknown'} · {r.status}
+            <HandleText username={r.seller_username || 'unknown'} /> · reported by <HandleText username={r.reporter_username || 'unknown'} /> · {r.status}
           </span>
           <span>{r.reason}</span>
           <div className="founder-admin-actions">
@@ -251,7 +252,7 @@ export default function FounderAdmin() {
         <div key={l.id} className="founder-admin-item">
           <b>{l.title}</b>
           <span className="muted small">
-            @{l.seller_username || 'unknown'} · {l.status} · ${Number(l.price).toFixed(2)}
+            <HandleText username={l.seller_username || 'unknown'} /> · {l.status} · ${Number(l.price).toFixed(2)}
             {l.featured_at ? ' · Featured' : ''}
           </span>
           <div className="founder-admin-actions">
@@ -287,7 +288,7 @@ export default function FounderAdmin() {
         <div key={a.id} className="founder-admin-item">
           <b>{a.action}</b>
           <span className="muted small">
-            @{a.actor_username || 'founder'} → {a.target_username ? `@${a.target_username}` : a.target_type}
+            <HandleText username={a.actor_username || 'founder'} /> → {a.target_username ? <HandleText username={a.target_username} /> : a.target_type}
             {' · '}{new Date(a.created_at).toLocaleString()}
           </span>
           <span>{a.reason}</span>

@@ -11,6 +11,7 @@ import {
   MEMBER_GATE_STATES, friendlyMemberAuthError, passwordProblem, validEmail, validGateUsername,
 } from './memberGate.js'
 import { friendlyInviteError, needsInvite, validInviteCode } from './inviteBeta.js'
+import { HandleText, IridescentMentions } from './HandleText.jsx'
 
 function PasswordField({ id, label, value, onChange, autoComplete, show, onToggleShow }) {
   return (
@@ -297,13 +298,13 @@ export default function MemberGate({
 
         {(profile?.username || user?.email) && (
           <p className="member-account-note">
-            {profile?.username ? <>@{profile.username}</> : null}
+            {profile?.username ? <HandleText username={profile.username} /> : null}
             {profile?.username && user?.email ? ' · ' : null}
             {user?.email || ''}
           </p>
         )}
 
-        {message && <p className="member-message ok" role="status">{message}</p>}
+        {message && <p className="member-message ok" role="status"><IridescentMentions text={message} /></p>}
         {error && <p className="member-message err" role="alert">{error}</p>}
 
         {isRecovery && (

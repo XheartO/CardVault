@@ -1431,3 +1431,33 @@ h2{font-size:17px;margin:14px 0 8px}
 .scan-flash-overlay{position:absolute;top:12px;right:12px;z-index:5;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
 .scan-toggles-below{margin-top:10px}
 .scan-toggles-below .scan-mode-tabs{margin-top:0}
+
+/* Travis's handles only (@starboytravi / @xhearto, hard allowlist in
+   iridescentHandle.js): animated iridescent gradient text. Bright stops
+   keep contrast on the dark surfaces; no layout shift (inline text). */
+.iridescent-handle {
+  font-weight: 700;
+  background-image: linear-gradient(90deg, #c084fc, #22d3ee, #f472b6, #facc15, #a78bfa, #c084fc);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: iridescent-handle-shift 6s linear infinite;
+}
+.person-handle-inline { font-size: 0.85em; }
+@keyframes iridescent-handle-shift {
+  from { background-position: 0% 50%; }
+  to { background-position: 200% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iridescent-handle { animation: none; background-position: 0% 50%; }
+}
+@media (forced-colors: active) {
+  .iridescent-handle {
+    background-image: none;
+    -webkit-text-fill-color: CanvasText;
+    color: CanvasText;
+    animation: none;
+  }
+}

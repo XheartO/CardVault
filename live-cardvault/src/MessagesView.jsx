@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon'
+import { PersonName } from './HandleText.jsx'
 import {
   getRecentMessages, getThread, sendMessage, markThreadRead, getProfilesByIds,
   getMyProfile, isBlocked, setBlocked, reportMessage, messageError,
@@ -79,7 +80,7 @@ function Inbox({ uid, onOpenChat, onFindCollectors, onGoProfile }) {
             <button key={other} className="result-row" onClick={() => onOpenChat(p || { id: other })}>
               <Avatar profile={p} />
               <span className="thread-text">
-                <b>{nameOf(p)}</b>
+                <b><PersonName profile={p} /></b>
                 <span className={unread ? 'thread-last unread' : 'thread-last'}>{last.sender_id === uid ? 'You: ' : ''}{last.body}</span>
               </span>
               <span className="thread-meta">
@@ -153,14 +154,14 @@ function Chat({ uid, other, onBack, onOpenProfile }) {
       <header className="chat-head">
         <button className="chat-icon" onClick={onBack} aria-label="Back to messages"><Icon name="back" /></button>
         <button className="chat-who" disabled={!other.username} onClick={() => onOpenProfile(other.username)}>
-          <Avatar profile={other} /><b>{nameOf(other)}</b>
+          <Avatar profile={other} /><b><PersonName profile={other} /></b>
         </button>
         <button className="view-all" onClick={toggleBlock}>{blocked ? 'Unblock' : 'Block'}</button>
       </header>
 
       <div className="chat-log">
         {!messages && !err && <p className="muted">Loading…</p>}
-        {messages?.length === 0 && <p className="muted">Say hello to {nameOf(other)}.</p>}
+        {messages?.length === 0 && <p className="muted">Say hello to <PersonName profile={other} />.</p>}
         {messages?.map((m) => {
           const own = m.sender_id === uid
           return (

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { searchProfiles, listPublicCollectors, fmtDate } from './supabase'
 import { normalizeUserQuery, profileBadges, followerLabel } from './userLookup.js'
+import { HandleText, PersonName } from './HandleText.jsx'
 
 /** Look up other IridesMint accounts by username/display name.
  * Only claimed profiles (username set) are returned by the data layer;
@@ -70,9 +71,9 @@ export default function UserLookup({ onOpenProfile }) {
                 ? <img className="avatar avatar-sm" src={p.avatar_url} alt="" />
                 : <span className="avatar avatar-sm avatar-ph">{(p.display_name || p.username || '?').slice(0, 1).toUpperCase()}</span>}
               <span className="user-lookup-text">
-                <b>{p.display_name || `@${p.username}`}</b>
+                <b><PersonName profile={p} showHandle={false} /></b>
                 <span className="muted small">
-                  @{p.username} · {followerLabel(p.followers_count)}
+                  <HandleText username={p.username} /> · {followerLabel(p.followers_count)}
                   {p.following_count != null ? ` · ${Number(p.following_count).toLocaleString()} following` : ''}
                   {' · '}since {fmtDate(p.created_at)}
                 </span>
