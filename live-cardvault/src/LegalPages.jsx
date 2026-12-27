@@ -12,7 +12,7 @@ export function legalRouteFromPath(pathname = '') {
   return LEGAL_ROUTES[pathname.replace(/\/+$/, '') || '/'] || null
 }
 
-const UPDATED = 'December 26, 2026'
+const UPDATED = 'December 21, 2026'
 const SUPPORT_EMAIL = 'support@iridesmint.com'
 
 function Shell({ title, children }) {
@@ -40,7 +40,7 @@ export default function LegalPage({ page }) {
       <h2>What we collect</h2>
       <p>Account information (email or Google sign-in identifier, username, display name, avatar), your collection and wishlist, scan photos and scan results, messages, follows, ratings, device/browser information needed to run the service, and settings saved on your device.</p>
       <h2>How we use it</h2>
-      <p>To sign you in, identify cards, show prices, save your collection, operate social and marketplace features, prevent abuse, debug the beta, and improve matching. Scan photos are private to your account, are not posted publicly, and are purged after 90 days.</p>
+      <p>To sign you in, identify cards, show prices, save your collection, operate social and marketplace features, prevent abuse, debug the beta, and improve matching. Scan photos are private to your account and are not posted publicly. When you confirm or correct a scan result, that scan photo may be used to improve the scanner for everyone (as a reference example for that card); the photo itself is purged after 90 days, and a mathematical fingerprint of it may be retained for matching.</p>
       <h2>What other members can see</h2>
       <p>Your username, display name, avatar, badges, followers/following, buyer/seller ratings, and — unless you set it private — your collection. Purchase prices and private notes are never shown on public profiles.</p>
       <h2>Service providers</h2>
@@ -64,7 +64,7 @@ export default function LegalPage({ page }) {
       <h2>Marketplace</h2>
       <p>Marketplace is an invite-only beta. IridesMint does not process payments, hold funds, or charge marketplace fees yet; buyer and seller arrange payment between themselves and assume that risk. List only cards you own, with your own photos of the exact card and honest condition. Sellers must ship with tracking after confirming payment; buyers confirm delivery before rating. Counterfeits, stolen goods, and misrepresented variants/grades are prohibited and may be removed. Season Zero pack creatures are virtual, earned in-app, and have no cash or real-world value.</p>
       <h2>Card names and images</h2>
-      <p>Card names, artwork, team/league marks, and game properties belong to their respective owners. IridesMint is unofficial and is not endorsed by those owners. Access to a public image URL or data API does not by itself grant a right to redistribute the underlying artwork. See <a href="/copyright">Copyright</a>.</p>
+      <p>Card names, artwork, team/league marks, and game properties belong to their respective owners. IridesMint is unofficial and is not endorsed by those owners. See <a href="/copyright">Copyright</a>.</p>
       <h2>Changes and termination</h2>
       <p>We may change, pause, or remove beta features. We may suspend accounts that violate these terms. Material changes will be posted here with a new date.</p>
       <h2>Contact</h2>
@@ -96,12 +96,12 @@ export default function LegalPage({ page }) {
   )
   return (
     <Shell title="Copyright & Takedown">
-      <p>IridesMint is an unofficial collector tool. Trading-card names, artwork, logos, team/league marks, and game properties are owned by their respective rights holders. We do not claim ownership of third-party artwork or a blanket license to redistribute it, and no endorsement is implied. Public availability through a website or API is not, by itself, proof of redistribution permission. Catalog-image provenance and permitted use are being reviewed; material may be disabled or removed when rights cannot be established or when a valid notice is received.</p>
+      <p>IridesMint is an unofficial collector tool. Trading-card names, artwork, logos, team/league marks, and game properties are owned by their respective rights holders and are shown for identification of physical cards. No endorsement is implied.</p>
       <h2>Report an issue</h2>
       <p>Rights holders may email <a href={`mailto:${SUPPORT_EMAIL}?subject=Copyright%20takedown%20request`}>{SUPPORT_EMAIL}</a> with: identification of the work, the exact IridesMint URL or card/category, your contact information, a good-faith statement, and a statement that the information is accurate and you are authorized to act.</p>
       <p>We review notices promptly, may remove or disable access to identified material, and may terminate repeat infringers. User scan photos are private by default and are not used as public catalog images without separate permission.</p>
       <h2>Attribution</h2>
-      <p>Card metadata and pricing may come from structured community and commercial sources, including Scryfall, TCGdex, Lorcast, YGOPRODeck, and CardSight. Source attribution identifies where data came from; it does not grant a license to redistribute third-party artwork or imply endorsement by those services or the underlying rights holders.</p>
+      <p>Card data and pricing may come from structured community and commercial sources, including Scryfall, TCGdex, Lorcast, YGOPRODeck, and CardSight. Source attribution does not imply endorsement by those services or by the underlying rights holders.</p>
     </Shell>
   )
 }

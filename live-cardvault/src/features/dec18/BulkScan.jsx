@@ -15,6 +15,7 @@ import { gridCells, dedupeBulkResults, bulkSummary, BULK_MAX_CELLS } from './dec
 import './dec18.css'
 import PriceEstimate from '../../PriceEstimate.jsx'
 import { summarizePriceEstimate } from '../../priceEstimate.js'
+import { recordScanFeedback } from '../scanfeedback/feedback.js'
 
 const GRIDS = [
   { id: '2x2', label: '2 × 2 page (4 cards)', cols: 2, rows: 2 },
@@ -176,7 +177,7 @@ export default function BulkScan({ setId, onSaved }) {
     let saved = 0
     const failed = []
     for (const r of chosen) {
-      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1 }
+      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1; recordScanFeedback({ sessionId: r.sessionId, action: 'saved_to_collection', cardId: r.card.id }) }
       catch (err) { failed.push(err.message) }
     }
     setSaving(false)

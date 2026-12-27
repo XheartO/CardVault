@@ -484,8 +484,8 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
             </button>
             <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} triggerLookup scanSessionId={session.id} />
             <div className="scan-sticky-actions">
-              <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); pickCard(answer) }}>+ Add to Collection</button>
-              <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); resetSides(); startCamera() }}>Rescan</button>
+              <button className="btn-primary add-collection-btn" onClick={() => { if (answer === topCards[0]) logFeedback('confirmed_top1', answer.id); else logFeedback('corrected_search', answer.id); awardLocalXp('verified_scan'); pickCard(answer) }}>+ Add to Collection</button>
+              <button className="btn-ghost" onClick={() => { logFeedback('abandoned_result'); setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); resetSides(); startCamera() }}>Rescan</button>
             </div>
             <p className="muted small">Opens details to confirm before saving — nothing is added yet.</p>
           </div>

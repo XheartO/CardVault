@@ -4,6 +4,7 @@ import {
   founderAdminSetBetaAdmission, founderAdminSetPremium,
   founderAdminSetModeration, founderAdminSetLimits,
   founderAdminModerateListing, founderAdminResolveReport,
+  founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
 } from './supabase.js'
 import { entitlementLabel } from './founderAdmin.js'
 import { HandleText } from './HandleText.jsx'
@@ -22,6 +23,8 @@ export default function FounderAdmin() {
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const [learning, setLearning] = useState(null)
+  const [pendingExemplars, setPendingExemplars] = useState([])
 
   const load = useCallback(async (q = query) => {
     const [ov, found] = await Promise.all([
@@ -29,6 +32,8 @@ export default function FounderAdmin() {
       founderAdminSearchUsers(q),
     ])
     setOverview(ov)
+    founderScannerLearningStats().then(setLearning).catch(() => {})
+    founderExemplarList('pending_review', 20).then((r) => setPendingExemplars(Array.isArray(r) ? r : [])).catch(() => {})
     setUsers(found?.users || [])
     setLimit(String(ov?.config?.beta_member_limit ?? ''))
     setInviteOnly(Boolean(ov?.config?.invite_only))
@@ -108,6 +113,33 @@ export default function FounderAdmin() {
           onChange={(e) => setReason(e.target.value)}
           placeholder="Why are you making this change?" />
       </label>
+
+      <h3>Scanner learning</h3>
+      {learning ? (
+        <div className="founder-admin-counts" aria-label="Scanner learning stats">
+          {[
+            ['Scans done', learning.scans_done],
+            ['Confirmed top-1', learning.auto_accept_confirmed],
+            ['Corrections', learning.corrections],
+            ['Manual after fail', learning.manual_after_fail],
+            ['Rejected none', learning.rejected_none],
+            ['Exemplars active', learning.exemplars?.active ?? 0],
+            ['Exemplars pending', (learning.exemplars?.pending_review ?? 0) + (learning.exemplars?.pending_embedding ?? 0)],
+            ['Cards learned', learning.exemplars_active_cards],
+          ].map(([label, value]) => (
+            <span key={label}><b>{value ?? '—'}</b>{label}</span>
+          ))}
+        </div>
+      ) : <p className="muted">Scanner learning stats unavailable.</p>}
+      {pendingExemplars.map((e) => (
+        <div key={e.id} className="founder-admin-row">
+          <span>Pending exemplar: #{e.card_number} {e.subject_name} by @{e.username || 'unknown'}</span>
+          <button type="button" className="btn-ghost" disabled={!!busy}
+            onClick={() => run('Exemplar approve', () => founderExemplarSetStatus(e.id, true))}>Approve</button>
+          <button type="button" className="btn-ghost" disabled={!!busy}
+            onClick={() => run('Exemplar deactivate', () => founderExemplarSetStatus(e.id, false))}>Deactivate</button>
+        </div>
+      ))}
 
       <h3>Accounts</h3>
       <div className="founder-admin-row">

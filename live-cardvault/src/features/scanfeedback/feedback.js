@@ -18,6 +18,7 @@ export const SCAN_FEEDBACK_ACTIONS = [
   'corrected_search',
   'rejected_none',
   'saved_to_collection',
+  'abandoned_result',
 ]
 
 function platform() {
@@ -48,7 +49,7 @@ function platform() {
 export async function recordScanFeedback({ sessionId, action, cardId, variantId, rank, slabbed } = {}) {
   try {
     if (!sessionId || !SCAN_FEEDBACK_ACTIONS.includes(action)) return null
-    if (action === 'rejected_none') {
+    if (action === 'rejected_none' || action === 'abandoned_result') {
       if (cardId || variantId || rank != null) return null
     } else if (!cardId) {
       return null

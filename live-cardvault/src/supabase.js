@@ -1514,6 +1514,11 @@ export const startBillingCheckout = (plan, cycle) =>
   billingFunction('billing-checkout', { plan, cycle })
 export const openBillingPortal = () => billingFunction('billing-portal', {})
 export const founderAdminOverview = () => rpcJson('founder_admin_overview')
+export const founderScannerLearningStats = () => rpcJson('founder_scanner_learning_stats')
+export const founderExemplarList = (status = 'pending_review', limit = 20) =>
+  rpcJson('founder_exemplar_list', { p_status: status, p_limit: limit })
+export const founderExemplarSetStatus = (id, active) =>
+  rpcJson('founder_exemplar_set_status', { p_id: id, p_active: active })
 export const founderAdminSearchUsers = (query = '') =>
   rpcJson('founder_admin_search_users', { p_query: query })
 export const founderAdminSetBadge = (username, badge, enabled, reason) =>
