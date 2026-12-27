@@ -18,6 +18,7 @@ import { addScanHistory } from './features/scanhistory/history.js'
 import { createQueue, idbStore, processQueue, isNetworkError } from './features/offline/scanQueue.js'
 import { analyzeFrameQuality } from './scanQuality.js'
 import { registerBackHandler } from './navigation.js'
+import { combineSideResults, SIDE_MODES } from './scanSides.js'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -38,6 +39,12 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   const [picked, setPicked] = useState(null)
   const [flashOn, setFlashOn] = useState(false)
   const [scanMode, setScanMode] = useState('single') // single | bulk
+  const [sideMode, setSideMode] = useState('front') // front | front-back
+  const [sideStep, setSideStep] = useState('front') // which side to capture next
+  const [frontResult, setFrontResult] = useState(null) // {session, topCards, ocrCard}
+  const [combined, setCombined] = useState(null) // combineSideResults output
+  const [pickedSessionId, setPickedSessionId] = useState(null)
+  const [backPhotoUrl, setBackPhotoUrl] = useState(null)
   const [priceDataByCard, setPriceDataByCard] = useState({})
   const [historyTick, setHistoryTick] = useState(0)
   const [viewing, setViewing] = useState(null) // { card, scanSessionId, photoUrl } opened from history / offline results
@@ -81,7 +88,12 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     })
     setHistoryTick((t) => t + 1)
   }
-  function pickCard(c) { rememberScan(c); setPicked(c) }
+  function pickCard(c, sessionId = null) {
+    rememberScan(c)
+    setPickedSessionId(sessionId || combined?.sessionFor?.(c.id) || session?.id || null)
+    setPicked(c)
+  }
+  function resetSides() { setSideStep('front'); setFrontResult(null); setCombined(null); setPickedSessionId(null); setBackPhotoUrl(null) }
   async function openFromHistory(cardId) {
     const card = await getCardById(cardId).catch(() => null)
     if (card) setViewing({ card, scanSessionId: null, photoUrl: null })
@@ -135,7 +147,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     if (picked) return registerBackHandler('scan-picked', () => setPicked(null), { priority: 95, label: 'Back', visible: false })
     if (phase === 'result' || phase === 'failed') {
       return registerBackHandler('scan-result', () => {
-        setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera()
+        setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); resetSides(); startCamera()
       }, { priority: 65, label: 'Back to camera' })
     }
     if (scanMode === 'bulk') return registerBackHandler('scan-bulk', () => setScanMode('single'), { priority: 30, label: 'Back to single scan' })
@@ -219,11 +231,41 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     startedRef.current = Date.now()
     setCaptured(true); setTimeout(() => setCaptured(false), 900)
     setStatus(''); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); setPicked(null); setPriceDataByCard({})
+    if (navigator.onLine === false && sideMode === 'front-back') {
+      setStatus('Front + Back needs a connection so both sides match together — reconnect, or switch to Front only to queue offline.')
+      busyRef.current = false
+      return
+    }
     if (navigator.onLine === false && queueRef.current) { try { return await enqueueOffline(blob) } finally { busyRef.current = false } }
     setPhase('uploading')
-    setStatus('Photo captured ✓ Uploading…')
+    setStatus(sideMode === 'front-back' ? `${sideStep === 'front' ? 'Front' : 'Back'} captured ✓ Uploading…` : 'Photo captured ✓ Uploading…')
     try {
-      await runSession(await uploadScanPhoto(blob), setId)
+      const photoUrl = await uploadScanPhoto(blob)
+      if (sideMode === 'front-back' && sideStep === 'front') {
+        const front = await runSession(photoUrl, setId, { deferResult: true })
+        if (front?.session?.status === 'failed') { setPhase('failed'); return }
+        setFrontResult(front)
+        setSideStep('back')
+        setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null)
+        setPhase('camera')
+        setStatus('Front captured ✓ Now flip the card and capture the BACK.')
+        startCamera()
+        return
+      }
+      if (sideMode === 'front-back' && sideStep === 'back' && frontResult) {
+        const back = await runSession(photoUrl, setId, { deferResult: true })
+        if (back?.session?.status === 'failed') { setPhase('failed'); return }
+        setBackPhotoUrl(back.session.photo_url || photoUrl)
+        const both = combineSideResults(frontResult, back)
+        setCombined(both)
+        setSession(frontResult.session)
+        setTopCards(both.cards.slice(0, 3))
+        setOcrCard(frontResult.ocrCard || back.ocrCard || null)
+        setDisagreeCard(null)
+        setPhase('result')
+        return
+      }
+      await runSession(photoUrl, setId)
     } catch (e) {
       if (isNetworkError(e) && queueRef.current) return enqueueOffline(blob)
       setStatus(`Scan failed: ${e.message}. Check your connection, then retry the same photo or retake.`)
@@ -244,7 +286,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     }
   }
 
-  async function runSession(photoUrl, scopeSetId) {
+  async function runSession(photoUrl, scopeSetId, { deferResult = false } = {}) {
     setStatus('Creating scan session…')
     const sid = await createScanSession(photoUrl, scopeSetId)
     setPhase('polling')
@@ -253,8 +295,8 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       const secs = Math.max(0, Math.round((Date.now() - startedRef.current) / 1000))
       if (r.status === 'pending') setStatus(`Identifying your card… ${secs}s${secs > 25 ? ' — slow connection or busy scanner, still working' : ''}`)
     })
-    setSession(row)
-    if (row.status === 'failed') { setPhase('failed'); return }
+    if (!deferResult) setSession(row)
+    if (row.status === 'failed') { if (!deferResult) setPhase('failed'); return { session: row, topCards: [], ocrCard: null } }
 
     const cands = row.candidates || {}
     const top3 = cands.top3 || []
@@ -263,7 +305,8 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       const card = await getCardById(c.card_id)
       if (card) resolved.push({ ...card, similarity: c.similarity, card_number: c.card_number || card.card_number, subject_name: c.subject_name || card.subject_name })
     }
-    setTopCards(resolved)
+    if (!deferResult) setTopCards(resolved)
+    let ocrFound = null
 
     // The printed number and name are stronger evidence than a near-tie in
     // the photo match, so they can name the card on their own.
@@ -278,7 +321,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           setId: scopeSetId,
           sets,
         })
-        if (found) setOcrCard(found.card)
+        if (found) { ocrFound = found.card; if (!deferResult) setOcrCard(found.card) }
       } catch { /* the photo match still decides */ }
     }
 
@@ -290,11 +333,12 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         const rows = await identifyCard({ setId: resolved[0].set_id, cardNumber: ocr.number })
         if (rows[0] && rows[0].card_id !== resolved[0].id) {
           const alt = await getCardById(rows[0].card_id)
-          if (alt) setDisagreeCard({ ...alt, similarity: null, ocrIndicated: true })
+          if (alt && !deferResult) setDisagreeCard({ ...alt, similarity: null, ocrIndicated: true })
         }
       } catch { /* disagree card is a bonus — top-3 still shows */ }
     }
-    setPhase('result')
+    if (!deferResult) setPhase('result')
+    return { session: row, topCards: resolved, ocrCard: ocrFound }
   }
 
   async function onCapture() {
@@ -317,11 +361,11 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     const ocr = cands.ocr || {}
     const top1 = topCards[0]
     // With a set chosen, a match from another set is not an answer.
-    const visionOk = !!top1 && isIdentified(cands) && (!setId || top1.set_id === setId)
+    const visionOk = !!top1 && (isIdentified(cands) || combined?.agree === true) && (!setId || top1.set_id === setId)
     // A confident photo match that names a different card than the printed
     // number does is a real conflict: show both instead of choosing.
     const { answer, conflict } = decideAnswer({
-      ocrCard, top1, autoAccept: cands.auto_accept === true, margin: cands.margin, visionOk,
+      ocrCard: combined && !combined.agree ? null : ocrCard, top1, autoAccept: combined ? combined.agree : cands.auto_accept === true, margin: cands.margin, visionOk: combined && !combined.agree ? false : visionOk,
     })
     const identified = !!answer
     const showPickTwo = conflict || (disagreeCard && !setId && !ocrCard)
@@ -337,14 +381,26 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         {hint.number ? <>#{hint.number}</> : null}
       </p>
     )
-    const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }
+    const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); resetSides(); startCamera() }
     if (picked) {
-      return <CardDetail card={picked} match={{ confidence: session.confidence, ocr }} scanSessionId={session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
+      return <CardDetail card={picked} match={{ confidence: combined?.confidence ?? session.confidence, ocr }} scanSessionId={pickedSessionId || session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
     }
     return (
       <div className="scan-result scan-result-clean">
         <div className="scan-result-head"><h2>Scan result</h2><span className="muted small">{identified ? 'Identified' : showCandidates ? 'Pick the match' : 'Needs a closer look'}</span></div>
-        {session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
+        {combined ? (
+          <section className="scan-sides-result" aria-label="Front and back scan">
+            <div className="scan-sides-photos">
+              {frontResult?.session?.photo_url && <figure><img className="scan-photo" src={frontResult.session.photo_url} alt="Card front" /><figcaption>Front</figcaption></figure>}
+              {combined.backTop && frontResult && <figure><img className="scan-photo" src={backPhotoUrl} alt="Card back" /><figcaption>Back</figcaption></figure>}
+            </div>
+            <p className={combined.agree ? 'ocr ok' : 'ocr warn'} role="status">
+              {combined.agree
+                ? `✓ Front and back agree${combined.confidence != null ? ` — ${Math.round(combined.confidence * 100)}% combined match` : ''}`
+                : '⚠ Front and back matched different cards — check the pick below'}
+            </p>
+          </section>
+        ) : session.photo_url && <img className="scan-photo" src={session.photo_url} alt="Scanned card" />}
         {showCandidates ? (
           <section className="did-you-mean" aria-label="Possible matches">
             <h3>Did you mean?</h3>
@@ -426,7 +482,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
             <PriceEstimate card={answer} data={priceDataByCard[answer.id] || null} triggerLookup scanSessionId={session.id} />
             <div className="scan-sticky-actions">
               <button className="btn-primary add-collection-btn" onClick={() => { awardLocalXp('verified_scan'); pickCard(answer) }}>+ Add to Collection</button>
-              <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); startCamera() }}>Rescan</button>
+              <button className="btn-ghost" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setOcrCard(null); resetSides(); startCamera() }}>Rescan</button>
             </div>
             <p className="muted small">Opens details to confirm before saving — nothing is added yet.</p>
           </div>
@@ -460,7 +516,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
             {(showCandidates || topCards.length > 0 || showPickTwo) && (
               <button className="btn-ghost" onClick={rejectNone}>None of these</button>
             )}
-            <button className="btn-primary" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); startCamera() }}>Scan another card</button>
+            <button className="btn-primary" onClick={() => { setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); resetSides(); startCamera() }}>Scan another card</button>
           </div>
         )}
       </div>
@@ -492,7 +548,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
 
   return (
     <div className="scanner scanner-clean">
-      <div className="scan-head"><div><h1>Scan</h1><p className="muted">Align card in frame — front or back, no set needed · Point. Shoot. Slabracadabra</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
+      <div className="scan-head"><div><h1>Scan</h1><p className="muted">{sideMode === 'front-back' ? (sideStep === 'front' ? 'Capture the front, then the back' : 'Now the back') : 'Align card in frame — front or back, no set needed'} · Point. Shoot. Slabracadabra</p></div><button className="scan-flash" onClick={toggleFlash} aria-label="Toggle flash" aria-pressed={flashOn}><Icon name="bolt" size={20} /></button></div>
       <div className="segmented-tabs scan-mode-tabs" role="tablist" aria-label="Scan mode">
         {[['single', 'Single card'], ['bulk', 'Bulk / binder']].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={scanMode === id}
@@ -500,6 +556,21 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         ))}
         <button type="button" className="segmented-tab scan-upload-tab" onClick={() => fileRef.current?.click()}>Upload photo</button>
       </div>
+      {scanMode === 'single' && (
+        <div className="segmented-tabs scan-side-tabs" role="tablist" aria-label="Card sides to scan">
+          {SIDE_MODES.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={sideMode === id}
+              className={sideMode === id ? 'segmented-tab on' : 'segmented-tab'}
+              onClick={() => { setSideMode(id); resetSides(); setStatus('') }}>{label}</button>
+          ))}
+        </div>
+      )}
+      {scanMode === 'single' && sideMode === 'front-back' && (
+        <p className="scan-side-step" role="status">
+          {sideStep === 'front' ? 'Step 1 of 2 — capture the FRONT' : 'Step 2 of 2 — flip it, capture the BACK'}
+          {sideStep === 'back' && <> <button type="button" className="btn-ghost" onClick={() => { resetSides(); setStatus('') }}>Start over</button></>}
+        </p>
+      )}
       {scanMode === 'bulk' ? (
         <BulkScan setId={setId} onSaved={onSaved} />
       ) : (<>
@@ -519,7 +590,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           <video ref={videoRef} autoPlay playsInline muted />
         )}
         <div className="card-guide"><span className="guide-corner tl" /><span className="guide-corner tr" /><span className="guide-corner bl" /><span className="guide-corner br" /><span className="scan-line" /></div>
-        <p className={`guide-hint quality-${quality?.level || 'unknown'}`} role="status" aria-live="polite">{quality?.message || 'Line the card up inside the frame — front or back'}</p>
+        <p className={`guide-hint quality-${quality?.level || 'unknown'}`} role="status" aria-live="polite">{sideMode === 'front-back' ? (sideStep === 'front' ? 'Line up the FRONT inside the frame' : 'Flip the card — line up the BACK') : (quality?.message || 'Line the card up inside the frame — front or back')}</p>
         {captured && <div className="capture-flash" aria-hidden="true" />}
         <div className="scan-control-bar">
           <button className="gallery-btn" onClick={() => fileRef.current?.click()} aria-label="Upload from gallery"><Icon name="photo" /><span>Upload</span></button>
