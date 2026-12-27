@@ -70,3 +70,60 @@ may be retained. Exemplars are traceable to session+user and reversible
 Worker queue RPCs (`claim_next_exemplar`/`complete_exemplar`/
 `fail_exemplar`) are `assert_scan_worker()`-gated; the four scan RPCs and
 their grants were not touched — never re-grant them to anon.
+
+## Layer 2 (0041, Dec 27 2026): negative learning + calibration
+
+Travis approved "Build the next learning layer" (negative learning +
+confidence calibration, the top two from the Dec 27 brainstorm).
+
+### Negative learning
+
+A correction (chosen != predicted top-1, via pick/manual/save) or a
+rejected_none with a prediction stores a **negative exemplar**: same
+photo, same worker embedding queue, `polarity='negative'`,
+`card_id` = rejected card, `chosen_card_id` = what it actually was.
+In `match_cards` (all branches, and `match_cards_scoped` now delegates
+to `match_cards` instead of bypassing exemplars), a candidate whose card
+has an active negative exemplar with cosine > 0.90 to the query photo
+is penalized by up to **0.08** (scaled by closeness). Bounded, never
+hard-deletes a candidate; worker OCR name+number boost (0.12-0.14)
+outweighs the max penalty, so strong OCR support restores a demoted
+card in rerank. Activation mirrors positives: founder immediate,
+OCR-disagree, corroboration by a different user (cosine >= 0.90, same
+rejected card), or founder approval; cap 20 active negatives per card;
+reversible status flag; pending negatives show in Founder Admin as
+"Pending negative: NOT #… (actually #…)".
+
+Dry-run proof (transaction, rolled back): Piplup exemplar match top-1
+Piplup #42 sim 1.0000 unchanged; synthetic negative for top-2 Froakie
+#20 (0.7065) dropped Froakie out of the top-3 (0.7065 - 0.08 penalty).
+
+Kill switch: `update public.scan_exemplars set status='deactivated'
+where status='active' and polarity='negative';`
+
+### Confidence calibration
+
+Labeled outcomes (one per session; correction/rejection beats save;
+pre-0040 feedback backfilled from its session) feed `scan_calibration`:
+per-category + `__global__` samples, correct, reliability buckets
+(<0.70, 0.70-0.78, 0.78-0.85, 0.85-0.90, 0.90-0.95, >=0.95), and an
+auto-accept threshold = lowest threshold in [0.82, 0.97] whose labeled
+precision at/above it is >= 98% on >= 15 samples; requires >= 30 labeled
+samples for the category (else global, else default 0.85 unchanged).
+Floor 0.82 (never loosen below), ceiling 0.95 (if no threshold reaches
+98%, tighten to 0.95 rather than auto-accept wrong cards). Refreshed on
+feedback insert throttled to 10 min + Founder Admin "Refresh
+calibration". Worker reads `get_scan_calibration()` (authenticated,
+cached 10 min, failure -> default) and applies the category threshold
+in `decide_auto_accept`; OCR-agree exception (0.78 + name+number)
+unchanged. `match_cards` now returns `category`. Founder Admin Scanner
+learning shows negatives active/pending and per-category calibration
+rows with buckets.
+
+At ship time real labeled data is tiny (global 4 labeled / 1 correct;
+basketball 3/0; pokemon 1/1), so all thresholds are null and the 0.85
+default applies everywhere until 30 labels accumulate per category.
+That is the honest state: the mechanism is live, the data is coming.
+
+Rollback: `migrations/0041_scanner_learning_layer2_rollback.sql`
+(worker backup `worker/scan_worker.py.bak-pre0041-dec27`).

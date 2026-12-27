@@ -5,8 +5,10 @@ import {
   founderAdminSetModeration, founderAdminSetLimits,
   founderAdminModerateListing, founderAdminResolveReport,
   founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
+  founderScanCalibrationRefresh,
 } from './supabase.js'
 import { entitlementLabel } from './founderAdmin.js'
+import { calibrationLabel, bucketLabel } from './scanCalibration.js'
 import { HandleText } from './HandleText.jsx'
 
 // Founder-only admin (0038). This panel is only rendered for Travis's
@@ -126,14 +128,32 @@ export default function FounderAdmin() {
             ['Exemplars active', learning.exemplars?.active ?? 0],
             ['Exemplars pending', (learning.exemplars?.pending_review ?? 0) + (learning.exemplars?.pending_embedding ?? 0)],
             ['Cards learned', learning.exemplars_active_cards],
+            ['Negatives active', learning.negative_exemplars?.active ?? 0],
+            ['Negatives pending', (learning.negative_exemplars?.pending_review ?? 0) + (learning.negative_exemplars?.pending_embedding ?? 0)],
           ].map(([label, value]) => (
             <span key={label}><b>{value ?? '—'}</b>{label}</span>
           ))}
         </div>
       ) : <p className="muted">Scanner learning stats unavailable.</p>}
+      {(learning?.calibration || []).map((row) => (
+        <div key={row.category} className="founder-admin-row">
+          <span>{calibrationLabel(row)}
+            {(row.buckets || []).map(bucketLabel).filter(Boolean).length > 0
+              ? ` · ${(row.buckets || []).map(bucketLabel).filter(Boolean).join(' · ')}`
+              : ''}
+          </span>
+        </div>
+      ))}
+      <div className="founder-admin-row">
+        <span>Confidence calibration (target ≥98% precision, min 30 labels, floor 0.82)</span>
+        <button type="button" className="btn-ghost" disabled={!!busy}
+          onClick={() => run('Calibration refresh', () => founderScanCalibrationRefresh())}>Refresh calibration</button>
+      </div>
       {pendingExemplars.map((e) => (
         <div key={e.id} className="founder-admin-row">
-          <span>Pending exemplar: #{e.card_number} {e.subject_name} by @{e.username || 'unknown'}</span>
+          <span>{e.polarity === 'negative'
+            ? `Pending negative: NOT #${e.card_number} ${e.subject_name}${e.chosen_subject_name ? ` (actually #${e.chosen_card_number} ${e.chosen_subject_name})` : ''} by @${e.username || 'unknown'}`
+            : `Pending exemplar: #${e.card_number} ${e.subject_name} by @${e.username || 'unknown'}`}</span>
           <button type="button" className="btn-ghost" disabled={!!busy}
             onClick={() => run('Exemplar approve', () => founderExemplarSetStatus(e.id, true))}>Approve</button>
           <button type="button" className="btn-ghost" disabled={!!busy}
