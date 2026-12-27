@@ -31,3 +31,8 @@ test('seven-tab nav stays compact on mobile', () => {
   assert.match(css, /\.bottom-nav \.scan-fab\{flex:0 0 60px/)
   assert.match(css, /\.bottom-nav \.nav-badge\{position:absolute/)
 })
+
+test('inner tabs shift outward for space around center Scan', () => {
+  assert.match(css, /\.bottom-nav button:nth-child\(2\),\.bottom-nav button:nth-child\(3\)\{transform:translateX\(-5px\)\}/)
+  assert.match(css, /\.bottom-nav button:nth-child\(5\),\.bottom-nav button:nth-child\(6\)\{transform:translateX\(5px\)\}/)
+})
