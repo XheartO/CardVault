@@ -434,8 +434,10 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
           </div>
         )}
         {(identified || showPickTwo) && hintLine}
-        <details className="scan-set-tools" open={!identified && !showCandidates}>
-          <summary>{setId ? 'Set filter on' : 'Wrong set? Narrow it down'}</summary>
+        {!identified && (
+        <details className="scan-set-tools manual-lookup-fallback" open={!showCandidates}>
+          <summary>Manual lookup — set + card number</summary>
+          <p className="muted small">Only shown because this scan couldn't be confirmed. Identify/price here; scan the card to add it to your collection.</p>
         <SetPicker sets={sets} value={setId} onChange={setSetId} />
         {setId && !identified && session.photo_url && !(cands.scope?.applied === true && cands.scope.set_id === setId) && (
           <button className="btn-primary" onClick={rescanInSet}>Search this set with my photo</button>
@@ -443,8 +445,9 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         {cands.scope?.set_id && cands.scope.applied === false && (
           <p className="muted">That set has no photo references yet, so all sets were searched.</p>
         )}
-        {setId && !identified && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); pickCard(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        {setId && <SetMatches setId={setId} candidates={topCards} ocr={ocr} onPick={(c) => { logFeedback('corrected_search', c.id); awardLocalXp('verified_scan'); pickCard(c) }} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
         </details>
+        )}
         <div className="ocr-line">
           {ocr.verdict === 'agree' && <span className="ocr ok">✓ OCR verified — name &amp; number match</span>}
           {ocr.verdict === 'disagree' && <span className="ocr warn">⚠ OCR disagrees with the top match — pick the right card</span>}
@@ -531,6 +534,12 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         {lastBlobRef.current && <button className="btn-primary" onClick={() => runScan(lastBlobRef.current)}>Retry same photo</button>}
         <button className="btn-ghost" onClick={() => { setPhase('camera'); startCamera() }}>Retake photo</button>
         <button className="btn-ghost" onClick={() => fileRef.current?.click()}>Upload a photo instead</button>
+        <details className="manual-lookup-fallback" open>
+          <summary>Manual lookup — set + card number</summary>
+          <p className="muted small">Identify/price only — scan the card to add it to your collection.</p>
+          <SetPicker sets={sets} value={setId} onChange={setSetId} />
+          {setId && <SetMatches setId={setId} candidates={[]} ocr={{}} onPick={(c) => setViewing({ card: c, scanSessionId: null, photoUrl: null })} renderThumb={(id) => <PickThumb key={id} cardId={id} />} />}
+        </details>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       </div>
     )
@@ -574,12 +583,6 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       {scanMode === 'bulk' ? (
         <BulkScan setId={setId} onSaved={onSaved} />
       ) : (<>
-      <details className="scan-advanced">
-        <summary>Advanced: {setId ? 'set filter on' : 'narrow to a set (optional)'}</summary>
-        <p className="muted small">Automatic identification is the default — you never need to know the set. Use this only if a scan keeps matching the wrong set.</p>
-        <SetPicker sets={sets} value={setId} onChange={setSetId} />
-        {setId && <button type="button" className="btn-ghost" onClick={() => setSetId('')}>Clear set filter</button>}
-      </details>
       <div className="viewfinder">
         {camError ? (
           <div className="cam-error">

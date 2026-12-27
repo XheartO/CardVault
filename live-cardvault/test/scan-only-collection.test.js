@@ -29,7 +29,9 @@ test('collection add menu and manual lookup cannot add', () => {
   const app = read('src/App.jsx')
   assert.doesNotMatch(app, /Look up by set and number<\/button>/)
   assert.match(app, /Only scanned cards can join your collection/)
-  assert.match(app, /catalog\/manual adds are disabled/)
+  const scan = read('src/ScanView.jsx')
+  assert.match(scan, /scan the card to add it to your collection/)
+  assert.doesNotMatch(app, /manual manual-lookup/)
 })
 
 test('migration enforces scan ownership/match and revokes direct insert', () => {

@@ -26,7 +26,9 @@ test('sticky controls and settings bottom sheet are present', () => {
   assert.match(styles, /\.coll-toolbar\{top:58px\}/)
   assert.match(app, /settings-panel settings-sheet/)
   assert.match(styles, /\.settings-sheet\{position:fixed/)
-  assert.match(app, /manual manual-lookup/)
+  assert.doesNotMatch(app, /manual manual-lookup/)
+  assert.match(scan, /manual-lookup-fallback/)
+  assert.doesNotMatch(scan, /scan-advanced/)
   assert.match(app, /filter-sheet/)
 })
 

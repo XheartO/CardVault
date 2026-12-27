@@ -1189,28 +1189,6 @@ export default function App() {
         {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
             <ScanView userId={uid} onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
-            <details className="manual manual-lookup">
-              <summary><b>Manual lookup</b><span className="muted small">Set + card number</span></summary>
-              <p className="muted">Identify by set and card number for pricing. To add a card to your collection, scan it — catalog/manual adds are disabled so collection values stay honest.</p>
-              <select value={lookup.setId} onChange={(e) => setLookup({ ...lookup, setId: e.target.value })}>
-                <option value="">Pick a set…</option>
-                {sets?.map((s) => <option key={s.id} value={s.id}>{[s.season, s.manufacturer, s.name].filter(Boolean).join(' ')}</option>)}
-              </select>
-              <input placeholder="Card number, e.g. 57" value={lookup.number} onChange={(e) => setLookup({ ...lookup, number: e.target.value })} />
-              <button className="btn-primary" onClick={doLookup}>Identify</button>
-              {lookupMsg && <p className="muted">{lookupMsg}</p>}
-              {lookupResult && (<>
-                <button className="result-row" onClick={async () => { const c = await getCardById(lookupResult.card_id); if (c) setDetail({ card: c }) }}>
-                  <CardThumb cardId={lookupResult.card_id} className="result-thumb" />
-                  <span>#{lookupResult.card_number} {lookupResult.subject_name} — exact match</span>
-                  <span>›</span>
-                </button>
-                <PriceEstimate
-                  card={{ id: lookupResult.card_id, card_number: lookupResult.card_number, subject_name: lookupResult.subject_name }}
-                  data={lookupPriceData}
-                />
-              </>)}
-            </details>
           </div>
         )}
 

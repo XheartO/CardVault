@@ -25,10 +25,11 @@ test('category label explains zero-card category', () => {
   assert.match(catalogCategoryLabel(14, 14), /^14 categories/)
 })
 
-test('set picker is advanced fallback, not primary scan flow', () => {
+test('manual lookup is fail-only fallback, not primary scan flow', () => {
   const scan = read('src/ScanView.jsx')
-  assert.match(scan, /scan-advanced/)
-  assert.match(scan, /Automatic identification is the default/)
+  assert.doesNotMatch(scan, /scan-advanced/)
+  assert.match(scan, /manual-lookup-fallback/)
+  assert.match(scan, /Only shown because this scan couldn't be confirmed/)
   assert.doesNotMatch(scan, /scan-set-row/)
   assert.match(scan, /busyRef\.current/) // duplicate-submit guard
   assert.match(scan, /Retry same photo/)
