@@ -3,6 +3,9 @@
 -- embeddings, storage objects, and worker RPC grants are untouched.
 -- Audit-log rows written by founder_rights_set_kill_switch remain.
 
+select cron.unschedule('rights-backfill-0046')
+ where exists (select 1 from cron.job where jobname = 'rights-backfill-0046');
+drop function if exists public.rights_backfill_batch(integer);
 drop function if exists public.founder_rights_set_kill_switch(text,text,boolean,text);
 drop function if exists public.founder_rights_overview();
 drop function if exists public.rights_display_allowed(text,text,text,text,text);
