@@ -61,7 +61,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onItemChanged, scanSessionId, onSell, onListings }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onScanSaved, onItemChanged, scanSessionId, onSell, onListings }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -148,6 +148,9 @@ export default function CardDetail({ card, setRow, image, price, featured, match
       }
       setSaveOpen(false)
       if (onSaved) onSaved()
+      // New scanned-card save only (not edits/removes): let the scanner
+      // confirm and return to the camera. Errors stay here with the error.
+      if (!editing && onScanSaved) onScanSaved(card)
     } catch (e) {
       setFailed(true)
       setSavedMsg(`Could not save: ${e.message}`)

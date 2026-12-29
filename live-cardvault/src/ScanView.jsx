@@ -19,6 +19,8 @@ import { createQueue, idbStore, processQueue, isNetworkError } from './features/
 import { analyzeFrameQuality } from './scanQuality.js'
 import { registerBackHandler } from './navigation.js'
 import { combineSideResults, SIDE_MODES } from './scanSides.js'
+import { playIdentifySound, scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
+import { summarizePriceEstimate } from './priceEstimate.js'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -53,6 +55,9 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   const queueRef = useRef(null)
   const drainingRef = useRef(false)
   if (!queueRef.current) { try { queueRef.current = createQueue(idbStore()) } catch { queueRef.current = null } }
+  const [savedToast, setSavedToast] = useState('')
+  const [soundOn, setSoundOn] = useState(() => scanSoundEnabled())
+  const soundPlayedRef = useRef(new Set())
   const [quality, setQuality] = useState(null)
   const [captured, setCaptured] = useState(false)
   const busyRef = useRef(false)
@@ -88,10 +93,37 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     })
     setHistoryTick((t) => t + 1)
   }
+  function estimateFor(cardId) {
+    const data = priceDataByCard[cardId]
+    if (!data) return null
+    try { return summarizePriceEstimate(data).headline?.estimate ?? null } catch { return null }
+  }
+  // Identify chime, once per session+card, tiered by estimated value.
+  function playIdentifyOnce(card) {
+    if (!card?.id) return
+    const key = `${session?.id || 'pick'}:${card.id}`
+    if (soundPlayedRef.current.has(key)) return
+    soundPlayedRef.current.add(key)
+    playIdentifySound(estimateFor(card.id))
+  }
   function pickCard(c, sessionId = null) {
     rememberScan(c)
+    playIdentifyOnce(c)
     setPickedSessionId(sessionId || combined?.sessionFor?.(c.id) || session?.id || null)
     setPicked(c)
+  }
+  // Saved a scanned card: brief confirmation, then straight back to the
+  // camera ready for the next card (Front only and Front + Back alike).
+  function handleScanSaved(card) {
+    const name = card?.subject_name || card?.name || 'Card'
+    setSavedToast(`✓ Saved ${name} to your collection`)
+    setTimeout(() => {
+      setSavedToast('')
+      setPicked(null); setViewing(null)
+      setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null)
+      resetSides(); setStatus('')
+      startCamera()
+    }, 1100)
   }
   function resetSides() { setSideStep('front'); setFrontResult(null); setCombined(null); setPickedSessionId(null); setBackPhotoUrl(null) }
   async function openFromHistory(cardId) {
@@ -170,6 +202,26 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       .catch(() => {})
     return () => { live = false }
   }, [phase, topCards, disagreeCard, ocrCard])
+
+  // Auto-identified result: chime once, tiered by value. Give price data a
+  // brief chance to land so a $100+ card sparkles; price pending = base.
+  useEffect(() => {
+    if (phase !== 'result' || !session) return undefined
+    const cands = session.candidates || {}
+    const top1 = topCards[0]
+    const visionOk = !!top1 && (isIdentified(cands) || combined?.agree === true) && (!setId || top1.set_id === setId)
+    const { answer } = decideAnswer({
+      ocrCard: combined && !combined.agree ? null : ocrCard, top1,
+      autoAccept: combined ? combined.agree : cands.auto_accept === true,
+      margin: cands.margin, visionOk: combined && !combined.agree ? false : visionOk,
+    })
+    if (!answer) return undefined
+    const key = `${session.id}:${answer.id}`
+    if (soundPlayedRef.current.has(key)) return undefined
+    if (priceDataByCard[answer.id]) { playIdentifyOnce(answer); return undefined }
+    const t = setTimeout(() => playIdentifyOnce(answer), 1400)
+    return () => clearTimeout(t)
+  }, [phase, session, topCards, ocrCard, combined, setId, priceDataByCard]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function startCamera() {
     setCamError('')
@@ -353,7 +405,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   }
 
   if (viewing) {
-    return <CardDetail card={viewing.card} scanSessionId={viewing.scanSessionId} onBack={closeViewing} onSaved={onSaved} />
+    return (<>{savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}<CardDetail card={viewing.card} scanSessionId={viewing.scanSessionId} onBack={closeViewing} onSaved={onSaved} onScanSaved={handleScanSaved} /></>)
   }
 
   if (phase === 'result' && session) {
@@ -383,7 +435,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     )
     const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); resetSides(); startCamera() }
     if (picked) {
-      return <CardDetail card={picked} match={{ confidence: combined?.confidence ?? session.confidence, ocr }} scanSessionId={pickedSessionId || session.id} onBack={() => setPicked(null)} onSaved={onSaved} />
+      return (<>{savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}<CardDetail card={picked} match={{ confidence: combined?.confidence ?? session.confidence, ocr }} scanSessionId={pickedSessionId || session.id} onBack={() => setPicked(null)} onSaved={onSaved} onScanSaved={handleScanSaved} /></>)
     }
     return (
       <div className="scan-result scan-result-clean">
@@ -626,6 +678,11 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         </p>
       )}
       </div>
+      <button type="button" className="btn-ghost scan-sound-toggle" aria-pressed={soundOn}
+        onClick={() => { const next = !soundOn; setSoundOn(next); setScanSoundEnabled(next) }}>
+        {soundOn ? '🔊 Identify sound on' : '🔇 Identify sound off'}
+      </button>
+      {savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}
       {status && <p className="scan-status">{status}</p>}
       {queued > 0 && (
         <section className="offline-queue" aria-label="Photos waiting for a connection">

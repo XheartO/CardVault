@@ -45,6 +45,7 @@ import { deriveMemberGateState, friendlyMemberAuthError, isMemberState, MEMBER_G
 import { todaysSpotlight } from './spotlight'
 import { catalogCategoryLabel } from './scanQuality.js'
 import { goBack, registerBackHandler, subscribeBack } from './navigation.js'
+import { scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
 // pick resolves live (set lookup or player identify), prices fetched live.
@@ -255,6 +256,7 @@ export default function App() {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [showAllScans, setShowAllScans] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
+  const [scanSoundOn, setScanSoundOn] = useState(() => scanSoundEnabled())
   const [settingsSection, setSettingsSection] = useState(null)
   const [profileMenuSection, setProfileMenuSection] = useState(null)
   const [profilePane, setProfilePane] = useState('posts') // posts | collection | wishlist | about | photos
@@ -1421,6 +1423,14 @@ export default function App() {
                           <button type="button" className="settings-sheet-close" aria-label={`Close ${label}`} onClick={() => setSettingsSection(null)}>×</button>
                           {key === 'appearance' && (<>
                             <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in profile customization. Motion follows your device reduced-motion setting.</p>
+                            <div className="settings-sub">
+                              <h3>Identify sound</h3>
+                              <p className="muted small">A chime plays when a card is identified — richer for higher-value cards. Your device silent switch and volume still apply.</p>
+                              <div className="seg-toggle">
+                                <button className={scanSoundOn ? 'active' : ''} onClick={() => { setScanSoundOn(true); setScanSoundEnabled(true) }}>On</button>
+                                <button className={!scanSoundOn ? 'active' : ''} onClick={() => { setScanSoundOn(false); setScanSoundEnabled(false) }}>Off</button>
+                              </div>
+                            </div>
                             <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
                           </>)}
                           {key === 'account' && (<>
