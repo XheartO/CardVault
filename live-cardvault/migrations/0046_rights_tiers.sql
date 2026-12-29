@@ -451,7 +451,7 @@ where c.id = ci.card_id;
 -- in server-side batches. Gating/counts are already exact via
 -- rights_classify for unreviewed rows. The job unschedules itself
 -- and builds the rights indexes when no unreviewed rows remain.
-create or replace function public.rights_backfill_batch(p_limit integer default 2000)
+create or replace function public.rights_backfill_batch(p_limit integer default 1000)
 returns integer
 language plpgsql
 volatile
@@ -465,6 +465,7 @@ begin
   if not pg_try_advisory_xact_lock(hashtext('rights_backfill_0046')) then
     return -1;
   end if;
+  perform set_config('statement_timeout', '10min', true);
   update public.card_images ci set
     rights_tier = s.rights_tier,
     display_scope = s.display_scope,
@@ -518,5 +519,5 @@ revoke all on function public.rights_backfill_batch(integer)
   from public, anon, authenticated;
 
 select cron.schedule('rights-backfill-0046', '* * * * *',
-  'select public.rights_backfill_batch(2000)')
+  'select public.rights_backfill_batch(1000)')
 where not exists (select 1 from cron.job where jobname = 'rights-backfill-0046');
