@@ -46,6 +46,7 @@ import { todaysSpotlight } from './spotlight'
 import { catalogCategoryLabel } from './scanQuality.js'
 import { goBack, registerBackHandler, subscribeBack } from './navigation.js'
 import { scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
+import { SeasonTeaseBanner, TreasuresOfTheTomb, SeasonBadges } from './SeasonPharaoh.jsx'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
 // pick resolves live (set lookup or player identify), prices fetched live.
@@ -973,6 +974,7 @@ export default function App() {
             <SegmentedTabs label="Home sections" value={homePane} onChange={setHomePane} options={[['for-you', 'For You'], ['spotlight', 'Spotlight'], ['more', 'More']]} />
             {homePane === 'for-you' && (<>
             {collection && collection.length === 0 && <HomeStarter onScan={() => goTab('scan')} onExplore={() => goTab('explore')} />}
+            <SeasonTeaseBanner />
 
             <div className="spot-head"><h2>Spotlight</h2><button className="view-all" onClick={() => { setHomeFilter('All Items'); setHomePane('spotlight') }} aria-label="See all Spotlight featured cards">See All ›</button></div>
             {/* Promo carousel — real IridesMint content only, no discount claims */}
@@ -1075,6 +1077,7 @@ export default function App() {
             <section className="marketplace-soon" aria-label="Season Zero exclusive packs"><div><h2>Season Zero packs</h2><p>Pull IridesMint-exclusive mythical creatures — earned, never bought, no real-world value.</p></div><button className="btn-primary" onClick={() => { goTab('collection'); setCollFolder(null); setCollectionPane('packs') }}>Open packs</button></section>
             </>)}
             {homePane === 'spotlight' && (<>
+            <TreasuresOfTheTomb />
             <div className="topbar">
               <select className="filter-select" value={homeFilter} onChange={(e) => setHomeFilter(e.target.value)} aria-label="Filter by category">
                 <option value="All Items">All Items</option>
@@ -1726,7 +1729,7 @@ export default function App() {
             {profilePane === 'wishlist' && (
               <FbIntro title="Wishlist" rows={[['🎯', 'Cards you are hunting live here when wishlist launches.']]} />
             )}
-            {profilePane === 'about' && <ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} />}
+            {profilePane === 'about' && <><SeasonBadges /><ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} /></>}
             {profilePane === 'photos' && (<>
             <h2>Scan photos</h2>
             <div className="fb-photos">
