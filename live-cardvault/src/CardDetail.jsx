@@ -9,6 +9,7 @@ import ItemForm, { EMPTY_ITEM } from './ItemForm'
 import { ShareCardButton } from './features/engage/EngageHub.jsx'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
 import PriceEstimate from './PriceEstimate.jsx'
+import { canDisplayImage, rightsNotice, IMAGE_UNAVAILABLE_LABEL } from './rights.js'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -78,13 +79,22 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [failed, setFailed] = useState(false)
   const [back, setBack] = useState(null) // url of the back, or null when none
   const [side, setSide] = useState('front')
+  const [rights, setRights] = useState(null) // 0046 tier/scope for attribution + share gating
   const [detailPane, setDetailPane] = useState('overview') // overview | sales | details
 
   useEffect(() => {
     let live = true
     if (!set && card.set_id) getSetById(card.set_id).then((s) => live && setSet(s))
-    if (!img) getCardImage(card.id).then((r) => live && r && setImg(imageUrl(r.storage_path)))
-    getCardBackImage(card.id).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
+    getCardImage(card.id, 'beta', card.category).then((r) => {
+      if (!live || !r) return
+      setRights(r)
+      // Gated art (T4/kill-switch) arrives with storage_path null:
+      // placeholder tile, never a broken img. A list-passed image is
+      // dropped too when the row says gated.
+      if (r.rights_gated) setImg(null)
+      else if (!img) setImg(imageUrl(r.storage_path))
+    }).catch(() => {})
+    getCardBackImage(card.id, 'beta', card.category).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
     if (!priceLoaded) getLatestPrice(card.id).then((p) => { if (live) { setLatest(p); setPriceLoaded(true) } })
     return () => { live = false }
   }, [card.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -181,7 +191,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           ? <img src={back} alt={`Back of ${card.subject_name || card.name || 'card'}`} onError={() => { setBack(null); setSide('front') }} />
           : img
             ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
-            : <div className="detail-photo-missing">No reference photo</div>}
+            : <div className="detail-photo-missing">{rights?.rights_gated ? IMAGE_UNAVAILABLE_LABEL : 'No reference photo'}</div>}
         {back && (
           <div className="flip-toggle" role="group" aria-label="Card side">
             <button className={side === 'front' ? 'on' : ''} aria-label="Show front of card" aria-pressed={side === 'front'} onClick={() => setSide('front')}>Front</button>
@@ -217,7 +227,8 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           </div>
         )}
 
-        <div className="detail-share-row"><ShareCardButton card={card} price={latest} imageUrl={img} /></div>
+        <p className="muted small">{rightsNotice(card.category, rights?.attribution_text)}</p>
+        <div className="detail-share-row"><ShareCardButton card={card} price={latest} imageUrl={rights && canDisplayImage({ ...rights, category: card.category }, 'share') ? img : null} /></div>
         {(onSell || onListings) && (
           <div className="mkt-actions detail-marketplace-actions">
             {onListings && <button type="button" className="btn-ghost" onClick={onListings}>Marketplace listings for this card</button>}

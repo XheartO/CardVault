@@ -6,6 +6,7 @@ import {
   founderAdminModerateListing, founderAdminResolveReport,
   founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
   founderScanCalibrationRefresh, founderRiskShadowOverview,
+  founderRightsOverview, founderRightsSetKillSwitch,
 } from './supabase.js'
 import { entitlementLabel } from './founderAdmin.js'
 import { calibrationLabel, bucketLabel } from './scanCalibration.js'
@@ -28,6 +29,7 @@ export default function FounderAdmin() {
   const [learning, setLearning] = useState(null)
   const [pendingExemplars, setPendingExemplars] = useState([])
   const [riskShadow, setRiskShadow] = useState(null)
+  const [rights, setRights] = useState(null)
 
   const load = useCallback(async (q = query) => {
     const [ov, found] = await Promise.all([
@@ -38,6 +40,7 @@ export default function FounderAdmin() {
     founderScannerLearningStats().then(setLearning).catch(() => {})
     founderExemplarList('pending_review', 20).then((r) => setPendingExemplars(Array.isArray(r) ? r : [])).catch(() => {})
     founderRiskShadowOverview(20).then(setRiskShadow).catch(() => {})
+    founderRightsOverview().then(setRights).catch(() => {})
     setUsers(found?.users || [])
     setLimit(String(ov?.config?.beta_member_limit ?? ''))
     setInviteOnly(Boolean(ov?.config?.invite_only))
@@ -202,6 +205,59 @@ export default function FounderAdmin() {
             && <p className="muted">No shadow observations yet.</p>}
         </>
       ) : <p className="muted">Risk shadow stats unavailable.</p>}
+
+      <h3>Image rights (T0–T4)</h3>
+      <p className="muted small">
+        Identification, catalog images, and prices are free forever;
+        paid plans charge only for services around cards. Public/share
+        surfaces render T0/T1 only, beta T0–T3, T4 quarantine hidden.
+        Kill-switch hides a whole category/source slice everywhere
+        except internal QA, in one action.
+      </p>
+      {rights ? (
+        <>
+          <div className="founder-admin-counts" aria-label="Rights tier counts">
+            {['T0','T1','T2','T3','T4'].map((t) => (
+              <span key={t}><b>{rights.tiers?.[t] ?? 0}</b>{t}</span>
+            ))}
+            {['public','beta','hidden'].map((sc) => (
+              <span key={sc}><b>{rights.scopes?.[sc] ?? 0}</b>{sc}</span>
+            ))}
+          </div>
+          {(rights.by_category || []).map((row) => {
+            const sw = (rights.kill_switches || []).find(
+              (k) => k.scope_type === 'category' && k.scope_value === row.category)
+            const hidden = Boolean(sw?.hidden)
+            return (
+              <div key={row.category} className="founder-admin-row">
+                <span>{row.category}: {row.total} images · T1 {row.t1} · T3 {row.t3} · T4 {row.t4}{hidden ? ' · KILL-SWITCHED' : ''}</span>
+                <button type="button" className="btn-ghost" disabled={!!busy}
+                  onClick={() => run(hidden ? `Unhide ${row.category}` : `Kill-switch ${row.category}`,
+                    () => founderRightsSetKillSwitch('category', row.category, !hidden, reason),
+                    hidden ? null : `Hide ALL ${row.category} catalog images from every non-internal surface?`)}>
+                  {hidden ? 'Unhide category' : 'Kill-switch category'}
+                </button>
+              </div>
+            )
+          })}
+          {(rights.by_source || []).filter((r) => r.n >= 100).map((row) => {
+            const sw = (rights.kill_switches || []).find(
+              (k) => k.scope_type === 'source_name' && k.scope_value === row.source_name)
+            const hidden = Boolean(sw?.hidden)
+            return (
+              <div key={row.source_name} className="founder-admin-row">
+                <span>source {row.source_name}: {row.n}{hidden ? ' · KILL-SWITCHED' : ''}</span>
+                <button type="button" className="btn-ghost" disabled={!!busy}
+                  onClick={() => run(hidden ? `Unhide source ${row.source_name}` : `Kill-switch source ${row.source_name}`,
+                    () => founderRightsSetKillSwitch('source_name', row.source_name, !hidden, reason),
+                    hidden ? null : `Hide ALL images from source ${row.source_name}?`)}>
+                  {hidden ? 'Unhide source' : 'Kill-switch source'}
+                </button>
+              </div>
+            )
+          })}
+        </>
+      ) : <p className="muted">Rights overview unavailable (migration 0046).</p>}
 
       <h3>Accounts</h3>
       <div className="founder-admin-row">

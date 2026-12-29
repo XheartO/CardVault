@@ -12,7 +12,7 @@ export function legalRouteFromPath(pathname = '') {
   return LEGAL_ROUTES[pathname.replace(/\/+$/, '') || '/'] || null
 }
 
-const UPDATED = 'December 21, 2026'
+const UPDATED = 'December 29, 2026'
 const SUPPORT_EMAIL = 'support@iridesmint.com'
 
 function Shell({ title, children }) {
@@ -102,6 +102,13 @@ export default function LegalPage({ page }) {
       <p>We review notices promptly, may remove or disable access to identified material, and may terminate repeat infringers. User scan photos are private by default and are not used as public catalog images without separate permission.</p>
       <h2>Attribution</h2>
       <p>Card data and pricing may come from structured community and commercial sources, including Scryfall, TCGdex, Lorcast, YGOPRODeck, and CardSight. Source attribution does not imply endorsement by those services or by the underlying rights holders.</p>
+      <h2>Game-specific notices</h2>
+      <p>Magic: The Gathering — Unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+      <p>Disney Lorcana — this content uses trademarks and/or copyrights associated with Disney Lorcana TCG, used under Ravensburger’s Community Code. IridesMint is expressly prohibited from charging you to use or access this content. Not published or endorsed by Disney or Ravensburger.</p>
+      <p>Flesh and Blood — © Legend Story Studios. Flesh and Blood™ is a trademark of Legend Story Studios. IridesMint is not affiliated with or endorsed by Legend Story Studios.</p>
+      <p>All other card names, artwork, and marks belong to their respective owners. IridesMint is unofficial and not endorsed by them; images are shown for identification of physical cards.</p>
+      <h2>Free identification</h2>
+      <p>Card identification, catalog images, and prices are free forever. Any future paid plans charge only for services around cards (such as seller tools, alerts, and marketplace services), never for access to identification, images, or prices.</p>
     </Shell>
   )
 }

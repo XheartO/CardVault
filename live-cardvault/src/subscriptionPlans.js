@@ -1,5 +1,11 @@
 // IridesMint subscription layout — DRAFT prices for Travis's approval.
 // No checkout, payment, or fees exist yet (licensing/counsel gate). Beta is free.
+// Monetization rule (Travis, Dec 29, 2026): identification, catalog
+// images, and prices are FREE FOREVER. Paid plans charge only for
+// services around cards (seller tools, alerts, marketplace services,
+// analytics) — never for identification/images/prices. Enforced in
+// src/rights.js + migration 0046 (paid surfaces also auto-exclude
+// Magic/Lorcana/FaB/Pokemon/SWU catalog images).
 export const SUBSCRIPTION_PLANS = [
   {
     id: 'free', name: 'Free', tagline: 'Start scanning',
@@ -7,7 +13,8 @@ export const SUBSCRIPTION_PLANS = [
     features: [
       'Scan & identify cards, front and back',
       'Scan-only collection (honest values, no catalog inflation)',
-      'Raw price estimates with source + age',
+      'Raw price estimates with source + age — prices free forever',
+      'Full Raw → PSA 10 exact-grade price ladder (free forever)',
       'Marketplace invite beta: buy, sell, offers, ratings',
       'Season Zero packs, XP and badges',
     ],
@@ -17,7 +24,6 @@ export const SUBSCRIPTION_PLANS = [
     monthly: 7.99, yearly: 79.99,
     features: [
       'Everything in Free',
-      'Full Raw → PSA 10 exact-grade price ladder',
       'Price history charts; wishlist price-drop alerts (planned)',
       'Bulk scan sessions; offline queue priority (planned)',
       'Collection analytics: value change, set completion, top movers',
@@ -43,7 +49,7 @@ export const COMPARISON_ROWS = [
   ['Card scanning & ID', true, true, true],
   ['Scan-only honest collection', true, true, true],
   ['Raw price estimates', true, true, true],
-  ['Raw → PSA 10 grade ladder', false, true, true],
+  ['Raw → PSA 10 grade ladder (free forever)', true, true, true],
   ['Price history (drop alerts planned)', false, true, true],
   ['Bulk scan + offline queue', 'Basic', true, true],
   ['Collection analytics', 'Basic', true, 'Advanced'],

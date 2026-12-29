@@ -10,6 +10,7 @@ import { Browser } from '@capacitor/browser'
 import { parseAuthRedirect, parseNativeAuthUrl, authRedirectUrl, stripAuthParams, shouldAdoptAuthSession } from './authRedirect.js'
 import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
 import { normalizeUserQuery, rankProfiles } from './userLookup.js'
+import { canDisplayImage, effectiveRights } from './rights.js'
 
 export const BASE = import.meta.env.VITE_SUPABASE_URL
 export const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -216,22 +217,56 @@ export async function getCardsByCategory(slug, { rookie = false, order = 'new', 
   return data || []
 }
 
-/** Front photos for many cards in one request: { cardId: url }. */
-export async function getFrontImages(ids) {
+// ---- Rights gating (0046): T0/T1 public, T0-T3 beta, T4 hidden ----
+// Kill switches are Founder-controlled per category/source/tier and
+// cached briefly; a failed fetch fails closed to tier/scope rules
+// only (never opens T4/public scope).
+let killSwitchCache = null
+let killSwitchAt = 0
+export async function getRightsKillSwitches() {
+  if (killSwitchCache && Date.now() - killSwitchAt < 60_000) return killSwitchCache
+  try {
+    const { data } = await api('/rights_kill_switches?select=scope_type,scope_value,hidden&hidden=eq.true')
+    killSwitchCache = data || []
+  } catch { killSwitchCache = killSwitchCache || [] }
+  killSwitchAt = Date.now()
+  return killSwitchCache
+}
+
+const RIGHTS_COLS = 'rights_tier,display_scope,source_name,attribution_text,rights_reviewed_at,source,side'
+function gatedRow(row, surface, killSwitches, category) {
+  if (!row) return null
+  const image = effectiveRights(
+    { ...row, category: category || row.category || row.cards?.category })
+  return canDisplayImage(image, surface, killSwitches) ? { ...row, ...image } : null
+}
+
+/** Front photos for many cards in one request: { cardId: url }.
+ * Rights-gated (0046): T4/quarantine and kill-switched slices are
+ * omitted so callers render their placeholder tile. */
+export async function getFrontImages(ids, surface = 'beta') {
   if (!ids.length) return {}
-  const { data } = await api(`/card_images?select=card_id,storage_path&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length}`)
+  const [{ data }, killSwitches] = await Promise.all([
+    api(`/card_images?select=card_id,storage_path,${RIGHTS_COLS},cards(category)&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length * 2}`),
+    getRightsKillSwitches(),
+  ])
   const out = {}
-  for (const r of data || []) if (!out[r.card_id]) out[r.card_id] = imageUrl(r.storage_path)
+  for (const r of data || []) {
+    if (!out[r.card_id] && gatedRow(r, surface, killSwitches)) {
+      out[r.card_id] = imageUrl(r.storage_path)
+    }
+  }
   return out
 }
 
-/** First front image among a list of card ids (one call). */
-export async function getFirstImageForCardIds(ids) {
+/** First rights-cleared front image among a list of card ids. */
+export async function getFirstImageForCardIds(ids, surface = 'beta') {
   if (!ids.length) return null
-  const { data } = await api(
-    `/card_images?select=storage_path,card_id&card_id=in.(${ids.join(',')})&side=eq.front&limit=1`,
-  )
-  return data?.[0] || null
+  const [{ data }, killSwitches] = await Promise.all([
+    api(`/card_images?select=storage_path,card_id,${RIGHTS_COLS},cards(category)&card_id=in.(${ids.join(',')})&side=eq.front&limit=${ids.length}`),
+    getRightsKillSwitches(),
+  ])
+  return (data || []).find((r) => gatedRow(r, surface, killSwitches)) || null
 }
 
 export async function getCardById(cardId) {
@@ -244,16 +279,31 @@ export async function getSetById(setId) {
   return data?.[0] || null
 }
 
-export async function getCardImage(cardId) {
-  const { data } = await api(`/card_images?select=storage_path,side,source&card_id=eq.${cardId}&side=eq.front&limit=1`)
-  return data?.[0] || null
+export async function getCardImage(cardId, surface = 'beta', category = null) {
+  const [{ data }, killSwitches] = await Promise.all([
+    api(`/card_images?select=storage_path,side,source,${RIGHTS_COLS},cards(category)&card_id=eq.${cardId}&side=eq.front&limit=1`),
+    getRightsKillSwitches(),
+  ])
+  const row = data?.[0] || null
+  if (!row) return null
+  // Keep rights metadata reachable for attribution/share decisions
+  // even when the art itself is gated on this surface.
+  const cleared = gatedRow(row, surface, killSwitches, category)
+  if (cleared) return cleared
+  const eff = effectiveRights(
+    { ...row, category: category || row.cards?.category })
+  return { ...row, ...eff, storage_path: null, rights_gated: true }
 }
 
 /** Back of the card, display only. Backs carry no embedding and are never used
- * for matching. Returns null when no back has been added yet. */
-export async function getCardBackImage(cardId) {
-  const { data } = await api(`/card_images?select=storage_path,source&card_id=eq.${cardId}&side=eq.back&limit=1`)
-  return data?.[0] || null
+ * for matching. Returns null when no back has been added yet or the
+ * back is rights-gated (T4/kill-switch) on this surface. */
+export async function getCardBackImage(cardId, surface = 'beta', category = null) {
+  const [{ data }, killSwitches] = await Promise.all([
+    api(`/card_images?select=storage_path,source,${RIGHTS_COLS},cards(category)&card_id=eq.${cardId}&side=eq.back&limit=1`),
+    getRightsKillSwitches(),
+  ])
+  return gatedRow(data?.[0] || null, surface, killSwitches, category)
 }
 
 export function imageUrl(storagePath) {
@@ -1524,6 +1574,13 @@ export const founderRiskShadowOverview = (limit = 50) =>
   rpcJson('founder_risk_shadow_overview', { p_limit: limit })
 
 export const founderAdminOverview = () => rpcJson('founder_admin_overview')
+// Rights tiers + kill-switch (0046; Founder-only server-side)
+export const founderRightsOverview = () => rpcJson('founder_rights_overview')
+export const founderRightsSetKillSwitch = (scopeType, scopeValue, hidden, reason) =>
+  rpcJson('founder_rights_set_kill_switch', {
+    p_scope_type: scopeType, p_scope_value: scopeValue,
+    p_hidden: hidden, p_reason: reason,
+  })
 export const founderScannerLearningStats = () => rpcJson('founder_scanner_learning_stats')
 export const founderExemplarList = (status = 'pending_review', limit = 20) =>
   rpcJson('founder_exemplar_list', { p_status: status, p_limit: limit })
