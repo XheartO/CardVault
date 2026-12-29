@@ -223,25 +223,48 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     return () => clearTimeout(t)
   }, [phase, session, topCards, ocrCard, combined, setId, priceDataByCard]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const camGenRef = useRef(0)
+  function attachStream() {
+    const video = videoRef.current
+    const stream = streamRef.current
+    if (!video || !stream) return
+    if (video.srcObject !== stream) video.srcObject = stream
+    video.play?.().catch(() => {})
+  }
   async function startCamera() {
     setCamError('')
+    const gen = ++camGenRef.current
     streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false,
       })
+      if (gen !== camGenRef.current) { stream.getTracks().forEach((t) => t.stop()); return }
       streamRef.current = stream
-      if (videoRef.current) videoRef.current.srcObject = stream
+      // The <video> may not be mounted yet (returning from result/detail/
+      // save screens calls startCamera in the same tick as setPhase), so
+      // this attach can miss; the effect below re-attaches on mount.
+      attachStream()
     } catch (e) {
-      setCamError(`Camera unavailable: ${e.name === 'NotAllowedError' ? 'permission denied — allow camera access and retry, or upload a photo instead.' : e.message}`)
+      if (gen === camGenRef.current) {
+        setCamError(`Camera unavailable: ${e.name === 'NotAllowedError' ? 'permission denied — allow camera access and retry, or upload a photo instead.' : e.message}`)
+      }
     }
   }
 
   useEffect(() => {
     startCamera()
-    return () => streamRef.current?.getTracks().forEach((t) => t.stop())
-  }, [])
+    return () => { camGenRef.current += 1; streamRef.current?.getTracks().forEach((t) => t.stop()) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Re-attach the live stream whenever the viewfinder (re)mounts: after
+  // save-return, rescan, retry-after-error, and bulk -> single switches
+  // the <video> is a fresh element with no srcObject.
+  useEffect(() => {
+    if (phase === 'camera' && scanMode === 'single' && !camError) attachStream()
+  })
 
   // On-device frame guidance: sample only the guide area, twice a second.
   useEffect(() => {
