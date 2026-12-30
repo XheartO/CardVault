@@ -20,8 +20,8 @@ test('Spotlight pane participates in the shared back stack', () => {
   assert.match(app, /registerBackHandler\('app-home-pane', \(\) => setHomePane\('for-you'\)/)
 })
 
-test('Explore keeps top category carousel with counts, no Browse categories tiles', () => {
-  assert.match(explore, /<CategoryChips live=\{liveCatalog\.live\} cats=\{cats\} active=\{null\} onPick=\{openCategory\} \/>/)
+test('Explore top categories are 4x4 grid tiles with counts (Dec 30)', () => {
+  assert.match(explore, /<CategoryChips variant="grid" live=\{liveCatalog\.live\} cats=\{cats\} active=\{null\} onPick=\{openCategory\} \/>/)
   assert.doesNotMatch(explore, /Browse categories/)
   assert.doesNotMatch(explore, /CategoryTiles/)
 })

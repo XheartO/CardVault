@@ -263,7 +263,7 @@ export default function ExploreView({ onDetail, onOpenSet, onOpenProfile, initia
         </div>
       )}
       {!view && !searchResults && (pane === 'discover' || pane === 'categories') && (
-        <CategoryChips live={liveCatalog.live} cats={cats} active={null} onPick={openCategory} />
+        <CategoryChips variant="grid" live={liveCatalog.live} cats={cats} active={null} onPick={openCategory} />
       )}
       {searching && <p className="muted">Searching…</p>}
       {searchResults && (
