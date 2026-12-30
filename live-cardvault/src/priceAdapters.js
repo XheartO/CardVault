@@ -128,6 +128,12 @@ export async function fetchLivePrice(card, variant, fetchImpl = getJson) {
       detail: 'No no-key structured source; CardSight server lookup attempted next.' }] }
 }
 
+/** Digimon / Flesh and Blood exact-finish prices come from the
+ * PokéWallet free tier, server-side only (key is an Edge Function
+ * secret; gated disabled until Travis adds it — docs/POKEWALLET.md).
+ * Routing only: the browser never calls PokéWallet itself. */
+export { isPokeWalletCategory } from '../supabase/functions/pokewallet-price-lookup/pokewallet.js'
+
 /** True when the server price worker has an exact-ID structured source
  * for this card; otherwise the CardSight Edge Function handles the job. */
 export function hasStructuredPriceSource(card) {

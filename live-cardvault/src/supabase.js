@@ -602,6 +602,25 @@ export async function runCardSightPriceLookup(jobId) {
   return data
 }
 
+/** PokéWallet Digimon/FaB lookup runs server-side in the
+ * pokewallet-price-lookup Edge Function — free-tier key is a function
+ * secret, never in the client. Returns the completed job, or null
+ * when the function/secret is not configured yet so the caller can
+ * fall back honestly (stored observations / Price pending). */
+export async function runPokeWalletPriceLookup(jobId) {
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/functions/v1/pokewallet-price-lookup`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`,
+      'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId }),
+  })
+  const data = await res.json().catch(() => null)
+  if (res.status === 503 || res.status === 404) return null
+  if (!res.ok) throw new Error(data?.error || `PokéWallet lookup failed (${res.status})`)
+  return data
+}
+
 /** Founder-only CardSight usage (migration 0030). Throws for non-founders. */
 export async function getCardSightUsage() {
   const { data } = await api('/rpc/get_cardsight_usage', { method: 'POST', body: {} })

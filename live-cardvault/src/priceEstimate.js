@@ -48,6 +48,8 @@ export function friendlyPriceSource(source) {
     ygoprodeck: 'YGOPRODeck',
     'price_observations:latest': 'IridesMint daily snapshot',
     cardsight: 'eBay sales via CardSight',
+    'pokewallet:tcgplayer': 'TCGplayer via PokéWallet',
+    'pokewallet:cardmarket': 'Cardmarket via PokéWallet',
   }
   return map[s] || s
 }

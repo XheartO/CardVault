@@ -74,6 +74,11 @@ market source wired yet:
   sold listings or Google results is explicitly not used.
 - One Piece/Star Wars/FAB carry TCGplayer product IDs, but TCGplayer
   pricing needs an approved API key; TCGCSV is bulk-daily, not per-scan.
+- **PokéWallet (Dec 30, 2026): Digimon + Flesh and Blood exact-finish
+  prices are built on the free tier, single-card endpoint only, gated
+  disabled until Travis adds the free `POKEWALLET_API_KEY` Edge
+  Function secret** — see docs/POKEWALLET.md. Until then those
+  categories fall back to CardSight / honest Price pending.
 
 Until then those categories complete as `no_source` in ~1s and the UI
 shows stored observations or honest Price pending. LeBron #127 (0

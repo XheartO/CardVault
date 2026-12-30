@@ -9,7 +9,6 @@ import {
   priceLookupPollDelay, PRICE_LOOKUP_MAX_POLLS,
 } from './priceLookup.js'
 import { hasStructuredPriceSource, isPokeWalletCategory } from './priceAdapters.js'
-import { EMPTY_STATES } from './emptyStates.js'
 
 function Sparkline({ points, currency }) {
   if (!points || points.length < 2) return null
@@ -312,8 +311,8 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
       {summary.history.length === 1 && (
         <p className="price-estimate-note">Price history has one daily point so far; a trend line appears after more snapshots.</p>
       )}
-      {summary.history.length === 0 && (
-        <p className="price-estimate-note">{EMPTY_STATES.noPriceHistory}</p>
+      {summary.history.length === 0 && headline && (
+        <p className="price-estimate-note">No daily price-history points for this variant yet.</p>
       )}
     </section>
   )
