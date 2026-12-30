@@ -352,3 +352,17 @@ export function freshnessLabel(summary, now = Date.now()) {
   const months = Math.max(1, Math.round(days / 30))
   return `${band} · latest observation ${months} month${months === 1 ? '' : 's'} ago`
 }
+
+/** Value of a copy being saved, for the save chime (Travis Dec 29):
+ * graded copy = exact company+grade estimate only (pending = null,
+ * never raw/adjacent); ungraded = raw headline. Null plays base. */
+export function savedCardValue(data, { gradeCompany = null, grade = null } = {}) {
+  if (!data) return null
+  try {
+    const s = summarizePriceEstimate({
+      observations: data.observations, variants: data.variants, history: data.history,
+      selectedGradeCompany: gradeCompany || null, selectedGrade: grade || null,
+    })
+    return s.headline?.estimate ?? null
+  } catch { return null }
+}
