@@ -80,7 +80,7 @@ test('anonymous auto-signup is gone; existing guests secure in place', () => {
 
 test('gate covers create, login, Google, forgot, confirm, claim, recovery, sign-out', () => {
   for (const text of [
-    'Point. Scan. Know.', 'Members only', 'Create account', 'Log in',
+    'Point, shoot, slabracadabra.', 'Members only', 'Create account', 'Log in',
     'Continue with Google', 'Forgot password', 'Confirm your email',
     'Claim your username', 'Set a new password', 'Sign out',
   ]) assert.match(gate, new RegExp(text.replace('.', '\\.')))

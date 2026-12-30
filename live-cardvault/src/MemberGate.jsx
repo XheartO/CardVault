@@ -280,7 +280,7 @@ export default function MemberGate({
           <img className="member-brand-leaf" src={brandLeaf} alt="" width="54" height="72" />
           <div>
             <p className="member-wordmark"><span>Irides</span><span>Mint</span></p>
-            <p className="member-tagline">Point. Scan. Know.</p>
+            <p className="member-tagline">Point, shoot, slabracadabra.</p>
           </div>
         </div>
 

@@ -818,7 +818,7 @@ export default function App() {
       <div className="member-gate member-gate-loading" role="status" aria-label="Loading IridesMint">
         <img className="member-brand-leaf" src={brandLeaf} alt="" width="64" height="86" />
         <p className="member-wordmark"><span>Irides</span><span>Mint</span></p>
-        <p className="muted">Point. Scan. Know.</p>
+        <p className="muted">Point, shoot, slabracadabra.</p>
         <div className="spinner" aria-hidden="true" />
       </div>
     )
@@ -1525,7 +1525,7 @@ export default function App() {
                           {key === 'payment' && <p><b>No IridesMint payment yet.</b> Marketplace beta deals arrange payment between buyer and seller; IridesMint charges no fees and never holds money. Never enter card details in chat.</p>}
                           {key === 'seller' && (<><p><b>Marketplace invite beta is live.</b> List from your collection, a scan, or manual lookup — exact variant, seller photos required.</p><button type="button" className="btn-primary" onClick={() => openMarketplace('sell')}>Sell a card</button></>)}
                           {key === 'about' && (<>
-                            <p><b>IridesMint</b> — Point. Scan. Know. Version 1.0.0.</p>
+                            <p><b>IridesMint</b> — Point, shoot, slabracadabra. Version 1.0.0.</p>
                             <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
                           </>)}
                           {key === 'privacy' && <p>Read the <a href="/privacy">Privacy Policy</a>. Scan photos are private and purged after 90 days.</p>}
