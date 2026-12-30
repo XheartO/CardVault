@@ -626,7 +626,7 @@ export function itemFields({ holder, gradeCompany, grade, cert, condition, purch
 // completed scan session and that the card is that scan's identified /
 // top-3 / OCR-matched card, one copy per scan. Browsing a card in the
 // catalog can never inflate a collection.
-export async function saveToCollection({ cardId, scanSessionId, ...form }) {
+export async function saveToCollection({ cardId, scanSessionId, frontScanSessionId, backScanSessionId, ...form }) {
   if (!scanSessionId) throw new Error('Scan this card to add it to your collection.')
   const fields = itemFields({ ...form, quantity: 1 })
   await ensureAuth()
@@ -642,6 +642,10 @@ export async function saveToCollection({ cardId, scanSessionId, ...form }) {
       p_condition: fields.condition,
       p_purchase_price: fields.purchase_price,
       p_notes: fields.notes,
+      // 0048: link the user's front/back scan photos to the item and
+      // record saved_to_collection feedback + exemplars server-side.
+      p_front_scan_session_id: frontScanSessionId || null,
+      p_back_scan_session_id: backScanSessionId || null,
     },
   })
   return Array.isArray(data) ? (data[0] || null) : (data || null)
@@ -709,6 +713,27 @@ export async function signScanPhotos(urls) {
   for (const row of await res.json()) {
     if (!row.signedURL) continue
     for (const u of byPath[row.path] || []) out[u] = `${BASE}/storage/v1${row.signedURL}`
+  }
+  return out
+}
+
+/** Sign stored card-scans paths (collection user photos, 0048) for one
+ * hour. Returns { path: freshUrl }; paths that fail to sign are omitted
+ * so callers fall back to the catalog image. Owner-only: the bucket is
+ * private and storage RLS only allows signing your own folder. */
+export async function signScanPhotoPaths(paths) {
+  const unique = [...new Set((paths || []).filter(Boolean))]
+  if (!unique.length) return {}
+  const s = await ensureAuth()
+  const res = await fetch(`${BASE}/storage/v1/object/sign/card-scans`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 3600, paths: unique }),
+  })
+  if (!res.ok) return {}
+  const out = {}
+  for (const row of await res.json()) {
+    if (row.signedURL) out[row.path] = `${BASE}/storage/v1${row.signedURL}`
   }
   return out
 }

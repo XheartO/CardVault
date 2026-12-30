@@ -47,6 +47,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   const [combined, setCombined] = useState(null) // combineSideResults output
   const [pickedSessionId, setPickedSessionId] = useState(null)
   const [backPhotoUrl, setBackPhotoUrl] = useState(null)
+  const [backSessionId, setBackSessionId] = useState(null)
   const [priceDataByCard, setPriceDataByCard] = useState({})
   const [historyTick, setHistoryTick] = useState(0)
   const [viewing, setViewing] = useState(null) // { card, scanSessionId, photoUrl } opened from history / offline results
@@ -134,7 +135,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       startCamera()
     }, 1100)
   }
-  function resetSides() { setSideStep('front'); setFrontResult(null); setCombined(null); setPickedSessionId(null); setBackPhotoUrl(null) }
+  function resetSides() { setSideStep('front'); setFrontResult(null); setCombined(null); setPickedSessionId(null); setBackPhotoUrl(null); setBackSessionId(null) }
   async function openFromHistory(cardId) {
     const card = await getCardById(cardId).catch(() => null)
     if (card) setViewing({ card, scanSessionId: null, photoUrl: null })
@@ -340,6 +341,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
         const back = await runSession(photoUrl, setId, { deferResult: true })
         if (back?.session?.status === 'failed') { setPhase('failed'); return }
         setBackPhotoUrl(back.session.photo_url || photoUrl)
+        setBackSessionId(back.session.id)
         const both = combineSideResults(frontResult, back)
         setCombined(both)
         setSession(frontResult.session)
@@ -468,7 +470,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
     )
     const rejectNone = () => { logFeedback('rejected_none'); setPhase('camera'); setSession(null); setTopCards([]); setDisagreeCard(null); setOcrCard(null); resetSides(); startCamera() }
     if (picked) {
-      return (<>{savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}<CardDetail card={picked} match={{ confidence: combined?.confidence ?? session.confidence, ocr }} scanSessionId={pickedSessionId || session.id} onBack={() => setPicked(null)} onSaved={onSaved} onScanSaved={handleScanSaved} /></>)
+      return (<>{savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}<CardDetail card={picked} match={{ confidence: combined?.confidence ?? session.confidence, ocr }} scanSessionId={pickedSessionId || session.id} scanPhotos={{ front: { sessionId: frontResult?.session?.id || session.id, url: frontResult?.session?.photo_url || session.photo_url }, back: backSessionId ? { sessionId: backSessionId, url: backPhotoUrl } : null }} onBack={() => setPicked(null)} onSaved={onSaved} onScanSaved={handleScanSaved} /></>)
     }
     return (
       <div className="scan-result scan-result-clean">

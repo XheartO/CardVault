@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
-  saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder,
+  saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder, signScanPhotoPaths,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
 import Icon from './Icon'
@@ -11,6 +11,7 @@ import { recordScanFeedback } from './features/scanfeedback/feedback'
 import PriceEstimate from './PriceEstimate.jsx'
 import { unlockIdentifySound } from './identifySound.js'
 import { canDisplayImage, rightsNotice, IMAGE_UNAVAILABLE_LABEL } from './rights.js'
+import { collectionPhotoPaths, detailPhoto, COLLECTION_USER_PHOTO_MARKER } from './collectionPhotos.js'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -63,7 +64,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onScanSaved, onItemChanged, scanSessionId, onSell, onListings }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onScanSaved, onItemChanged, scanSessionId, scanPhotos, onSell, onListings }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -82,6 +83,10 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   const [side, setSide] = useState('front')
   const [rights, setRights] = useState(null) // 0046 tier/scope for attribution + share gating
   const [detailPane, setDetailPane] = useState('overview') // overview | sales | details
+  // Owner's own scan photos (0048): signed fresh from the item's stored
+  // private paths; before saving, the just-scanned photo URLs passed in.
+  const [userFront, setUserFront] = useState(scanPhotos?.front?.url || null)
+  const [userBack, setUserBack] = useState(scanPhotos?.back?.url || null)
 
   useEffect(() => {
     let live = true
@@ -97,6 +102,14 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     }).catch(() => {})
     getCardBackImage(card.id, 'beta', card.category).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
     if (!priceLoaded) getLatestPrice(card.id).then((p) => { if (live) { setLatest(p); setPriceLoaded(true) } })
+    const paths = collectionPhotoPaths(collectionItem)
+    if (paths.front || paths.back) {
+      signScanPhotoPaths([paths.front, paths.back]).then((signed) => {
+        if (!live) return
+        if (paths.front && signed[paths.front]) setUserFront(signed[paths.front])
+        if (paths.back && signed[paths.back]) setUserBack(signed[paths.back])
+      }).catch(() => {})
+    }
     return () => { live = false }
   }, [card.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,8 +167,15 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         if (onItemChanged) onItemChanged({ ...collectionItem, ...row })
         setSavedMsg('Changes saved.')
       } else {
-        await saveToCollection({ cardId: card.id, scanSessionId, ...form })
-        if (scanSessionId) recordScanFeedback({ sessionId: scanSessionId, action: 'saved_to_collection', cardId: card.id, slabbed: form.gradeCompany ? true : undefined })
+        await saveToCollection({
+          cardId: card.id, scanSessionId,
+          frontScanSessionId: scanPhotos?.front?.sessionId || null,
+          backScanSessionId: scanPhotos?.back?.sessionId || null,
+          ...form,
+        })
+        // Server already recorded feedback + exemplars in the save
+        // transaction (0048); this awaited call is an idempotent belt.
+        if (scanSessionId) await recordScanFeedback({ sessionId: scanSessionId, action: 'saved_to_collection', cardId: card.id, slabbed: form.gradeCompany ? true : undefined })
         setSavedMsg('Saved to your collection.')
       }
       setSaveOpen(false)
@@ -188,13 +208,22 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   return (
     <div className="detail">
       {/* Photo fills the top */}
-      <div className="detail-photo">
-        {side === 'back' && back
-          ? <img src={back} alt={`Back of ${card.subject_name || card.name || 'card'}`} onError={() => { setBack(null); setSide('front') }} />
-          : img
-            ? <img src={img} alt={card.subject_name || card.name || 'Card'} />
-            : <div className="detail-photo-missing">{rights?.rights_gated ? IMAGE_UNAVAILABLE_LABEL : 'No reference photo'}</div>}
-        {back && (
+      <div className="detail-photo" data-collection-photo={COLLECTION_USER_PHOTO_MARKER}>
+        {(() => {
+          const shown = side === 'back'
+            ? detailPhoto({ userUrl: userBack, catalogUrl: back })
+            : detailPhoto({ userUrl: userFront, catalogUrl: img })
+          if (!shown.url) return <div className="detail-photo-missing">{rights?.rights_gated ? IMAGE_UNAVAILABLE_LABEL : 'No reference photo'}</div>
+          return (<>
+            <img src={shown.url} alt={`${side === 'back' ? 'Back of ' : ''}${card.subject_name || card.name || 'card'}`}
+              onError={() => {
+                if (shown.isUserPhoto) { if (side === 'back') setUserBack(null); else setUserFront(null) }
+                else if (side === 'back') { setBack(null); setSide('front') }
+              }} />
+            {shown.isUserPhoto && <span className="your-photo-badge">Your photo</span>}
+          </>)
+        })()}
+        {(back || userBack) && (
           <div className="flip-toggle" role="group" aria-label="Card side">
             <button className={side === 'front' ? 'on' : ''} aria-label="Show front of card" aria-pressed={side === 'front'} onClick={() => setSide('front')}>Front</button>
             <button className={side === 'back' ? 'on' : ''} aria-label="Show back of card" aria-pressed={side === 'back'} onClick={() => setSide('back')}>Back</button>

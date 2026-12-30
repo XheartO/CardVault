@@ -179,7 +179,7 @@ export default function BulkScan({ setId, onSaved }) {
     let saved = 0
     const failed = []
     for (const r of chosen) {
-      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1; recordScanFeedback({ sessionId: r.sessionId, action: 'saved_to_collection', cardId: r.card.id }) }
+      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1; await recordScanFeedback({ sessionId: r.sessionId, action: 'saved_to_collection', cardId: r.card.id }) }
       catch (err) { failed.push(err.message) }
     }
     setSaving(false)

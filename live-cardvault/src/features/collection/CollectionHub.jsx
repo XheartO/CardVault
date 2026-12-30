@@ -5,7 +5,7 @@
 // Local-only (this browser): wishlist, price alerts, daily value snapshots.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  getSets, countCardsInSet, getCardsForSet, getFrontImages, getLatestPrices,
+  getSets, countCardsInSet, getCardsForSet, getFrontImages, getLatestPrices, signScanPhotoPaths,
   getSales, displaySetName, cardNumberSort, fmtPrice, fmtDate,
 } from '../../supabase.js'
 import {
@@ -17,6 +17,7 @@ import {
   getPriceAlerts, addPriceAlert, removePriceAlert, evaluatePriceAlerts,
 } from './intelligence.js'
 import './collection.css'
+import { collectionPhotoPaths } from '../../collectionPhotos.js'
 import { SetHeatMap } from '../dec18/Dec18.jsx'
 import { wishlistDropAlertInputs, snapshotDelta } from '../dec18/dec18.js'
 
@@ -33,6 +34,7 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
   const [openSetId, setOpenSetId] = useState(null)
   const [setCards, setSetCards] = useState({}) // setId -> catalog rows
   const [fronts, setFronts] = useState({}) // cardId -> image url
+  const [userFronts, setUserFronts] = useState({}) // cardId -> owner's scan photo url (0048)
   const [wishlist, setWishlist] = useState(() => getWishlist())
   const [snapshots, setSnapshots] = useState(() => getValueSnapshots())
   const [salesByCard, setSalesByCard] = useState(null)
@@ -93,6 +95,26 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownedSetKey])
+
+  // Owner's own scan photos for owned tiles (0048), catalog as fallback.
+  const userPhotoKey = items.map((i) => collectionPhotoPaths(i).front || '').join(',')
+  useEffect(() => {
+    const paths = items.map((i) => collectionPhotoPaths(i).front).filter(Boolean)
+    if (!paths.length) return
+    let live = true
+    signScanPhotoPaths(paths).then((signed) => {
+      if (!live) return
+      const byCard = {}
+      for (const it of items) {
+        const path = collectionPhotoPaths(it).front
+        const cid = cardIdOf(it)
+        if (path && signed[path] && cid != null && !byCard[cid]) byCard[cid] = signed[path]
+      }
+      setUserFronts(byCard)
+    }).catch(() => {})
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userPhotoKey])
 
   // Keep the wishlist in sync if another lane/component changes it.
   useEffect(() => {
@@ -402,8 +424,8 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
                           aria-label={`${cardLabel(card, card.id)} — ${isOwned ? 'owned, view card' : wished ? 'wishlisted, tap to remove' : 'missing, tap to wishlist'}`}
                           onClick={() => (isOwned ? onDetail?.(card) : toggleWishlist(card, group))}
                         >
-                          {fronts[card.id]
-                            ? <img src={fronts[card.id]} alt="" loading="lazy" />
+                          {(isOwned && userFronts[card.id]) || fronts[card.id]
+                            ? <img src={(isOwned && userFronts[card.id]) || fronts[card.id]} alt="" loading="lazy" />
                             : <span className="ch-tile-ph">#{card.card_number ?? '—'}</span>}
                           <span className="ch-tile-name">{cardLabel(card, card.id)}</span>
                           <span className="ch-tile-state">{isOwned ? '✓ Owned' : wished ? '♥ Wishlisted' : 'Missing'}</span>

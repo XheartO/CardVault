@@ -9,9 +9,10 @@ import {
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
   updateProfile, uploadAvatar, uploadCover, getCurrentUser, getAuthSettings,
   secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
-  deleteCollectionItems, signScanPhotos, getUnreadCount, recordRiskSignals,
+  deleteCollectionItems, signScanPhotos, signScanPhotoPaths, getUnreadCount, recordRiskSignals,
 } from './supabase'
 import { reportRiskSignals } from './riskSignals.js'
+import { collectionPhotoPaths } from './collectionPhotos.js'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
 import { PublicProgress, UnlockToast, syncProgress } from './Progress'
@@ -239,7 +240,7 @@ export default function App() {
   const [collPriceFilter, setCollPriceFilter] = useState('All prices')
   const [collectionPane, setCollectionPane] = useState('cards') // cards | packs | insights | engage
   const [addMenu, setAddMenu] = useState(false)
-  const [scanPhotos, setScanPhotos] = useState({}) // card_id -> user's scan photo_url
+  const [scanPhotos, setScanPhotos] = useState({}) // collection item id -> owner's scan photo_url (0048)
   const [lookup, setLookup] = useState({ setId: '', number: '' })
   const [lookupResult, setLookupResult] = useState(null)
   const [lookupMsg, setLookupMsg] = useState('')
@@ -674,17 +675,31 @@ export default function App() {
         : null
     }
     setCollPrices(itemPrices)
-    // Own photos: a scan session that identified this card carries the photo
-    // the user actually took. Newest session wins; otherwise the tile falls
-    // back to the reference image.
-    const hist = await getScanHistory(100).catch(() => [])
-    const photos = {}
-    for (const h of hist) {
-      if (h.identified_card_id && h.photo_url && !photos[h.identified_card_id]) photos[h.identified_card_id] = h.photo_url
+    // Own photos (0048): each item carries the private path of the photo
+    // the user actually scanned for that copy — sign those. Items saved
+    // before 0048 without a stored path fall back to the newest scan
+    // session that identified the card; otherwise the reference image.
+    const signedPaths = await signScanPhotoPaths(
+      items.map((it) => collectionPhotoPaths(it).front)).catch(() => ({}))
+    const byItem = {}
+    for (const it of items) {
+      const path = collectionPhotoPaths(it).front
+      if (path && signedPaths[path]) byItem[it.id] = signedPaths[path]
     }
-    const fresh = await signScanPhotos(Object.values(photos)).catch(() => ({}))
-    // A photo that can't be re-signed is dropped so the reference image shows.
-    setScanPhotos(Object.fromEntries(Object.entries(photos).filter(([, u]) => fresh[u]).map(([id, u]) => [id, fresh[u]])))
+    if (items.some((it) => !byItem[it.id])) {
+      const hist = await getScanHistory(100).catch(() => [])
+      const photos = {}
+      for (const h of hist) {
+        if (h.identified_card_id && h.photo_url && !photos[h.identified_card_id]) photos[h.identified_card_id] = h.photo_url
+      }
+      const fresh = await signScanPhotos(Object.values(photos)).catch(() => ({}))
+      for (const it of items) {
+        if (!byItem[it.id] && photos[it.card_id] && fresh[photos[it.card_id]]) {
+          byItem[it.id] = fresh[photos[it.card_id]]
+        }
+      }
+    }
+    setScanPhotos(byItem)
   }
   useEffect(() => { if (memberReady && (tab === 'home' || tab === 'collection' || tab === 'profile')) refreshCollection().catch(() => {}) }, [memberReady, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1222,7 +1237,7 @@ export default function App() {
             )}
             <SegmentedTabs label="Collection sections" value={collectionPane} onChange={setCollectionPane} options={[['cards', 'Cards'], ['packs', 'Packs'], ['insights', 'Insights'], ['engage', 'Engage']]} />
             {collectionPane === 'packs' && <SeasonZeroPacks />}
-            {collectionPane === 'insights' && <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; setDetail({ card: c || card }) }} />}
+            {collectionPane === 'insights' && <CollectionHub collection={collection} prices={collPrices} onDetail={async (card) => { const c = card?.subject_name && card?.set_id && !card?.category ? await getCardById(card.id).catch(() => card) : card; const item = (collection || []).find((it) => String(it.card_id) === String(card.id)); setDetail({ card: c || card, collectionItem: item || null }) }} />}
             {collectionPane === 'engage' && <EngageHub collection={collection} onDetail={(card) => setDetail({ card })} />}
             {collectionPane === 'cards' && collFolder !== 'sets' && (
               <>
@@ -1317,8 +1332,8 @@ export default function App() {
                   const p = collPrices[it.id]
                   return (
                     <button key={it.id} className={selected?.has(it.id) ? 'result-row picked' : 'result-row'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
-                      {scanPhotos[it.card_id]
-                        ? <img className="result-thumb" src={scanPhotos[it.card_id]} alt="" />
+                      {scanPhotos[it.id]
+                        ? <img className="result-thumb" src={scanPhotos[it.id]} alt="" />
                         : <CardThumb cardId={it.card_id} className="result-thumb" />}
                       <span>#{c.card_number} {c.subject_name || c.name}{it.grade_company && it.grade ? ` · ${it.grade_company} ${it.grade}` : ''}{it.quantity > 1 ? ` · ×${it.quantity}` : ''}<br />
                         <span className="muted">{p?.sale_price ? `Est. ${it.grade_company && it.grade ? `${it.grade_company} ${it.grade}` : 'raw'} ${fmtPrice(p.sale_price)}` : 'Exact-grade price pending'}</span></span>
@@ -1335,8 +1350,8 @@ export default function App() {
                   return (
                     <button key={it.id} className={selected?.has(it.id) ? 'coll-tile picked' : 'coll-tile'} aria-pressed={selected ? selected.has(it.id) : undefined} onClick={() => openItem(it)}>
                       <span className="coll-img-wrap">
-                        {scanPhotos[it.card_id]
-                          ? <img className="coll-img" src={scanPhotos[it.card_id]} alt="" />
+                        {scanPhotos[it.id]
+                          ? <img className="coll-img" src={scanPhotos[it.id]} alt="" />
                           : <CardThumb cardId={it.card_id} className="coll-img" />}
                       </span>
                       <span className="coll-set">{c.set_name || ''}</span>
