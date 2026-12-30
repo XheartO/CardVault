@@ -1541,9 +1541,9 @@ export default function App() {
                           {key === 'seller' && (<><p><b>Marketplace invite beta is live.</b> List from your collection, a scan, or manual lookup — exact variant, seller photos required.</p><button type="button" className="btn-primary" onClick={() => openMarketplace('sell')}>Sell a card</button></>)}
                           {key === 'about' && (<>
                             <p><b>IridesMint</b> — Point, shoot, slabracadabra. Version 1.0.0.</p>
-                            <p>Scan photos are private to your account and are purged after 90 days. Purchase prices and private notes are never shown on public profiles.</p>
+                            <p>Scan photos are private to your account and are purged after 90 days, except photos of cards in your collection, kept while the card stays there. Purchase prices and private notes are never shown on public profiles.</p>
                           </>)}
-                          {key === 'privacy' && <p>Read the <a href="/privacy">Privacy Policy</a>. Scan photos are private and purged after 90 days.</p>}
+                          {key === 'privacy' && <p>Read the <a href="/privacy">Privacy Policy</a>. Scan photos are private and purged after 90 days, except collection photos kept while the card stays in your collection.</p>}
                           {key === 'terms' && <p>Read the <a href="/terms">Terms of Use</a>. Season Zero is a beta; catalog and prices are still growing.</p>}
                           {key === 'support' && <p>Get help on the <a href="/support">Support page</a> or email support@iridesmint.com.</p>}
                           {key === 'delete-account' && <p>See <a href="/delete-account">Delete account</a> for how to permanently delete your account and personal data.</p>}
