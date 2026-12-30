@@ -72,10 +72,15 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
 }
 
 // ---- 3. Explore category chips with real live counts ----
-export function CategoryChips({ cats, active, onPick, live }) {
+export function CategoryChips({ cats, active, onPick, live, variant }) {
   if (!cats?.length) return null
+  // Dec 30 (Travis): Home shows all 16 categories as a 4x4 grid of small
+  // tiles; Explore keeps the horizontal chip carousel. Inline styles so
+  // the grid cannot be lost to a stale CSS bundle.
+  const grid = variant === 'grid'
   return (
-    <div className="d18-chips" role="list" aria-label="Categories by card count">
+    <div className="d18-chips" role="list" aria-label="Categories by card count"
+      style={grid ? { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, overflow: 'visible', padding: '2px 0 10px' } : undefined}>
       {live && <span className="d18-chip-live"><LiveDot live={live} /></span>}
       {cats.map((cat) => {
         const chip = categoryChip(cat)
@@ -83,9 +88,10 @@ export function CategoryChips({ cats, active, onPick, live }) {
           <button
             key={chip.slug} type="button" role="listitem"
             className={`d18-chip${active === chip.slug ? ' on' : ''}`}
+            style={grid ? { minWidth: 0, width: '100%', minHeight: 64, padding: '8px 4px', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex' } : undefined}
             onClick={() => onPick(cat)}
           >
-            <span className="d18-chip-ic" aria-hidden="true">◈</span><b>{chip.name}</b><span><LiveCount value={chip.count} /></span>
+            <span className="d18-chip-ic" aria-hidden="true" style={grid ? { fontSize: 14, lineHeight: 1 } : undefined}>◈</span><b style={grid ? { fontSize: 11.5, lineHeight: 1.15, overflowWrap: 'break-word' } : undefined}>{chip.name}</b><span style={grid ? { fontSize: 10.5, lineHeight: 1.1 } : undefined}><LiveCount value={chip.count} /></span>
           </button>
         )
       })}

@@ -15,3 +15,7 @@ export default {
   server: { port: 5173 },
   preview: { port: 4173 },
 }
+
+// Dec 30: home category 4x4 grid — config touch busts stale Vercel build cache.
+
+// Dec 30 grid deploy probe 2
