@@ -69,7 +69,7 @@ WORKER_EMAIL = os.environ.get("WORKER_EMAIL", "")
 WORKER_PASSWORD = os.environ.get("WORKER_PASSWORD", "")
 
 # RPCs that must run as the dedicated worker user, not with the public key.
-WORKER_RPCS = {"claim_next_scan", "complete_scan", "fail_scan", "requeue_stale_scans"}
+WORKER_RPCS = {"claim_next_scan", "complete_scan", "fail_scan", "requeue_stale_scans", "match_cards"}
 MAX_PHOTO_BYTES = 10 * 1024 * 1024  # same as the card-scans bucket limit
 
 POLL_SECONDS = 2.0
