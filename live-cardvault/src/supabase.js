@@ -36,12 +36,32 @@ function sessionFromAuth(auth) {
   }
 }
 
+// Every network call gets a hard timeout (Dec 29, 2026 hotfix):
+// a saturated database must surface an error/retry, never an
+// infinite loading spinner.
+export async function fetchWithTimeout(url, opts = {}, timeoutMs = 20000) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal })
+  } catch (e) {
+    if (e?.name === 'AbortError') {
+      const err = new Error('Request timed out — IridesMint is busy, try again in a moment.')
+      err.code = 'timeout'
+      throw err
+    }
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function authFetch(path, body) {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetchWithTimeout(`${BASE}${path}`, {
     method: 'POST',
     headers: { apikey: ANON, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  })
+  }, 15000)
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const message = data?.msg || data?.message || data?.error_description || data?.error || `Auth request failed (${res.status})`
@@ -110,11 +130,19 @@ export async function api(path, opts = {}) {
   const headers = { apikey: ANON, Authorization: `Bearer ${s.access_token}` }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (opts.prefer) headers.Prefer = opts.prefer
-  const res = await fetch(`${BASE}/rest/v1${path}`, {
-    method: opts.method || 'GET',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  })
+  const method = opts.method || 'GET'
+  let res
+  try {
+    res = await fetchWithTimeout(`${BASE}/rest/v1${path}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    }, opts.timeoutMs || 20000)
+  } catch (e) {
+    // One retry for idempotent reads on timeout/network blip.
+    if (method !== 'GET') throw e
+    res = await fetchWithTimeout(`${BASE}/rest/v1${path}`, { method, headers }, opts.timeoutMs || 20000)
+  }
   const text = await res.text()
   let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = null }
@@ -1020,9 +1048,9 @@ export async function uploadCover(file) {
  * this account is secured yet. */
 export async function getCurrentUser() {
   const s = await ensureAuth()
-  const res = await fetch(`${BASE}/auth/v1/user`, {
+  const res = await fetchWithTimeout(`${BASE}/auth/v1/user`, {
     headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` },
-  })
+  }, 15000)
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(`Auth ${res.status}`)
   return data
@@ -1031,7 +1059,7 @@ export async function getCurrentUser() {
 let settingsCache = null
 export async function getAuthSettings() {
   if (settingsCache) return settingsCache
-  const res = await fetch(`${BASE}/auth/v1/settings`, { headers: { apikey: ANON } })
+  const res = await fetchWithTimeout(`${BASE}/auth/v1/settings`, { headers: { apikey: ANON } }, 10000)
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(`Auth settings ${res.status}`)
   settingsCache = data
