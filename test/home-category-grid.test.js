@@ -14,7 +14,7 @@ test('home categories are a 4x4 grid of small tiles, not a carousel', () => {
 })
 
 test('home category tap opens Explore filtered to that category', () => {
-  assert.match(app, /<CategoryChips live=\{liveCatalog\.live\} cats=\{homeCats\}[^>]*onPick=\{\(c\) => \{ if \(c\) \{ setExploreCategory\(c\.slug\); goTab\('explore'\) \}/)
+  assert.match(app, /<CategoryChips variant=\"grid\" live=\{liveCatalog\.live\} cats=\{homeCats\}[^>]*onPick=\{\(c\) => \{ if \(c\) \{ setExploreCategory\(c\.slug\); goTab\('explore'\) \}/)
 })
 
 test('home search no longer sticks over the carousel', () => {

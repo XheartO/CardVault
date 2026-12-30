@@ -960,7 +960,7 @@ export default function App() {
                 <button onClick={() => goTab('profile')} aria-label="Profile" title="Profile"><Icon name="user" /></button>
               </div>
             </div>
-            <div className="search-row home-search home-search-top">
+            <div className="search-row home-search home-search-top" style={{ position: 'relative', top: 'auto', zIndex: 'auto' }}>
               <span className="home-search-ic"><Icon name="search" size={20} /></span>
               <input className="search-input round" type="search" placeholder="Search cards, players, sets…" aria-label="Search the catalog" enterKeyHint="search" autoComplete="off" value={search} onChange={(e) => doSearch(e.target.value)} />
               {search && <button className="home-search-clear" aria-label="Clear search" onClick={() => doSearch('')}>×</button>}
@@ -1033,7 +1033,7 @@ export default function App() {
             </div>
 
             <div className="spot-head"><h2>Browse Categories</h2><LiveDot live={liveCatalog.live} /></div>
-            <CategoryChips live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
+            <CategoryChips variant="grid" live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
             <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
             {featuredLoaded && featured.length > 0 ? (
               <div className="trend-list">
