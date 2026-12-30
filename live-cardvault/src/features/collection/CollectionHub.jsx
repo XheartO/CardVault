@@ -20,6 +20,7 @@ import './collection.css'
 import { collectionPhotoPaths } from '../../collectionPhotos.js'
 import { SetHeatMap } from '../dec18/Dec18.jsx'
 import { wishlistDropAlertInputs, snapshotDelta } from '../dec18/dec18.js'
+import { EMPTY_STATES } from '../../emptyStates.js'
 
 const GRID_CAP = 300 // render cap for huge sets; counts stay exact
 const MOVERS_CARDS = 12 // sales lookups are one request per card — keep it bounded
@@ -366,7 +367,8 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
       <section className="ch-panel" aria-label="Set completion">
         <div className="ch-head"><h2>Set completion</h2></div>
         {setsErr && <p className="err small">{setsErr}</p>}
-        {groups.length === 0 && <p className="muted small">No saved cards yet — sets you collect will show their completion here.</p>}
+        {groups.length === 0 && <p className="muted small"><b>{EMPTY_STATES.noCompletedSets}</b> No saved cards yet — sets you collect will show their completion here.</p>}
+        {groups.length > 0 && groups.some((g) => g.total != null) && !groups.some((g) => g.complete) && <p className="muted small"><b>{EMPTY_STATES.noCompletedSets}</b> No completed sets yet — keep going.</p>}
         <SetHeatMap groups={groups} onPick={(g) => toggleSet(g)} />
         {groups.map((group) => {
           const open = openSetId === group.setId
@@ -439,6 +441,12 @@ export default function CollectionHub({ collection = null, prices = {}, onDetail
           )
         })}
 
+        {wishlist.length === 0 && (
+          <div className="ch-wishlist">
+            <h3>Wishlist</h3>
+            <p className="muted small"><b>{EMPTY_STATES.noWatchlist}</b> Open a set above and tap a missing card to wishlist it. Saved on this device only.</p>
+          </div>
+        )}
         {wishlist.length > 0 && (
           <div className="ch-wishlist">
             <h3>Wishlist ({wishlist.length})</h3>

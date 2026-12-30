@@ -1,3 +1,5 @@
+import { EMPTY_STATES } from '../../emptyStates.js'
+
 /** First-minute guide for a member with no cards yet. */
 export default function HomeStarter({ onScan, onExplore }) {
   const steps = [
@@ -8,6 +10,7 @@ export default function HomeStarter({ onScan, onExplore }) {
   return (
     <section className="home-starter" aria-label="Get started">
       <h2>Start here</h2>
+      <p className="muted">{EMPTY_STATES.emptyCollection}</p>
       <ol>
         {steps.map(([title, text], i) => (
           <li key={title}><span className="home-starter-n" aria-hidden="true">{i + 1}</span><span><b>{title}</b><br />{text}</span></li>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getPriceEstimateData, fmtDate, requestPriceLookup, getPriceLookup, runCardSightPriceLookup } from './supabase'
+import { getPriceEstimateData, fmtDate, requestPriceLookup, getPriceLookup, runCardSightPriceLookup, runPokeWalletPriceLookup } from './supabase'
 import {
   compactPriceEstimate, formatMoney, freshnessLabel, summarizePriceEstimate, variantLabel,
 } from './priceEstimate.js'
@@ -8,7 +8,8 @@ import {
   shouldRequestPriceLookup, priceLookupStatusLabel, isPriceLookupTerminal,
   priceLookupPollDelay, PRICE_LOOKUP_MAX_POLLS,
 } from './priceLookup.js'
-import { hasStructuredPriceSource } from './priceAdapters.js'
+import { hasStructuredPriceSource, isPokeWalletCategory } from './priceAdapters.js'
+import { EMPTY_STATES } from './emptyStates.js'
 
 function Sparkline({ points, currency }) {
   if (!points || points.length < 2) return null
@@ -52,6 +53,7 @@ function SummaryMeta({ summary }) {
       {summary.unverified ? ' · unverified source data' : ' · verified'}
       <br />
       Basis: {summary.basisLabel || 'recorded observations'} · Source: {summary.sources.join(', ')}
+      {summary.sources.some((src) => src.includes('PokéWallet')) && <> · Data by <a href="https://pokewallet.io" target="_blank" rel="noreferrer">PokéWallet</a></>}
       {summary.latestAt ? <> · Latest {fmtDate(new Date(summary.latestAt).toISOString())}</> : null}
     </p>
   )
@@ -135,6 +137,15 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
             setLookupJob(done)
           }
           if (!done || !isPriceLookupTerminal(done)) done = { job_id: job.job_id, status: 'failed' }
+        } else if (isPokeWalletCategory(card.category)) {
+          // Digimon / Flesh and Blood: PokéWallet free tier, exact
+          // finish, server-side. Null = key not configured yet
+          // (gated disabled) — fall back to CardSight exactly as
+          // before; a completed no_source (finish not priced) is
+          // honest Price pending, never a borrowed variant.
+          done = await runPokeWalletPriceLookup(job.job_id).catch(() => null)
+          if (!live) return
+          if (!done) done = await runCardSightPriceLookup(job.job_id).catch(() => null)
         } else {
           done = await runCardSightPriceLookup(job.job_id).catch(() => null)
           if (!live) return
@@ -233,7 +244,7 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
       ) : (
         <>
           <p className="price-estimate-range"><b>No recent sales yet.</b> {summary.pendingReason}</p>
-          <p className="price-estimate-meta">A live price check runs automatically after a scan. Sports and other categories without a structured source stay pending until CardSight is connected — IridesMint will not invent a value.</p>
+          <p className="price-estimate-meta">A live price check runs automatically after a scan. Categories without a structured source stay pending rather than borrowing another variant’s price — IridesMint will not invent a value.</p>
         </>
       )}
 
@@ -301,8 +312,8 @@ export default function PriceEstimate({ card, data: suppliedData = null, compact
       {summary.history.length === 1 && (
         <p className="price-estimate-note">Price history has one daily point so far; a trend line appears after more snapshots.</p>
       )}
-      {summary.history.length === 0 && headline && (
-        <p className="price-estimate-note">No daily price-history points for this variant yet.</p>
+      {summary.history.length === 0 && (
+        <p className="price-estimate-note">{EMPTY_STATES.noPriceHistory}</p>
       )}
     </section>
   )

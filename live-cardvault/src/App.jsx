@@ -49,6 +49,7 @@ import { catalogCategoryLabel } from './scanQuality.js'
 import { goBack, registerBackHandler, subscribeBack } from './navigation.js'
 import { scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
 import { SeasonTeaseBanner, TreasuresOfTheTomb, SeasonBadges } from './SeasonPharaoh.jsx'
+import { EMPTY_STATES } from './emptyStates.js'
 
 // Spotlight: curated pool + daily rotation in ./spotlight.js; only today's
 // pick resolves live (set lookup or player identify), prices fetched live.
@@ -1321,7 +1322,7 @@ export default function App() {
             {collErr && <p className="err">{collErr} <button className="view-all" onClick={() => refreshCollection().catch(() => {})}>Retry</button></p>}
 
             {!collection && !collErr && <p className="muted">Loading…</p>}
-            {collection?.length === 0 && <p className="muted">Nothing saved yet — tap + and scan a card to add it. Only scanned cards can join your collection.</p>}
+            {collection?.length === 0 && <p className="muted"><b>{EMPTY_STATES.emptyCollection}</b> Tap + and scan a card to add it. Only scanned cards can join your collection.</p>}
             {collection && collection.length > 0 && collFiltered.length === 0 && (
               <p className="muted">No items match these filters.</p>
             )}
@@ -1732,7 +1733,7 @@ export default function App() {
             </>)}
             {profilePane === 'collection' && (<>
               {!collection && <p className="muted">Loading…</p>}
-              {collection?.length === 0 && <p className="muted">No cards yet — scan your first card.</p>}
+              {collection?.length === 0 && <p className="muted"><b>{EMPTY_STATES.emptyCollection}</b> Scan your first card to begin.</p>}
               <div className="coll-grid">
                 {(collection || []).slice(0, 60).map((it) => { const c = it.cards || {}; return (
                   <button key={it.id} className="coll-tile" onClick={() => openItem(it)}>
@@ -1744,7 +1745,7 @@ export default function App() {
               {collection?.length > 60 && <button type="button" className="btn-ghost" onClick={() => goTab('collection')}>See full collection</button>}
             </>)}
             {profilePane === 'wishlist' && (
-              <FbIntro title="Wishlist" rows={[['🎯', 'Cards you are hunting live here when wishlist launches.']]} />
+              <FbIntro title="Wishlist" rows={[['🎯', EMPTY_STATES.noWatchlist], ['🃏', 'Wishlist missing cards from Set completion in Collection → Insights.']]} />
             )}
             {profilePane === 'about' && <><SeasonBadges /><ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} /></>}
             {profilePane === 'photos' && (<>
@@ -1758,7 +1759,7 @@ export default function App() {
             {history && !history.some((h) => h.photo_url) && <p className="muted">No scan photos yet.</p>}
             <h2>Recent scans</h2>
             {!history && <p className="muted">Loading…</p>}
-            {history?.length === 0 && <p className="muted">No scans yet.</p>}
+            {history?.length === 0 && <p className="muted"><b>{EMPTY_STATES.noScans}</b></p>}
             {(showAllScans ? history : history?.slice(0, 5))?.map((h) => (
               <button key={h.id} className="result-row" onClick={() => h.card && setDetail({ card: h.card })}>
                 {h.photo_url ? <img className="result-thumb" src={h.photo_url} alt="" /> : <span className="thumb-missing result-thumb">—</span>}
