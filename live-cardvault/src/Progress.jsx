@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { progressSync, ackAchievements, setFlair, getPublicProgress } from './supabase'
+import { progressSync, ackAchievements, setFlair, getPublicProgress, getBetaExplorerMission, startBetaExplorerMission, syncBetaExplorerMission } from './supabase'
+import { missionProgress, missionTimeLeft } from './betaExplorer.js'
 
 // Profile progression: one XP balance, two tracks (daily + collection), rank
 // ladder, streak, badges and flair. All numbers come from the server; with no
@@ -195,5 +196,50 @@ export function PublicProgress({ userId }) {
       {p.rank && <b>{p.rank.name}</b>}
       {(p.badges || []).length > 0 && <span className="muted small"> · {p.badges.length} badge{p.badges.length === 1 ? '' : 's'}</span>}
     </p>
+  )
+}
+
+/** Beta Explorer Challenge (0049): 20 distinct server-verified cards in
+ * 7 days, 5 hard. Explicit start; progress syncs from the server. */
+export function BetaExplorerCard({ uid }) {
+  const [m, setM] = useState(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!uid) return
+    let live = true
+    getBetaExplorerMission()
+      .then((d) => (d?.status === 'active' ? syncBetaExplorerMission() : d))
+      .then((d) => live && setM(d))
+      .catch(() => {})
+    return () => { live = false }
+  }, [uid])
+  if (!m || (m.status === 'not_started' && !m.eligible)) return null
+  const prog = missionProgress(m)
+  const left = missionTimeLeft(m)
+  async function start() {
+    setBusy(true); setErr('')
+    try { setM(await startBetaExplorerMission()) }
+    catch { setErr('Could not start the challenge. Try again.') }
+    finally { setBusy(false) }
+  }
+  return (
+    <section className="panel beta-explorer" aria-label="Beta Explorer Challenge">
+      <h2>🧭 Beta Explorer Challenge</h2>
+      {m.status === 'not_started' && (<>
+        <p className="muted">Identify {m.target_distinct} different cards in 7 days — at least {m.target_hard} hard ones — and earn the permanent Beta Explorer badge + {m.xp_reward} XP. Duplicates don't count.</p>
+        <button type="button" className="btn-primary" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Start the 7-day challenge'}</button>
+      </>)}
+      {m.status === 'active' && (<>
+        <p className="muted small">{left} · {prog.remaining} distinct to go{prog.hardRemaining > 0 ? ` · ${prog.hardRemaining} hard to go` : ' · hard cards done ✓'}</p>
+        <progress className="prog-bar" max="100" value={prog.distinctPct} aria-label="Distinct cards progress" />
+        <p className="muted small">{m.distinct_count} / {m.target_distinct} distinct cards</p>
+        <progress className="prog-bar" max="100" value={prog.hardPct} aria-label="Hard cards progress" />
+        <p className="muted small">{m.hard_count} / {m.target_hard} hard cards</p>
+      </>)}
+      {m.status === 'completed' && <p>🧭 <b>Beta Explorer earned.</b> <span className="muted">Badge + {m.xp_reward} XP are yours forever, founding family.</span></p>}
+      {m.status === 'expired' && <p className="muted">Challenge ended at {m.distinct_count} / {m.target_distinct} distinct ({m.hard_count} / {m.target_hard} hard). The badge stays founding-family exclusive.</p>}
+      {err && <p className="err small">{err}</p>}
+    </section>
   )
 }
