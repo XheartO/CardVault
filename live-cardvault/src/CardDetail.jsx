@@ -9,6 +9,7 @@ import ItemForm, { EMPTY_ITEM } from './ItemForm'
 import { ShareCardButton } from './features/engage/EngageHub.jsx'
 import { recordScanFeedback } from './features/scanfeedback/feedback'
 import PriceEstimate from './PriceEstimate.jsx'
+import { unlockIdentifySound } from './identifySound.js'
 import { canDisplayImage, rightsNotice, IMAGE_UNAVAILABLE_LABEL } from './rights.js'
 
 // ---------------------------------------------------------------------------
@@ -145,6 +146,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   }
 
   async function doSave() {
+    unlockIdentifySound() // inside the tap gesture, before any await
     setSaving(true); setSavedMsg(''); setFailed(false)
     try {
       if (editing) {
@@ -160,7 +162,7 @@ export default function CardDetail({ card, setRow, image, price, featured, match
       if (onSaved) onSaved()
       // New scanned-card save only (not edits/removes): let the scanner
       // confirm and return to the camera. Errors stay here with the error.
-      if (!editing && onScanSaved) onScanSaved(card)
+      if (!editing && onScanSaved) onScanSaved(card, { gradeCompany: form.gradeCompany || null, grade: form.grade || null })
     } catch (e) {
       setFailed(true)
       setSavedMsg(`Could not save: ${e.message}`)

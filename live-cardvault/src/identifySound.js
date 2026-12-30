@@ -58,6 +58,62 @@ export function setScanSoundEnabled(enabled, storage) {
 }
 
 let sharedCtx = null
+let pendingChime = null // {value, at} queued while context is locked
+
+function audioCtor(AudioContextCtor) {
+  return AudioContextCtor
+    || (typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null)
+}
+
+function ensureCtx(AudioContextCtor) {
+  const Ctor = audioCtor(AudioContextCtor)
+  if (!Ctor) return null
+  if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new Ctor()
+  return sharedCtx
+}
+
+// MUST be called synchronously inside a user-gesture handler (tap/click).
+// Browsers start AudioContext 'suspended'; resume() outside a gesture is
+// rejected, and our chimes fire after async work (scan polling, save
+// network round-trip) when transient activation has expired — that is
+// why saves were silent. Unlocking on capture/save taps fixes it.
+export function unlockIdentifySound({ AudioContextCtor } = {}) {
+  try {
+    const ctx = ensureCtx(AudioContextCtor)
+    if (!ctx) return null
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    // iOS unlock: play a silent buffer inside the gesture.
+    if (ctx.createBuffer && ctx.createBufferSource) {
+      const src = ctx.createBufferSource()
+      src.buffer = ctx.createBuffer(1, 1, 22050)
+      src.connect(ctx.destination)
+      src.start(0)
+    }
+    if (pendingChime && Date.now() - pendingChime.at < 15000) {
+      const { value } = pendingChime
+      pendingChime = null
+      playIdentifySound(value, { AudioContextCtor })
+    } else pendingChime = null
+    return ctx.state
+  } catch { return null }
+}
+
+function scheduleTier(ctx, tier) {
+  const t0 = ctx.currentTime + 0.01
+  for (const [freq, offset, dur, gain] of tier.notes) {
+    const osc = ctx.createOscillator()
+    const amp = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = freq
+    const peak = Math.min(0.3, gain * 1.9) // phone-speaker audible
+    amp.gain.setValueAtTime(0.0001, t0 + offset)
+    amp.gain.exponentialRampToValueAtTime(peak, t0 + offset + 0.015)
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + dur)
+    osc.connect(amp).connect(ctx.destination)
+    osc.start(t0 + offset)
+    osc.stop(t0 + offset + dur + 0.05)
+  }
+}
 
 // Play the tier chime for an estimated value. Returns the tier played, or
 // null when muted/unavailable. Respects the in-app toggle; the device
@@ -65,27 +121,30 @@ let sharedCtx = null
 // WebAudio cannot (and should not) override them.
 export function playIdentifySound(value, { storage, AudioContextCtor } = {}) {
   if (!scanSoundEnabled(storage)) return null
-  const Ctor = AudioContextCtor
-    || (typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null)
-  if (!Ctor) return null
   const tier = tierForValue(value)
   try {
-    if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new Ctor()
-    const ctx = sharedCtx
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
-    const t0 = ctx.currentTime + 0.01
-    for (const [freq, offset, dur, gain] of tier.notes) {
-      const osc = ctx.createOscillator()
-      const amp = ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.value = freq
-      amp.gain.setValueAtTime(0.0001, t0 + offset)
-      amp.gain.exponentialRampToValueAtTime(gain, t0 + offset + 0.015)
-      amp.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + dur)
-      osc.connect(amp).connect(ctx.destination)
-      osc.start(t0 + offset)
-      osc.stop(t0 + offset + dur + 0.05)
+    const ctx = ensureCtx(AudioContextCtor)
+    if (!ctx) return null
+    if (ctx.state === 'running') { scheduleTier(ctx, tier); return tier }
+    // Suspended (autoplay policy): try resume, schedule only once running
+    // so notes aren't stranded on a frozen clock. If resume is rejected
+    // (no gesture), queue for the next tap via unlockIdentifySound and
+    // arm a one-time gesture listener as a safety net.
+    pendingChime = { value, at: Date.now() }
+    const p = ctx.resume()
+    if (p && p.then) p.then(() => {
+      if (ctx.state === 'running' && pendingChime?.value === value) {
+        pendingChime = null
+        scheduleTier(ctx, tier)
+      }
+    }).catch(() => {})
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      const arm = () => { unlockIdentifySound({ AudioContextCtor }) }
+      window.addEventListener('pointerdown', arm, { once: true })
+      window.addEventListener('touchend', arm, { once: true })
     }
     return tier
   } catch { return null }
 }
+
+export function _resetIdentifySoundForTests() { sharedCtx = null; pendingChime = null }

@@ -16,6 +16,7 @@ import './dec18.css'
 import PriceEstimate from '../../PriceEstimate.jsx'
 import { summarizePriceEstimate } from '../../priceEstimate.js'
 import { recordScanFeedback } from '../scanfeedback/feedback.js'
+import { playIdentifySound, unlockIdentifySound } from '../../identifySound.js'
 
 const GRIDS = [
   { id: '2x2', label: '2 × 2 page (4 cards)', cols: 2, rows: 2 },
@@ -171,6 +172,7 @@ export default function BulkScan({ setId, onSaved }) {
   const summary = bulkSummary(withPrices.filter((r) => selected.has(r.card.id)).concat(unidentified))
 
   async function saveAll() {
+    unlockIdentifySound() // tap gesture, before awaits
     const chosen = withPrices.filter((r) => selected.has(r.card.id))
     if (!chosen.length) return
     setSaving(true); setMsg('')
@@ -184,7 +186,11 @@ export default function BulkScan({ setId, onSaved }) {
     setMsg(failed.length
       ? `Saved ${saved}. ${failed.length} could not be saved: ${failed[0]}`
       : `Saved ${saved} card${saved === 1 ? '' : 's'} to your collection.`)
-    if (saved) onSaved?.()
+    if (saved) {
+      // Save chime once per batch, tiered by the best card saved.
+      playIdentifySound(Math.max(...chosen.map((r) => r.price?.sale_price ?? 0), 0) || null)
+      onSaved?.()
+    }
   }
 
   const toggle = (id) => {

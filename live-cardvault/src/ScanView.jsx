@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
-  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber, getPriceEstimateDataForCards,
+  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber, getPriceEstimateDataForCards, getPriceEstimateData,
 } from './supabase'
 import CardDetail from './CardDetail'
 import Icon from './Icon'
@@ -19,8 +19,8 @@ import { createQueue, idbStore, processQueue, isNetworkError } from './features/
 import { analyzeFrameQuality } from './scanQuality.js'
 import { registerBackHandler } from './navigation.js'
 import { combineSideResults, SIDE_MODES } from './scanSides.js'
-import { playIdentifySound, scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
-import { summarizePriceEstimate } from './priceEstimate.js'
+import { playIdentifySound, unlockIdentifySound, scanSoundEnabled, setScanSoundEnabled } from './identifySound.js'
+import { summarizePriceEstimate, savedCardValue } from './priceEstimate.js'
 
 // Scan tab: tapping Scan opens the LIVE rear camera immediately, with a 5:7
 // card guide, capture button, and gallery upload in the bottom-left.
@@ -114,7 +114,16 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   }
   // Saved a scanned card: brief confirmation, then straight back to the
   // camera ready for the next card (Front only and Front + Back alike).
-  function handleScanSaved(card) {
+  function handleScanSaved(card, saved = {}) {
+    // Save chime (Travis Dec 29): accurate value is only known once
+    // graded/grade is entered, so tier sounds off again on save —
+    // exact graded price when graded, raw otherwise, pending = base.
+    // Separate moment from identify; same toggle/tiers.
+    const data = card?.id ? priceDataByCard[card.id] : null
+    if (data) playIdentifySound(savedCardValue(data, saved))
+    else if (card?.id) getPriceEstimateData(card.id)
+      .then((rows) => playIdentifySound(savedCardValue(rows, saved)))
+      .catch(() => playIdentifySound(null))
     const name = card?.subject_name || card?.name || 'Card'
     setSavedToast(`✓ Saved ${name} to your collection`)
     setTimeout(() => {
@@ -417,6 +426,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
   }
 
   async function onCapture() {
+    unlockIdentifySound() // tap gesture: unlock audio for identify/save chimes
     try { runScan(await captureBlob()) } catch (e) { setStatus(`Capture failed: ${e.message}`) }
   }
 
@@ -702,7 +712,7 @@ export default function ScanView({ onOpenCard, onSaved, userId = null }) {
       )}
       </div>
       <button type="button" className="btn-ghost scan-sound-toggle" aria-pressed={soundOn}
-        onClick={() => { const next = !soundOn; setSoundOn(next); setScanSoundEnabled(next) }}>
+        onClick={() => { const next = !soundOn; setSoundOn(next); setScanSoundEnabled(next); if (next) { unlockIdentifySound(); playIdentifySound(null) } }}>
         {soundOn ? '🔊 Identify sound on' : '🔇 Identify sound off'}
       </button>
       {savedToast && <div className="scan-saved-toast" role="status">{savedToast}</div>}

@@ -53,8 +53,8 @@ test('muted toggle plays nothing; enabled synthesizes tier notes', () => {
 })
 
 test('save returns to scanner; edits/removes/errors do not', () => {
-  assert.match(detail, /if \(!editing && onScanSaved\) onScanSaved\(card\)/)
-  assert.match(scan, /function handleScanSaved\(card\)/)
+  assert.match(detail, /if \(!editing && onScanSaved\) onScanSaved\(card, \{ gradeCompany:/)
+  assert.match(scan, /function handleScanSaved\(card, saved = \{\}\)/)
   assert.match(scan, /Saved \$\{name\} to your collection/)
   assert.match(scan, /setPhase\('camera'\)[\s\S]*resetSides\(\); setStatus\(''\)\s*\n\s*startCamera\(\)/)
   assert.equal((scan.match(/onScanSaved=\{handleScanSaved\}/g) || []).length, 2) // picked + viewing
@@ -66,4 +66,50 @@ test('sound on auto-identify and pick, toggle in scanner + settings', () => {
   assert.match(scan, /Identify sound on/)
   assert.match(app, /Identify sound/)
   assert.match(app, /setScanSoundEnabled\(false\)/)
+})
+
+import { savedCardValue } from '../src/priceEstimate.js'
+const bulk = readFileSync(new URL('../src/features/dec18/BulkScan.jsx', import.meta.url), 'utf8')
+
+test('save chime values exact grade, never raw/adjacent', () => {
+  const data = { observations: [
+    { price: 50, currency: 'USD', condition_kind: 'raw' },
+    { price: 5000, currency: 'USD', condition_kind: 'graded', grade_company: 'PSA', grade: '10' },
+    { price: 800, currency: 'USD', condition_kind: 'graded', grade_company: 'PSA', grade: '9' },
+  ], variants: [], history: [] }
+  assert.equal(savedCardValue(data, {}), 50)
+  assert.equal(savedCardValue(data, { gradeCompany: 'PSA', grade: '10' }), 5000)
+  assert.equal(savedCardValue(data, { gradeCompany: 'PSA', grade: '8' }), null)
+  assert.equal(savedCardValue(null, { gradeCompany: 'PSA', grade: '10' }), null)
+})
+
+test('save chime wired single + bulk, same toggle', () => {
+  assert.match(scan, /playIdentifySound\(savedCardValue\(data, saved\)\)/)
+  assert.match(bulk, /playIdentifySound\(Math\.max/)
+})
+
+import { unlockIdentifySound, _resetIdentifySoundForTests } from '../src/identifySound.js'
+
+test('suspended context: notes schedule only after resume (autoplay policy)', async () => {
+  _resetIdentifySoundForTests()
+  let oscillators = 0
+  class SuspendedCtx {
+    constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {} }
+    resume() { this.state = 'running'; return Promise.resolve() }
+    createOscillator() { oscillators += 1; return { type: '', frequency: {}, connect: (n) => n, start() {}, stop() {} } }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (n) => n } }
+  }
+  const tier = playIdentifySound(null, { AudioContextCtor: SuspendedCtx })
+  assert.equal(tier.id, 'base')
+  assert.equal(oscillators, 0) // not stranded on frozen clock
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(oscillators, tier.notes.length)
+  _resetIdentifySoundForTests()
+})
+
+test('unlock wired inside tap gestures before awaits', () => {
+  assert.match(detail, /async function doSave\(\) \{\s*\n\s*unlockIdentifySound\(\)/)
+  assert.match(scan, /async function onCapture\(\) \{\s*\n\s*unlockIdentifySound\(\)/)
+  assert.match(bulk, /async function saveAll\(\) \{\s*\n\s*unlockIdentifySound\(\)/)
+  assert.equal(typeof unlockIdentifySound, 'function')
 })
