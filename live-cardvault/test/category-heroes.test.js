@@ -44,7 +44,7 @@ test('tiles wire rotating heroes with readable overlay and CSS fallback', () => 
   const dec18 = readFileSync(new URL('../src/features/dec18/Dec18.jsx', import.meta.url), 'utf8')
   const supa = readFileSync(new URL('../src/supabase.js', import.meta.url), 'utf8')
   assert.match(dec18, /getCategoryHeroImages/)
-  assert.match(dec18, /linear-gradient\(rgba\(5,5,16/)
+  assert.match(dec18, /linear-gradient\(180deg,rgba\(5,5,16,\.04\)/)
   assert.match(dec18, /data-hero/)
   assert.match(supa, /rotatedPatterns/)
   assert.match(supa, /is_rookie=eq\.true/)

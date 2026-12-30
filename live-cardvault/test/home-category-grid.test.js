@@ -46,7 +46,15 @@ test('each of 16 category tiles has its own distinct background fallback', () =>
   assert.equal(new Set(bgs).size, 16)
   // Readable text over every background.
   assert.match(css, /\.d18-chips-carousel \.d18-chip\{[^}]*color:#fff;text-shadow:/)
-  assert.match(css, /box-shadow:inset 0 0 0 999px rgba\(5,5,14,\.34\)/)
+  assert.match(css, /box-shadow:inset 0 0 0 999px rgba\(5,5,14,\.08\)/)
   const dec18 = read('../src/features/dec18/Dec18.jsx')
   assert.match(dec18, /data-cat=\{chip\.slug\}/)
+})
+
+test('tile hero backgrounds are visible: light overlay, bottom gradient only', () => {
+  const dec18 = read('../src/features/dec18/Dec18.jsx')
+  assert.match(dec18, /linear-gradient\(180deg,rgba\(5,5,16,\.04\) 0%,rgba\(5,5,16,\.14\) 42%,rgba\(5,5,16,\.66\) 100%\)/)
+  assert.doesNotMatch(dec18, /rgba\(5,5,16,\.62\)/)
+  assert.match(dec18, /justifyContent: 'flex-end'/)
+  assert.match(css, /justify-content:flex-end/)
 })

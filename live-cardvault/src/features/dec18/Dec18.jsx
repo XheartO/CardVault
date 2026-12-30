@@ -101,7 +101,7 @@ export function CategoryChips({ cats, active, onPick, live, variant }) {
             data-cat={chip.slug}
             data-hero={hero?.name || undefined}
             title={hero?.name ? `${chip.name} — ${hero.name}` : chip.name}
-            style={grid ? { minWidth: 0, width: '100%', minHeight: 88, padding: '8px 6px', scrollSnapAlign: 'start', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex', ...(hero?.url ? { backgroundImage: `linear-gradient(rgba(5,5,16,.62),rgba(5,5,16,.78)),url("${hero.url}")`, backgroundSize: 'cover', backgroundPosition: 'center 18%' } : {}) } : undefined}
+            style={grid ? { minWidth: 0, width: '100%', minHeight: 88, padding: '8px 6px', scrollSnapAlign: 'start', borderRadius: 14, gap: 2, justifyContent: 'flex-end', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex', ...(hero?.url ? { backgroundImage: `linear-gradient(180deg,rgba(5,5,16,.04) 0%,rgba(5,5,16,.14) 42%,rgba(5,5,16,.66) 100%),url("${hero.url}")`, backgroundSize: 'cover', backgroundPosition: 'center 18%' } : {}) } : undefined}
             onClick={() => onPick(cat)}
           >
             <span className="d18-chip-ic" aria-hidden="true" style={grid ? { fontSize: 14, lineHeight: 1 } : undefined}>◈</span><b style={grid ? { fontSize: 11.5, lineHeight: 1.15, overflowWrap: 'break-word' } : undefined}>{chip.name}</b><span style={grid ? { fontSize: 10.5, lineHeight: 1.1 } : undefined}><LiveCount value={chip.count} /></span>
