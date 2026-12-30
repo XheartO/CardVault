@@ -17,3 +17,5 @@ export default {
 }
 
 // Dec 30: home category 4x4 grid — config touch busts stale Vercel build cache.
+
+// Dec 30 grid deploy probe 2
