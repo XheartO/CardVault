@@ -15,7 +15,7 @@ import { reportRiskSignals } from './riskSignals.js'
 import { collectionPhotoPaths } from './collectionPhotos.js'
 import CardDetail from './CardDetail'
 import ScanView from './ScanView'
-import { PublicProgress, UnlockToast, syncProgress } from './Progress'
+import { PublicProgress, UnlockToast, syncProgress, BetaExplorerCard } from './Progress'
 import ExploreView from './ExploreView'
 import { CategoryTiles, Shelf, CardGridPaged, useCategories, useLiveCatalog } from './Browse'
 import { LiveCount, LiveDot } from './LiveCount.jsx'
@@ -1696,6 +1696,7 @@ export default function App() {
             </button>
             <FbTabs value={profilePane} onChange={setProfilePane} options={[['posts', 'Posts'], ['collection', 'Collection'], ['wishlist', 'Wishlist'], ['about', 'About'], ['photos', 'Photos']]} />
             {profilePane === 'posts' && (<>
+            <BetaExplorerCard uid={uid} />
             <FbIntro rows={[['🍃', profileCustom.bio || 'IridesMint collector'], ['⭐', profileCustom.favorite && `Favorite: ${profileCustom.favorite}`], ['🐐', profileCustom.goat && `GOAT: ${profileCustom.goat}`], ['📅', myProfile?.created_at && `Joined ${fmtDate(myProfile.created_at)}`]]} />
             {(history || []).slice(0, 5).map((h) => (
               <FbPost key={h.id} author={myProfile?.display_name || 'Collector'} authorProfile={myProfile} avatarUrl={myProfile?.avatar_url}
