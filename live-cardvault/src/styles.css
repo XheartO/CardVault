@@ -1466,3 +1466,5 @@ h2{font-size:17px;margin:14px 0 8px}
 /* Saved-scan confirmation toast (Dec 29): brief, then back to camera */
 .scan-saved-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:80;background:linear-gradient(135deg,#7c3aed,#06b6d4);color:#fff;font-weight:700;padding:12px 20px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:88vw;text-align:center}
 .scan-sound-toggle{margin-top:8px}
+.beta-explorer { margin: 10px 0; }
+.beta-explorer h2 { font-size: 17px; margin: 0 0 6px; }
