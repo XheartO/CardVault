@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const app = read('../src/App.jsx')
-const css = read('../src/features/dec18/dec18.css')
+const css = read('../src/homeGrid.css') + read('../src/features/dec18/dec18.css')
 
 test('home categories are a 4x4 grid of small tiles, not a carousel', () => {
   assert.match(css, /\.home \.d18-chips\{display:grid;grid-template-columns:repeat\(4,1fr\)/)
