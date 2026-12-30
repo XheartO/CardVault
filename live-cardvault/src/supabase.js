@@ -1674,5 +1674,9 @@ export const founderAdminResolveReport = (reportId, status, endListing, reason) 
     p_end_listing: endListing, p_reason: reason,
   })
 
+// ---- Beta Explorer Challenge (0049; server-verified, anti-farm distinct) ----
+export const getBetaExplorerMission = () => rpcJson('get_beta_explorer_mission')
+export const startBetaExplorerMission = () => rpcJson('start_beta_explorer_mission')
+export const syncBetaExplorerMission = () => rpcJson('sync_beta_explorer_mission')
 export const getSeasonZeroPacks = () => rpcJson('get_season_zero_packs')
 export const openSeasonZeroPack = (sourceKey) => rpcJson('open_season_zero_pack', { p_source_key: sourceKey })
