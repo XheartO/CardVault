@@ -76,20 +76,20 @@ export function CategoryChips({ cats, active, onPick, live, variant }) {
   const [heroes, setHeroes] = useState({})
   const slugsKey = (cats || []).map((c) => categoryChip(c).slug).join(',')
   useEffect(() => {
-    if (variant !== 'grid' || !slugsKey) return undefined
+    if (variant !== 'carousel' || !slugsKey) return undefined
     let live2 = true
     getCategoryHeroImages(slugsKey.split(','))
       .then((h) => { if (live2) setHeroes(h) }).catch(() => {})
     return () => { live2 = false }
   }, [variant, slugsKey])
   if (!cats?.length) return null
-  // Dec 30 (Travis): Home and Explore show all 16 categories as a 4x4 grid of small
-  // tiles with per-category backgrounds (homeGrid.css). Inline styles so
-  // the grid cannot be lost to a stale CSS bundle.
-  const grid = variant === 'grid'
+  // Dec 30 (Travis): keep rotating hero tile backgrounds, but bring back
+  // the carousel as 2 rows x 8 columns, horizontally scrolling, on Home
+  // and Explore. Inline styles so layout cannot be lost to stale CSS.
+  const grid = variant === 'carousel'
   return (
-    <div className={`d18-chips${grid ? ' d18-chips-grid' : ''}`} role="list" aria-label="Categories by card count"
-      style={grid ? { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, overflow: 'visible', padding: '2px 0 10px' } : undefined}>
+    <div className={`d18-chips${grid ? ' d18-chips-carousel' : ''}`} role="list" aria-label="Categories by card count"
+      style={grid ? { display: 'grid', gridTemplateRows: 'repeat(2, auto)', gridAutoFlow: 'column', gridAutoColumns: '112px', gap: 8, overflowX: 'auto', overflowY: 'hidden', padding: '2px 2px 10px', scrollSnapType: 'x proximity', WebkitOverflowScrolling: 'touch' } : undefined}>
       {live && <span className="d18-chip-live"><LiveDot live={live} /></span>}
       {cats.map((cat) => {
         const chip = categoryChip(cat)
@@ -101,7 +101,7 @@ export function CategoryChips({ cats, active, onPick, live, variant }) {
             data-cat={chip.slug}
             data-hero={hero?.name || undefined}
             title={hero?.name ? `${chip.name} — ${hero.name}` : chip.name}
-            style={grid ? { minWidth: 0, width: '100%', minHeight: 64, padding: '8px 4px', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex', ...(hero?.url ? { backgroundImage: `linear-gradient(rgba(5,5,16,.62),rgba(5,5,16,.78)),url("${hero.url}")`, backgroundSize: 'cover', backgroundPosition: 'center 18%' } : {}) } : undefined}
+            style={grid ? { minWidth: 0, width: '100%', minHeight: 88, padding: '8px 6px', scrollSnapAlign: 'start', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex', ...(hero?.url ? { backgroundImage: `linear-gradient(rgba(5,5,16,.62),rgba(5,5,16,.78)),url("${hero.url}")`, backgroundSize: 'cover', backgroundPosition: 'center 18%' } : {}) } : undefined}
             onClick={() => onPick(cat)}
           >
             <span className="d18-chip-ic" aria-hidden="true" style={grid ? { fontSize: 14, lineHeight: 1 } : undefined}>◈</span><b style={grid ? { fontSize: 11.5, lineHeight: 1.15, overflowWrap: 'break-word' } : undefined}>{chip.name}</b><span style={grid ? { fontSize: 10.5, lineHeight: 1.1 } : undefined}><LiveCount value={chip.count} /></span>

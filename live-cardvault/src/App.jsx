@@ -1033,7 +1033,7 @@ export default function App() {
             </div>
 
             <div className="spot-head"><h2>Browse Categories</h2><LiveDot live={liveCatalog.live} /></div>
-            <CategoryChips variant="grid" live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
+            <CategoryChips variant="carousel" live={liveCatalog.live} cats={homeCats} active={homeFilter === 'All Items' ? null : homeFilter} onPick={(c) => { if (c) { setExploreCategory(c.slug); goTab('explore') } else setHomeFilter('All Items') }} />
             <div className="spot-head"><h2>Trending Scans</h2><button className="view-all" onClick={() => goTab('explore')}>View All ›</button></div>
             {featuredLoaded && featured.length > 0 ? (
               <div className="trend-list">
