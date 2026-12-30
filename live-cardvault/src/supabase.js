@@ -11,6 +11,7 @@ import { parseAuthRedirect, parseNativeAuthUrl, authRedirectUrl, stripAuthParams
 import { sanitizeSearchTerm, mergeSearchResults } from './features/dec18/dec18.js'
 import { normalizeUserQuery, rankProfiles } from './userLookup.js'
 import { canDisplayImage, effectiveRights } from './rights.js'
+import { LOAD_SEED, heroOffset, pickHero, rotatedPatterns, SPORT_SLUGS } from './categoryHeroes.js'
 
 export const BASE = import.meta.env.VITE_SUPABASE_URL
 export const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -332,6 +333,65 @@ export async function getCardBackImage(cardId, surface = 'beta', category = null
     getRightsKillSwitches(),
   ])
   return gatedRow(data?.[0] || null, surface, killSwitches, category)
+}
+
+/** Rotating category-tile heroes (Dec 30): one rights-cleared front
+ * per category, sampled at a per-load offset so refresh rotates the
+ * art. Cached for the page load; categories with no cleared hero
+ * (e.g. One Piece SAMPLE fronts are T4) are omitted -> CSS fallback. */
+let categoryHeroCache = null
+export function getCategoryHeroImages(slugs) {
+  if (categoryHeroCache) return categoryHeroCache
+  categoryHeroCache = (async () => {
+    const killSwitches = await getRightsKillSwitches()
+    const out = {}
+    await Promise.all((slugs || []).map(async (slug) => {
+      try {
+        // Iconic heroes first (Jordan/LeBron/Curry/Kobe rookies,
+        // Blue-Eyes/Dark Magician...), rotated by load seed.
+        const pats = rotatedPatterns(LOAD_SEED, slug)
+        if (pats.length) {
+          const or = pats.map((p) => `name.ilike.*${p}*`).join(',')
+          const rookie = SPORT_SLUGS.includes(slug) ? '&is_rookie=eq.true' : ''
+          const { data: cards } = await api(
+            `/cards?select=id,name,category&category=eq.${encodeURIComponent(slug)}${rookie}&or=(${encodeURIComponent(or)})&limit=60`)
+          const ids = (cards || []).map((c) => c.id)
+          if (ids.length) {
+            const { data } = await api(
+              `/card_images?select=card_id,storage_path,${RIGHTS_COLS},cards(category)&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length * 2}`)
+            for (const pat of pats) {
+              const own = (data || []).filter((r) =>
+                (cards || []).find((c) => c.id === r.card_id)?.name?.toLowerCase().includes(pat.toLowerCase()))
+              const hero = pickHero(own, LOAD_SEED, slug, killSwitches)
+              if (hero) {
+                out[slug] = { url: imageUrl(hero.storage_path), name: (cards || []).find((c) => c.id === hero.card_id)?.name || pat }
+                break
+              }
+            }
+            if (out[slug]) return
+          }
+        }
+        for (const offset of [heroOffset(LOAD_SEED, slug), 0]) {
+          const { data: cards } = await api(
+            `/cards?select=id,name,category&category=eq.${encodeURIComponent(slug)}&order=id.asc&limit=24&offset=${offset}`)
+          const ids = (cards || []).map((c) => c.id)
+          if (!ids.length) continue
+          const { data } = await api(
+            `/card_images?select=card_id,storage_path,${RIGHTS_COLS},cards(category)&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length * 2}`)
+          const hero = pickHero(data, LOAD_SEED, slug, killSwitches)
+          if (hero) {
+            out[slug] = {
+              url: imageUrl(hero.storage_path),
+              name: (cards || []).find((c) => c.id === hero.card_id)?.name || null,
+            }
+            break
+          }
+        }
+      } catch { /* tile keeps its CSS background */ }
+    }))
+    return out
+  })()
+  return categoryHeroCache
 }
 
 export function imageUrl(storagePath) {

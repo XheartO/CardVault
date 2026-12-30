@@ -1,7 +1,7 @@
 // Dec 18 feature components: Home value header, Explore category chips,
 // graded-value slider, set heat-map rings, trade fairness meter/builder.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fmtPrice, getPriceHistoryForCards, getSales } from '../../supabase.js'
+import { fmtPrice, getPriceHistoryForCards, getSales, getCategoryHeroImages } from '../../supabase.js'
 import {
   getValueSnapshots, recordValueSnapshot, todayKey,
 } from '../collection/intelligence.js'
@@ -73,6 +73,15 @@ export function HomeValueHeader({ collection, prices, onOpenCollection }) {
 
 // ---- 3. Explore category chips with real live counts ----
 export function CategoryChips({ cats, active, onPick, live, variant }) {
+  const [heroes, setHeroes] = useState({})
+  const slugsKey = (cats || []).map((c) => categoryChip(c).slug).join(',')
+  useEffect(() => {
+    if (variant !== 'grid' || !slugsKey) return undefined
+    let live2 = true
+    getCategoryHeroImages(slugsKey.split(','))
+      .then((h) => { if (live2) setHeroes(h) }).catch(() => {})
+    return () => { live2 = false }
+  }, [variant, slugsKey])
   if (!cats?.length) return null
   // Dec 30 (Travis): Home and Explore show all 16 categories as a 4x4 grid of small
   // tiles with per-category backgrounds (homeGrid.css). Inline styles so
@@ -84,12 +93,15 @@ export function CategoryChips({ cats, active, onPick, live, variant }) {
       {live && <span className="d18-chip-live"><LiveDot live={live} /></span>}
       {cats.map((cat) => {
         const chip = categoryChip(cat)
+        const hero = grid ? heroes[chip.slug] : null
         return (
           <button
             key={chip.slug} type="button" role="listitem"
             className={`d18-chip${active === chip.slug ? ' on' : ''}`}
             data-cat={chip.slug}
-            style={grid ? { minWidth: 0, width: '100%', minHeight: 64, padding: '8px 4px', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex' } : undefined}
+            data-hero={hero?.name || undefined}
+            title={hero?.name ? `${chip.name} — ${hero.name}` : chip.name}
+            style={grid ? { minWidth: 0, width: '100%', minHeight: 64, padding: '8px 4px', borderRadius: 14, gap: 2, justifyContent: 'center', textAlign: 'center', flexDirection: 'column', alignItems: 'center', display: 'flex', ...(hero?.url ? { backgroundImage: `linear-gradient(rgba(5,5,16,.62),rgba(5,5,16,.78)),url("${hero.url}")`, backgroundSize: 'cover', backgroundPosition: 'center 18%' } : {}) } : undefined}
             onClick={() => onPick(cat)}
           >
             <span className="d18-chip-ic" aria-hidden="true" style={grid ? { fontSize: 14, lineHeight: 1 } : undefined}>◈</span><b style={grid ? { fontSize: 11.5, lineHeight: 1.15, overflowWrap: 'break-word' } : undefined}>{chip.name}</b><span style={grid ? { fontSize: 10.5, lineHeight: 1.1 } : undefined}><LiveCount value={chip.count} /></span>
