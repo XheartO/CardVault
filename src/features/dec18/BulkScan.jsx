@@ -15,6 +15,8 @@ import { gridCells, dedupeBulkResults, bulkSummary, BULK_MAX_CELLS } from './dec
 import './dec18.css'
 import PriceEstimate from '../../PriceEstimate.jsx'
 import { summarizePriceEstimate } from '../../priceEstimate.js'
+import { recordScanFeedback } from '../scanfeedback/feedback.js'
+import { playIdentifySound } from '../../identifySound.js'
 
 const GRIDS = [
   { id: '2x2', label: '2 × 2 page (4 cards)', cols: 2, rows: 2 },
@@ -176,14 +178,18 @@ export default function BulkScan({ setId, onSaved }) {
     let saved = 0
     const failed = []
     for (const r of chosen) {
-      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1 }
+      try { await saveToCollection({ cardId: r.card.id, scanSessionId: r.sessionId }); saved += 1; recordScanFeedback({ sessionId: r.sessionId, action: 'saved_to_collection', cardId: r.card.id }) }
       catch (err) { failed.push(err.message) }
     }
     setSaving(false)
     setMsg(failed.length
       ? `Saved ${saved}. ${failed.length} could not be saved: ${failed[0]}`
       : `Saved ${saved} card${saved === 1 ? '' : 's'} to your collection.`)
-    if (saved) onSaved?.()
+    if (saved) {
+      // Save chime once per batch, tiered by the best card saved.
+      playIdentifySound(Math.max(...chosen.map((r) => r.price?.sale_price ?? 0), 0) || null)
+      onSaved?.()
+    }
   }
 
   const toggle = (id) => {
