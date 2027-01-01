@@ -124,3 +124,11 @@ Canonical sale types: auction sales = `auction`, fixed asks =
 `fixed_price`, market snapshots = `estimate` (migration 0029); the
 older `market` label violated the table check and failed fixed-ask
 batches.
+
+## Permanent pricing worker (0050, Jan 1 2027)
+Priority lanes listed(10) > collection(20) > scanned(30) > manual(40).
+Worker enqueues stale (>12h) exact card/variants every 15 min, batch 25
+(env PRICE_REFRESH_SECONDS/BATCH), protecting CardSight/PokeWallet free
+tiers. Exact-match only, no variant borrowing, honest Price pending.
+VM egress caveat above still applies: service stays disabled on this VM
+until egress/Oracle; browser+Edge Function path remains primary meanwhile.
