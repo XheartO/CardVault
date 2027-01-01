@@ -47,3 +47,15 @@ test('profile tab Edit profile opens one modal with all sections', () => {
   assert.match(hub, /onClick=\{onEditProfile\}>Edit profile<\/button>/)
   assert.doesNotMatch(hub, /saveCustomization|editCustom/)
 })
+
+test('edit profile save cannot 42501 on RETURNING * and returns to profile', () => {
+  const supa = readFileSync(new URL('../src/supabase.js', import.meta.url), 'utf8')
+  // authenticated lacks SELECT on beta_admitted_at/moderation columns, so
+  // profile upserts must return only granted columns, never RETURNING *.
+  assert.match(supa, /api\(`\/profiles\?select=\$\{PROFILE_COLS\}`, \{\s+method: 'POST',\s+body: \{ id: s\.user_id, username: name \}/)
+  assert.match(supa, /api\(`\/profiles\?select=\$\{PROFILE_COLS\}`, \{\s+method: 'POST',\s+body,/)
+  assert.doesNotMatch(modal, /showcase_card_ids/)
+  assert.doesNotMatch(modal, /disabled=\{!!busy \|\| !dirty\}/)
+  assert.match(modal, /edit-profile-msg/)
+  assert.match(app, /setProfilePane\('posts'\)\s+goTab\('profile'\)/)
+})

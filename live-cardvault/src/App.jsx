@@ -1715,6 +1715,13 @@ export default function App() {
             if (profile) setMyProfile(profile)
             setProfileCustom(custom)
             setProfileMsg(note)
+            // Saving returns to the Profile page (top, Posts pane) so the
+            // changes are visible immediately, wherever Edit was opened from.
+            setProfilePane('posts')
+            goTab('profile')
+            // Re-read the server row so the page shows exactly what saved.
+            getMyProfile().then((p) => { if (p) setMyProfile(p) }).catch(() => {})
+            setProfileCustom(readCustomization())
           }}
         />
       )}

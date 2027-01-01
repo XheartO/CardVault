@@ -1088,7 +1088,7 @@ export async function claimUsername(username) {
   if (!validUsername(name)) return { ok: false, error: 'Use 3–20 lowercase letters, numbers or underscores.' }
   const s = await ensureAuth()
   try {
-    const { data } = await api('/profiles', {
+    const { data } = await api(`/profiles?select=${PROFILE_COLS}`, {
       method: 'POST',
       body: { id: s.user_id, username: name },
       prefer: 'resolution=merge-duplicates,return=representation',
@@ -1108,7 +1108,10 @@ export async function updateProfile(patch) {
   const s = await ensureAuth()
   const body = { id: s.user_id, ...patch }
   if (body.username !== undefined) body.username = String(body.username).trim().toLowerCase()
-  const { data } = await api('/profiles', {
+  // Explicit select: return=representation defaults to RETURNING *, which
+  // 42501s because authenticated has no SELECT on beta_admitted_at /
+  // moderation columns. Return only the granted profile columns.
+  const { data } = await api(`/profiles?select=${PROFILE_COLS}`, {
     method: 'POST',
     body,
     prefer: 'resolution=merge-duplicates,return=representation',

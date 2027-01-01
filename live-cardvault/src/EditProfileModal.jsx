@@ -41,17 +41,19 @@ export default function EditProfileModal({ profile, custom, collection = [], onC
     if (dirty && !window.confirm('Discard your unsaved profile changes?')) return
     onClose()
   }
+  const requestCloseRef = useRef(requestClose)
+  requestCloseRef.current = requestClose
 
-  useEffect(() => registerBackHandler('edit-profile', requestClose, {
+  useEffect(() => registerBackHandler('edit-profile', () => requestCloseRef.current(), {
     priority: 110, label: 'Back to profile', visible: false,
-  }))
+  }), [])
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     dialogRef.current?.querySelector('[data-autofocus]')?.focus()
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); requestClose(); return }
+      if (e.key === 'Escape') { e.preventDefault(); requestCloseRef.current(); return }
       if (e.key !== 'Tab') return
       const focusable = [...(dialogRef.current?.querySelectorAll(
         'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href]',
@@ -67,7 +69,7 @@ export default function EditProfileModal({ profile, custom, collection = [], onC
       document.body.style.overflow = prevOverflow
       document.removeEventListener('keydown', onKey)
     }
-  }) // requestClose intentionally reads the latest draft/busy state
+  }, []) // mount only: re-running autofocus on every render steals focus while typing
 
   async function upload(kind, file) {
     if (!file) return
@@ -98,18 +100,11 @@ export default function EditProfileModal({ profile, custom, collection = [], onC
         savedProfile = claimed.profile || savedProfile
       }
       savedProfile = await updateProfile(profilePatchFromDraft(draft)) || savedProfile
+      // Bio/favorite/GOAT/style/showcase/visibility are local-first
+      // customization (no server columns yet) — write them locally in the
+      // same save instead of firing a doomed update at missing columns.
       const clean = writeCustomization(customizationFromDraft(draft))
-      let note = 'Profile saved.'
-      try {
-        await updateProfile({
-          bio: clean.bio, favorite: clean.favorite, goat: clean.goat,
-          accent: clean.accent, banner: clean.banner,
-          showcase_card_ids: clean.showcaseIds, visibility: clean.visibility,
-        })
-      } catch {
-        note = 'Profile saved. Bio, style and showcase are saved on this device for now — server sync arrives with the profile update.'
-      }
-      onSaved(savedProfile, clean, note)
+      onSaved(savedProfile, clean, 'Profile saved.')
       onClose()
     } catch (e) {
       setMsg(`Could not save: ${e.message}`)
@@ -134,7 +129,7 @@ export default function EditProfileModal({ profile, custom, collection = [], onC
             <h2 id="edit-profile-title">Edit profile</h2>
             <p>Everything about your IridesMint profile, in one place.</p>
           </div>
-          <button type="button" className="edit-profile-save-top" onClick={save} disabled={!!busy || !dirty}>
+          <button type="button" className="edit-profile-save-top" onClick={save} disabled={!!busy}>
             {busy === 'save' ? 'Saving…' : 'Save'}
           </button>
         </header>
@@ -297,13 +292,14 @@ export default function EditProfileModal({ profile, custom, collection = [], onC
             </div>
           </>)}
 
-          {msg && <p className={/could not|failed|must|use 3|holds/i.test(msg) ? 'err' : 'ok'} role="status">{msg}</p>}
         </div>
+
+        {msg && <p className={`edit-profile-msg ${/could not|failed|must|use 3|holds/i.test(msg) ? 'err' : 'ok'}`} role="status">{msg}</p>}
 
         <footer className="edit-profile-foot">
           <button type="button" className="btn-ghost" onClick={requestClose} disabled={!!busy}>Cancel</button>
-          <button type="button" className="btn-primary" onClick={save} disabled={!!busy || !dirty}>
-            {busy === 'save' ? 'Saving…' : dirty ? 'Save profile' : 'No changes'}
+          <button type="button" className="btn-primary" onClick={save} disabled={!!busy}>
+            {busy === 'save' ? 'Saving…' : 'Save profile'}
           </button>
         </footer>
       </section>
