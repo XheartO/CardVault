@@ -1,7 +1,11 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import InstallPrompt from './InstallPrompt.jsx'
+import { registerServiceWorker } from './pwa.js'
 import './styles.css'
+
+registerServiceWorker()
 
 // A render crash must never blank the app silently (Dec 18, 2026).
 class ErrorBoundary extends React.Component {
@@ -26,5 +30,5 @@ class ErrorBoundary extends React.Component {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode><ErrorBoundary><App /></ErrorBoundary></React.StrictMode>,
+  <React.StrictMode><ErrorBoundary><App /><InstallPrompt /></ErrorBoundary></React.StrictMode>,
 )

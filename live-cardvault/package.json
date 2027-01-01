@@ -4,7 +4,8 @@
   "description": "IridesMint — Point, shoot, slabracadabra. Trading-card scanner, identifier, and pricer.",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/generate-pwa-assets.mjs && vite",
+    "prebuild": "node scripts/generate-pwa-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test:db": "node --test \"test/db/*.test.js\"",

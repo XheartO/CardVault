@@ -6,9 +6,29 @@
     <meta name="theme-color" content="#0b0b10" />
     <title>IridesMint — Point, shoot, slabracadabra. 🍃</title>
     <meta name="description" content="IridesMint — Point, shoot, slabracadabra. Scan, identify, and price trading cards." />
+    <!-- Installable PWA (no app-store account needed) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="IridesMint" />
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/splash/apple-splash-1290x2796.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/splash/apple-splash-1170x2532.jpg" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/splash/apple-splash-750x1334.jpg" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Boot splash: replaced by React on first render. -->
+      <div style="min-height:100dvh;display:grid;place-items:center;background:#050507;color:#f5f3ff;font-family:system-ui,sans-serif;text-align:center;padding:24px">
+        <div>
+          <img src="/icons/icon-512.png" alt="" width="144" height="144" style="border-radius:32px" />
+          <div style="font-size:28px;font-weight:800;margin-top:18px">IridesMint</div>
+          <div style="opacity:.72;margin-top:6px">Point, shoot, slabracadabra.</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
