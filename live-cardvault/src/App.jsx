@@ -7,8 +7,8 @@ import {
   getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
-  updateProfile, uploadAvatar, uploadCover, getCurrentUser, getAuthSettings,
-  secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError, DEFAULT_AVATARS,
+  getCurrentUser, getAuthSettings,
+  secureWithEmail, linkWithGoogle, signInWithEmailLink, signInWithGoogle, takeAuthRedirectError,
   deleteCollectionItems, signScanPhotos, signScanPhotoPaths, getUnreadCount, recordRiskSignals,
 } from './supabase'
 import { reportRiskSignals } from './riskSignals.js'
@@ -23,7 +23,7 @@ import MessagesView from './MessagesView'
 import MarketplaceView from './MarketplaceView.jsx'
 import ProfileHub from './features/profile/ProfileHub'
 import FounderBadge from './features/profile/FounderBadge.jsx'
-import { FbHeader, FbTabs, FbIntro, FbPost, COVER_DEFAULTS } from './features/profile/FbProfile.jsx'
+import { FbHeader, FbTabs, FbIntro, FbPost } from './features/profile/FbProfile.jsx'
 import CollectionHub from './features/collection/CollectionHub.jsx'
 import EngageHub from './features/engage/EngageHub.jsx'
 import SeasonZeroPacks from './features/engage/SeasonZeroPacks.jsx'
@@ -37,6 +37,7 @@ import CardSightMeter from './features/quota/CardSightMeter.jsx'
 import LegalPage, { legalRouteFromPath } from './LegalPages.jsx'
 import PriceEstimate from './PriceEstimate.jsx'
 import SubscriptionPlans from './SubscriptionPlans.jsx'
+import EditProfileModal from './EditProfileModal.jsx'
 import FounderAdmin from './FounderAdmin.jsx'
 import { isFounderAdminProfile } from './founderAdmin.js'
 import { HandleText, PersonName, IridescentMentions } from './HandleText.jsx'
@@ -255,9 +256,7 @@ export default function App() {
   const [publicErr, setPublicErr] = useState('')
   const [usernameInput, setUsernameInput] = useState('')
   const [usernameMsg, setUsernameMsg] = useState('')
-  const [displayNameInput, setDisplayNameInput] = useState('')
   const [profileMsg, setProfileMsg] = useState('')
-  const [avatarBusy, setAvatarBusy] = useState(false)
   const [showAllScans, setShowAllScans] = useState(false)
   const [profileSettingsOpen, setProfileSettingsOpen] = useState(false)
   const [scanSoundOn, setScanSoundOn] = useState(() => scanSoundEnabled())
@@ -266,8 +265,7 @@ export default function App() {
   const [profilePane, setProfilePane] = useState('posts') // posts | collection | wishlist | about | photos
   const [profileCustom, setProfileCustom] = useState(() => readCustomization())
   const [profileShareMsg, setProfileShareMsg] = useState('')
-  const [coverPickerOpen, setCoverPickerOpen] = useState(false)
-  const [coverBusy, setCoverBusy] = useState(false)
+  const [editProfileOpen, setEditProfileOpen] = useState(false)
   const [backUi, setBackUi] = useState({ canGoBack: false, label: 'Back', visible: false })
   const tabHistoryRef = useRef([])
   const profileReturnTabRef = useRef('explore')
@@ -356,7 +354,6 @@ export default function App() {
       ])
       setSecureUser(user)
       setMyProfile(profile)
-      setDisplayNameInput(profile?.display_name || '')
       const nextState = deriveMemberGateState({
         user,
         profile,
@@ -495,13 +492,11 @@ export default function App() {
     setProfileSettingsOpen(false)
     setTimeout(() => document.getElementById('profile-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
-  function openProfileCustomize() {
+  function openEditProfile() {
     setProfileSettingsOpen(false)
-    setProfilePane('progress')
-    setTimeout(() => {
-      const el = document.getElementById('profile-customize')
-      if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
-    }, 50)
+    setSettingsSection(null)
+    setProfileCustom(readCustomization())
+    setEditProfileOpen(true)
   }
   async function shareMyProfile() {
     if (!myProfile?.username) { scrollToProfileSetup(); return }
@@ -533,7 +528,7 @@ export default function App() {
   useEffect(() => {
     if (!memberReady || tab !== 'profile') return
     setProfileCustom(readCustomization())
-    getMyProfile().then((p) => { setMyProfile(p); setDisplayNameInput(p?.display_name || '') }).catch(() => {})
+    getMyProfile().then((p) => { setMyProfile(p) }).catch(() => {})
     getCurrentUser().then(setSecureUser).catch(() => {})
     getAuthSettings().then((s) => setGoogleEnabled(!!s?.external?.google)).catch(() => setGoogleEnabled(false))
   }, [memberReady, tab])
@@ -1442,7 +1437,7 @@ export default function App() {
                         <div className="settings-panel settings-sheet" role="dialog" aria-label={label}>
                           <button type="button" className="settings-sheet-close" aria-label={`Close ${label}`} onClick={() => setSettingsSection(null)}>×</button>
                           {key === 'appearance' && (<>
-                            <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in profile customization. Motion follows your device reduced-motion setting.</p>
+                            <p>Black iridescent theme, profile accent, banner, bio, favorite and GOAT live in Edit profile. Motion follows your device reduced-motion setting.</p>
                             <div className="settings-sub">
                               <h3>Identify sound</h3>
                               <p className="muted small">A chime plays when a card is identified — richer for higher-value cards. Your device silent switch and volume still apply.</p>
@@ -1451,58 +1446,17 @@ export default function App() {
                                 <button className={!scanSoundOn ? 'active' : ''} onClick={() => { setScanSoundOn(false); setScanSoundEnabled(false) }}>Off</button>
                               </div>
                             </div>
-                            <button type="button" className="btn-primary" onClick={openProfileCustomize}>Open profile customization</button>
+                            <button type="button" className="btn-primary" onClick={openEditProfile}>Edit profile</button>
                           </>)}
                           {key === 'account' && (<>
                             <p>{myProfile?.username ? <>Username <b><HandleText username={myProfile.username} /></b></> : 'No username claimed yet.'} · {secureUser && !secureUser.is_anonymous ? `Account secured${secureUser.email ? ` with ${secureUser.email}` : ''}.` : 'Member account secured.'}</p>
                             {profileIncomplete && <button type="button" className="btn-primary" onClick={scrollToProfileSetup}>Finish setting up</button>}
                             <button type="button" className="btn-ghost member-settings-signout" onClick={handleSignOut}>Sign out</button>
+                            <button type="button" className="btn-primary" onClick={openEditProfile}>Edit profile</button>
+                            <p className="muted small">Display name, username, bio, avatar, cover, style, showcase and visibility — all in the Edit profile popup.</p>
+                            {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
                             <details className="panel profile-settings">
-              <summary><b>Edit profile / Settings</b><span className="muted small">Display name, avatar, visibility, sign-in</span></summary>
-                <div className="settings-sub">
-              <h3>Display name</h3>
-              <input className="search-input" placeholder="Display name" value={displayNameInput} onChange={(e) => setDisplayNameInput(e.target.value)} />
-              <button className="btn-ghost" onClick={async () => {
-                setProfileMsg('')
-                try { const p = await updateProfile({ display_name: displayNameInput.trim() || null }); setMyProfile(p); setProfileMsg('Display name saved.') }
-                catch (e) { setProfileMsg(`Could not save: ${e.message}`) }
-              }}>Save display name</button>
-              </div>
-                <div className="settings-sub">
-              <h3>Avatar</h3>
-              <p className="muted small">Pick an IridesMint avatar or upload your own photo.</p>
-              <div className="avatar-picker">
-                {DEFAULT_AVATARS.map((a) => (
-                  <button key={a} className={myProfile?.avatar_url === a ? 'avatar-opt selected' : 'avatar-opt'} onClick={async () => {
-                    try { const p = await updateProfile({ avatar_url: a }); setMyProfile(p) }
-                    catch (e) { setProfileMsg(`Could not save avatar: ${e.message}`) }
-                  }} aria-label={`IridesMint avatar ${a}`}>
-                    <img src={a} alt="" />
-                  </button>
-                ))}
-              </div>
-              <label className="btn-ghost avatar-upload">
-                {avatarBusy ? 'Uploading…' : 'Upload your own photo'}
-                <input type="file" accept="image/*" hidden disabled={avatarBusy} onChange={async (e) => {
-                  const f = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!f) return
-                  setAvatarBusy(true); setProfileMsg('')
-                  try { const url = await uploadAvatar(f); const p = await updateProfile({ avatar_url: url }); setMyProfile(p); setProfileMsg('Avatar uploaded.') }
-                  catch (err) { setProfileMsg(`Upload failed: ${err.message}`) }
-                  setAvatarBusy(false)
-                }} />
-              </label>
-              {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
-              </div>
-                <div className="settings-sub">
-              <h3>Collection visibility</h3>
-              <p className="muted small">Collections are public by default — anyone signed in to IridesMint can view your cards. Your purchase prices and private notes are never shown to anyone. Turn this off to keep your collection visible only to you.</p>
-              <div className="seg-toggle">
-                <button className={myProfile?.collection_public !== false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: true }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Public</button>
-                <button className={myProfile?.collection_public === false ? 'active' : ''} onClick={async () => { try { const p = await updateProfile({ collection_public: false }); setMyProfile(p) } catch (e) { setProfileMsg(`Could not save: ${e.message}`) } }}>Private</button>
-              </div>
-              </div>
+              <summary><b>Sign-in / switch account</b><span className="muted small">Email link or Google</span></summary>
                 <div className="settings-sub">
               <h3>Already have an account?</h3>
               <p className="muted small">Use a sign-in link or Google to switch to another secured IridesMint account on this device.</p>
@@ -1637,57 +1591,29 @@ export default function App() {
               <p className="profile-setup-done muted small">✓ <b><HandleText username={myProfile.username} /></b> · account secured — share your profile: <span className="user-id">{`${window.location.origin}${window.location.pathname}#/u/${myProfile.username}`}</span></p>
             )}
             <FbHeader profile={myProfile} name={myProfile ? <PersonName profile={myProfile} showHandle={false} /> : 'Collector'}
-              bio={profileCustom.bio} bannerId={profileCustom.banner} onEditCover={() => setCoverPickerOpen((v) => !v)}
+              bio={profileCustom.bio} bannerId={profileCustom.banner} onEditCover={openEditProfile}
               stats={[[collection ? profileItemCount.toLocaleString() : '…', 'Items'], [collection ? (profilePricedItems.length ? fmtPrice(profileCollectionValue) : '—') : '…', 'Value'], [Object.keys(ownedBySet).length, 'Sets'], [history?.length ?? '…', 'Scans']]}
               actions={<>
-                <button type="button" className="btn-primary" onClick={openProfileCustomize}>Edit profile</button>
+                <button type="button" className="btn-primary" onClick={openEditProfile}>Edit profile</button>
                 <button type="button" className="btn-ghost" onClick={shareMyProfile}>Share</button>
                 <button type="button" className="btn-ghost" onClick={() => goTab('scan')}>Scan</button>
               </>}>
               {!myProfile?.username && <p className="muted">No username claimed yet</p>}
               <p className="muted small">{secureUser && !secureUser.is_anonymous ? `Secured${secureUser.email ? ` · ${secureUser.email}` : ''}` : 'Signed in anonymously'}{myProfile?.created_at ? ` · Member since ${fmtDate(myProfile.created_at)}` : ''}</p>
                         </FbHeader>
-            {coverPickerOpen && (
-              <section className="fb-card fb-cover-picker" aria-label="Choose cover photo">
-                <h2>Cover photo</h2>
-                <p className="muted small">Pick an IridesMint cover made for you, or upload your own.</p>
-                <div className="fb-cover-grid">
-                  {COVER_DEFAULTS.map((c) => (
-                    <button key={c.id} type="button" disabled={coverBusy}
-                      className={myProfile?.cover_url === `cover:${c.id}` ? 'fb-cover-opt selected' : 'fb-cover-opt'}
-                      aria-label={`Cover: ${c.name}`} aria-pressed={myProfile?.cover_url === `cover:${c.id}`}
-                      onClick={async () => { setCoverBusy(true); try { const p = await updateProfile({ cover_url: `cover:${c.id}` }); setMyProfile(p); setProfileMsg('Cover saved.') } catch (e) { setProfileMsg(`Could not save cover: ${e.message}`) } setCoverBusy(false) }}>
-                      <img src={c.url} alt="" /><span>{c.name}</span>
-                    </button>
-                  ))}
-                </div>
-                <label className="btn-ghost avatar-upload">
-                  {coverBusy ? 'Uploading…' : 'Upload your own cover'}
-                  <input type="file" accept="image/*" hidden disabled={coverBusy} onChange={async (e) => {
-                    const f = e.target.files?.[0]; e.target.value = ''
-                    if (!f) return
-                    setCoverBusy(true)
-                    try { const url = await uploadCover(f); const p = await updateProfile({ cover_url: url }); setMyProfile(p); setProfileMsg('Cover uploaded.') }
-                    catch (err) { setProfileMsg(`Cover upload failed: ${err.message}`) }
-                    setCoverBusy(false)
-                  }} />
-                </label>
-                {myProfile?.cover_url && <button type="button" className="btn-ghost" disabled={coverBusy} onClick={async () => { const p = await updateProfile({ cover_url: null }); setMyProfile(p) }}>Remove cover</button>}
-                {profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'}>{profileMsg}</p>}
-              </section>
-            )}
+{profileMsg && <p className={/could not|failed/i.test(profileMsg) ? 'err' : 'ok'} role="status">{profileMsg}</p>}
             {myProfile?.id && <UserRatings userId={myProfile.id} />}
             {myProfile?.id && <FollowSocial userId={myProfile.id} isOwn onOpenProfile={openProfile} onMessage={(p) => { goTab('messages'); setChatWith(p) }} />}
             {profileUnpricedCount > 0 && <p className="muted small profile-value-note">Value covers {profilePricedItems.length} priced item{profilePricedItems.length === 1 ? '' : 's'}; {profileUnpricedCount} unpriced item{profileUnpricedCount === 1 ? ' is' : 's are'} not counted.</p>}
             <section className="profile-collecting" aria-label="What I'm Collecting">
               <div className="profile-section-head">
                 <h2>What I’m Collecting</h2>
-                <button type="button" className="profile-edit-link" onClick={openProfileCustomize}>Edit</button>
+                <button type="button" className="profile-edit-link" onClick={openEditProfile}>Edit</button>
               </div>
               <div className="profile-collecting-chips">
                 {collectingChips.length > 0
                   ? collectingChips.map((chip) => <span key={chip} className="profile-collecting-chip" title={chip}>{chip}</span>)
-                  : <button type="button" className="profile-collecting-chip profile-collecting-empty" onClick={openProfileCustomize}>Add your favorites</button>}
+                  : <button type="button" className="profile-collecting-chip profile-collecting-empty" onClick={openEditProfile}>Add your favorites</button>}
               </div>
             </section>
             {myProfile?.is_founder && <CardSightMeter />}
@@ -1747,7 +1673,7 @@ export default function App() {
             {profilePane === 'wishlist' && (
               <FbIntro title="Wishlist" rows={[['🎯', EMPTY_STATES.noWatchlist], ['🃏', 'Wishlist missing cards from Set completion in Collection → Insights.']]} />
             )}
-            {profilePane === 'about' && <><SeasonBadges /><ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} /></>}
+            {profilePane === 'about' && <><SeasonBadges /><ProfileHub collection={collection} refreshKey={collection?.length ?? 0} onDetail={(d) => setDetail(d)} onCustomizationChange={setProfileCustom} onEditProfile={openEditProfile} custom={profileCustom} /></>}
             {profilePane === 'photos' && (<>
             <h2>Scan photos</h2>
             <div className="fb-photos">
@@ -1778,6 +1704,20 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {editProfileOpen && (
+        <EditProfileModal
+          profile={myProfile}
+          custom={profileCustom}
+          collection={collection || []}
+          onClose={() => setEditProfileOpen(false)}
+          onSaved={(profile, custom, note) => {
+            if (profile) setMyProfile(profile)
+            setProfileCustom(custom)
+            setProfileMsg(note)
+          }}
+        />
+      )}
 
       {!(tab === 'messages' && chatWith && !viewUser) && <nav className="bottom-nav" aria-label="Main">
         <button className={!viewUser && tab === 'home' ? 'active' : ''} aria-current={!viewUser && tab === 'home' ? 'page' : undefined} onClick={() => goTab('home')}><Icon name="home" size={22} /><span>Home</span></button>

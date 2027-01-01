@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getMyProfile, getMyProgress, updateProfile, setFlair, getFrontImages } from '../../supabase'
+import { getMyProfile, getMyProgress, setFlair, getFrontImages } from '../../supabase'
 import {
-  XP_TABLE, SELLER_RANKS, PROFILE_ACCENTS, PROFILE_BANNERS, SHOWCASE_MAX, PINNED_BADGES_MAX,
+  XP_TABLE, SELLER_RANKS, SHOWCASE_MAX, PINNED_BADGES_MAX,
   normalizeCollectorProgress, sellerSummary,
   readCustomization, writeCustomization, togglePinned, accentById, bannerById,
 } from './leveling'
@@ -79,14 +79,12 @@ function TrackCard({ kind, title, prog, ladder, children }) {
   )
 }
 
-export default function ProfileHub({ collection = [], onDetail, profile: profileProp, progress: progressProp, refreshKey, onCustomizationChange }) {
+export default function ProfileHub({ collection = [], onDetail, profile: profileProp, progress: progressProp, refreshKey, onCustomizationChange, onEditProfile, custom: customProp }) {
   const [profile, setProfile] = useState(profileProp || null)
   const [progressData, setProgressData] = useState(progressProp || null)
   const [progressErr, setProgressErr] = useState('')
   const [custom, setCustom] = useState(() => readCustomization())
-  const [draft, setDraft] = useState(null) // customization form draft; null = not editing values yet
   const [saveMsg, setSaveMsg] = useState('')
-  const [saving, setSaving] = useState(false)
   const [badgeCat, setBadgeCat] = useState('all')
   const [showGuide, setShowGuide] = useState(false)
   const [xpOpen, setXpOpen] = useState(false)
@@ -101,6 +99,7 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
   )
 
   useEffect(() => { if (profileProp) setProfile(profileProp) }, [profileProp])
+  useEffect(() => { setCustom(customProp || readCustomization()) }, [refreshKey, customProp])
   useEffect(() => {
     if (profileProp) return
     let live = true
@@ -138,7 +137,6 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
 
   const accent = accentById(custom.accent)
   const banner = bannerById(custom.banner)
-  const form = draft || custom
 
   const showcaseItems = useMemo(() => {
     const byId = new Map(items.map((it) => [itemId(it), it]))
@@ -174,56 +172,21 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
     } catch { setFlairMsg('Could not change flair.') }
   }
 
-  function editCustom(patch) {
-    setDraft({ ...form, ...patch })
-    setSaveMsg('')
-  }
-
-  async function saveCustomization() {
-    setSaving(true)
-    setSaveMsg('')
-    const clean = writeCustomization(form) // always persists on this device
-    setCustom(clean)
-    onCustomizationChange?.(clean)
-    setDraft(null)
-    const notes = []
-    // Real server fields first: display name + collection visibility.
-    try {
-      const updated = await updateProfile({ collection_public: clean.visibility.collection })
-      if (updated) setProfile(updated)
-      notes.push('Collection visibility saved to your profile.')
-    } catch {
-      notes.push('Could not reach the server for collection visibility.')
-    }
-    // Extended fields: attempt the write so this lights up automatically
-    // once the profile columns land; until then localStorage is the store.
-    try {
-      await updateProfile({
-        bio: clean.bio, favorite: clean.favorite, goat: clean.goat,
-        accent: clean.accent, banner: clean.banner,
-        showcase_card_ids: clean.showcaseIds, visibility: clean.visibility,
-      })
-      notes.push('Customization synced to your profile.')
-    } catch {
-      notes.push('Accent, banner, bio, favorite, GOAT and showcase are saved on this device for now — server sync arrives with the profile update.')
-    }
-    setSaveMsg(notes.join(' '))
-    setSaving(false)
-  }
-
   function toggleShowcase(it) {
     const { ids, full } = togglePinned(custom.showcaseIds, itemId(it), SHOWCASE_MAX)
     if (full) { setSaveMsg(`Showcase shelf holds ${SHOWCASE_MAX} cards — unpin one first.`); return }
     const clean = writeCustomization({ ...custom, showcaseIds: ids })
     setCustom(clean)
-    if (draft) setDraft({ ...draft, showcaseIds: ids })
+    onCustomizationChange?.(clean)
   }
 
   function toggleBadgePin(badge) {
     if (!badge.unlocked) return
     const { ids, full } = togglePinned(custom.pinnedBadgeIds, badge.id, PINNED_BADGES_MAX)
     if (full) { setSaveMsg(`You can pin ${PINNED_BADGES_MAX} favorite badges — unpin one first.`); return }
-    setCustom(writeCustomization({ ...custom, pinnedBadgeIds: ids }))
+    const clean = writeCustomization({ ...custom, pinnedBadgeIds: ids })
+    setCustom(clean)
+    onCustomizationChange?.(clean)
   }
 
 
@@ -435,71 +398,13 @@ export default function ProfileHub({ collection = [], onDetail, profile: profile
         )}
       </section>
 
-      {/* ---- Customization ---- */}
-      <details id="profile-customize" className="ph-card ph-details">
-        <summary><b>🎨 Customize your profile</b><span className="ph-muted ph-small">Bio, favorite, GOAT, accent, banner, visibility</span></summary>
-        <label className="ph-field">
-          Bio
-          <textarea value={form.bio} maxLength={160} placeholder="Collector of… hunter of…"
-            onChange={(e) => editCustom({ bio: e.target.value })} />
-        </label>
-        <label className="ph-field">
-          Favorite team / player / Pokémon
-          <input value={form.favorite} maxLength={60} placeholder="e.g. LeBron James"
-            onChange={(e) => editCustom({ favorite: e.target.value })} />
-        </label>
-        <label className="ph-field">
-          GOAT pick 🐐
-          <input value={form.goat} maxLength={60} placeholder="Settle it once and for all"
-            onChange={(e) => editCustom({ goat: e.target.value })} />
-        </label>
-
-        <div className="ph-field">
-          Accent color
-          <div className="ph-swatches">
-            {PROFILE_ACCENTS.map((a) => (
-              <button key={a.id} type="button" className={`ph-swatch${form.accent === a.id ? ' ph-on' : ''}`}
-                style={{ background: a.color }} title={a.name} aria-label={a.name}
-                aria-pressed={form.accent === a.id} onClick={() => editCustom({ accent: a.id })} />
-            ))}
-          </div>
-        </div>
-        <div className="ph-field">
-          Banner
-          <div className="ph-banner-opts">
-            {PROFILE_BANNERS.map((b) => (
-              <button key={b.id} type="button" className={`ph-banner-opt${form.banner === b.id ? ' ph-on' : ''}`}
-                style={{ background: b.css }} aria-pressed={form.banner === b.id}
-                onClick={() => editCustom({ banner: b.id })}>{b.name}</button>
-            ))}
-          </div>
-        </div>
-
-        <h3 style={{ marginTop: 18 }}>Visibility</h3>
-        {[
-          ['collection', 'Public collection', 'Other collectors can browse your saved cards.'],
-          ['showcase', 'Showcase shelf', 'Your pinned cards on your public profile.'],
-          ['badges', 'Badge wall', 'Your accolades on your public profile.'],
-          ['wishlist', 'Wishlist', 'Cards you are hunting, when wishlist launches.'],
-        ].map(([key, label, hint]) => (
-          <div key={key} className="ph-vis-row">
-            <span>{label}<small>{hint}</small></span>
-            <button type="button" role="switch" aria-checked={form.visibility[key]}
-              aria-label={label} className={`ph-switch${form.visibility[key] ? ' ph-on' : ''}`}
-              onClick={() => editCustom({ visibility: { ...form.visibility, [key]: !form.visibility[key] } })} />
-          </div>
-        ))}
-        <div className="ph-vis-row">
-          <span>Seller trust badge 🔒<small>Always visible once you sell — buyers need to see your seller rank and record. This one can't be hidden.</small></span>
-          <button type="button" role="switch" aria-checked="true" aria-label="Seller trust badge (always visible)"
-            className="ph-switch ph-on" disabled />
-        </div>
-
-        <button type="button" className="ph-save" disabled={saving} onClick={saveCustomization}>
-          {saving ? 'Saving…' : 'Save profile'}
-        </button>
+      {/* ---- Customization: one Edit profile popup owns every field ---- */}
+      <section id="profile-customize" className="ph-card" aria-label="Customize your profile">
+        <h2>🎨 Customize your profile</h2>
+        <p className="ph-muted ph-small">Display name, username, bio, favorite, GOAT, avatar, cover, accent, banner, showcase and visibility.</p>
+        <button type="button" className="ph-save" onClick={onEditProfile}>Edit profile</button>
         {saveMsg && <p className="ph-note" role="status">{saveMsg}</p>}
-      </details>
+      </section>
 
       {/* ---- XP earning guide ---- */}
       <section className="ph-card" aria-label="How XP works">

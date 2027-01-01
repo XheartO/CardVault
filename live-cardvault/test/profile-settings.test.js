@@ -8,7 +8,7 @@ const hub = readFileSync(new URL('../src/features/profile/ProfileHub.jsx', impor
 const icons = readFileSync(new URL('../src/Icon.jsx', import.meta.url), 'utf8')
 
 test('profile: Facebook-style header, tabs, feed, collecting, CTA, menu', () => {
-  for (const marker of ['profile-top-actions', 'aria-label="Settings"', 'FbHeader', 'FbTabs', 'FbPost', 'COVER_DEFAULTS', 'coverPickerOpen', 'uploadCover', 'What I’m Collecting', 'profile-main-cta', 'My Money', 'My Listings', 'My Purchases', 'My Sales', 'My Deals', 'My Buyers', 'Messages']) {
+  for (const marker of ['profile-top-actions', 'aria-label="Settings"', 'FbHeader', 'FbTabs', 'FbPost', 'EditProfileModal', 'openEditProfile', 'What I’m Collecting', 'profile-main-cta', 'My Money', 'My Listings', 'My Purchases', 'My Sales', 'My Deals', 'My Buyers', 'Messages']) {
     assert.ok(app.includes(marker), marker)
   }
   assert.match(app, /profileItemCount/)
@@ -38,7 +38,7 @@ test('settings: dedicated view, back, exact rows in order, honest panels', () =>
     assert.ok(app.includes(marker), marker)
   }
   assert.match(app, /key === 'chat' \? goTab\('messages'\)/)
-  assert.match(app, /openProfileCustomize/)
+  assert.match(app, /openEditProfile/)
   assert.match(hub, /id="profile-customize"/)
   assert.match(icons, /gear:/)
 })

@@ -29,7 +29,7 @@ test('profile tab: stats near top, editing grouped, recent scans capped', () => 
   assert.match(profile, /'Value'\]/)
   assert.match(profile, /'Sets'\]/)
   assert.match(profile, /'Scans'\]/)
-  assert.match(profile, /Edit profile \/ Settings/)
+  assert.match(profile, /Edit profile/)
   assert.match(profile, /history\?\.slice\(0, 5\)/)
   assert.match(profile, /Show all \$\{history\.length\} scans/)
 })
