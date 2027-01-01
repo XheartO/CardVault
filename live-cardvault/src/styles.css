@@ -1482,3 +1482,7 @@ h2{font-size:17px;margin:14px 0 8px}
 .member-blocked-overlay{position:fixed;inset:0;background:rgba(0,0,0,.72);display:grid;place-items:center;z-index:999;padding:20px}
 .member-blocked-popup{background:#111;color:#fff;border:1px solid #a855f7;border-radius:18px;padding:24px;max-width:420px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .member-blocked-popup p{font-size:1.15rem;font-weight:700;line-height:1.45}
+
+/* Home header uses main detailed leaf logo (Jan 1, 2027) */
+.brand-main-logo{width:54px;height:54px;border-radius:14px;object-fit:cover}
+@media (max-width:480px){.brand-main-logo{width:48px;height:48px;border-radius:12px}}
