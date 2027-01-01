@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  founderAdminOverview, founderAdminSearchUsers, founderAdminSetBadge,
+  founderAdminOverview, founderAdminSearchUsers, founderAdminRecentSignups,
+  founderAdminSetSignupAdmission, founderAdminSetBadge,
   founderAdminSetBetaAdmission, founderAdminSetPremium,
   founderAdminSetModeration, founderAdminSetLimits,
   founderAdminModerateListing, founderAdminResolveReport,
@@ -8,7 +9,9 @@ import {
   founderScanCalibrationRefresh, founderRiskShadowOverview,
   founderRightsOverview, founderRightsSetKillSwitch,
 } from './supabase.js'
-import { entitlementLabel } from './founderAdmin.js'
+import {
+  entitlementLabel, visibleSignups, signupStatusLabel, signupTitle,
+} from './founderAdmin.js'
 import { calibrationLabel, bucketLabel } from './scanCalibration.js'
 import { HandleText } from './HandleText.jsx'
 
@@ -30,6 +33,8 @@ export default function FounderAdmin() {
   const [pendingExemplars, setPendingExemplars] = useState([])
   const [riskShadow, setRiskShadow] = useState(null)
   const [rights, setRights] = useState(null)
+  const [signups, setSignups] = useState(null)
+  const [hideAnonymous, setHideAnonymous] = useState(true)
 
   const load = useCallback(async (q = query) => {
     const [ov, found] = await Promise.all([
@@ -41,6 +46,7 @@ export default function FounderAdmin() {
     founderExemplarList('pending_review', 20).then((r) => setPendingExemplars(Array.isArray(r) ? r : [])).catch(() => {})
     founderRiskShadowOverview(20).then(setRiskShadow).catch(() => {})
     founderRightsOverview().then(setRights).catch(() => {})
+    founderAdminRecentSignups(50).then(setSignups).catch(() => setSignups(null))
     setUsers(found?.users || [])
     setLimit(String(ov?.config?.beta_member_limit ?? ''))
     setInviteOnly(Boolean(ov?.config?.invite_only))
@@ -120,6 +126,93 @@ export default function FounderAdmin() {
           onChange={(e) => setReason(e.target.value)}
           placeholder="Why are you making this change?" />
       </label>
+
+      <h3>Recent sign-ups</h3>
+      {signups ? (
+        <>
+          <div className="founder-admin-counts" aria-label="Sign-up counts">
+            {[
+              ['Sign-ups 24h', signups.counts?.signups_24h],
+              ['Sign-ups 7d', signups.counts?.signups_7d],
+              ['Secured accounts', signups.counts?.secured],
+              ['Claimed usernames', signups.counts?.claimed],
+              ['Secured, no username', signups.counts?.unclaimed_secured],
+              ['Anonymous guests', signups.counts?.anonymous],
+            ].map(([label, value]) => (
+              <span key={label}><b>{value ?? '—'}</b>{label}</span>
+            ))}
+          </div>
+          <div className="founder-admin-row">
+            <label className="founder-admin-check">
+              <input type="checkbox" checked={hideAnonymous}
+                onChange={(e) => setHideAnonymous(e.target.checked)} />
+              Hide anonymous guest sessions
+            </label>
+            <button type="button" className="btn-ghost" disabled={!!busy}
+              onClick={() => {
+                setBusy('Refresh sign-ups'); setErr('')
+                founderAdminRecentSignups(50)
+                  .then(setSignups)
+                  .catch((e) => setErr(`Sign-ups refresh failed: ${e.message}`))
+                  .finally(() => setBusy(''))
+              }}>
+              Refresh sign-ups
+            </button>
+          </div>
+          <div className="founder-admin-users">
+            {visibleSignups(signups.signups, { hideAnonymous }).map((s) => (
+              <div key={s.id} className="founder-admin-item">
+                <b>{s.username
+                  ? <HandleText username={s.username} />
+                  : signupTitle(s)}</b>
+                <span>
+                  {s.display_name ? `${s.display_name} · ` : ''}
+                  {s.username && s.email ? `${s.email} · ` : ''}
+                  {s.is_founder ? 'Founder · ' : ''}{s.is_og ? 'OG · ' : ''}
+                  {s.is_beta_tester ? 'Beta · ' : ''}
+                  {signupStatusLabel(s)}
+                  {s.moderation_status !== 'active' ? ` · ${s.moderation_status}` : ''}
+                </span>
+                <span>
+                  Signed up {new Date(s.signed_up_at).toLocaleString()}
+                  {s.provider ? ` · ${s.provider}` : ''}
+                  {s.last_sign_in_at
+                    ? ` · Last sign-in ${new Date(s.last_sign_in_at).toLocaleString()}`
+                    : ' · Never signed in'}
+                  {s.beta_admitted_at
+                    ? ` · Admitted ${new Date(s.beta_admitted_at).toLocaleString()}`
+                    : ''}
+                </span>
+                {!s.is_anonymous && (
+                  <div className="founder-admin-actions">
+                    {s.username && (
+                      <button type="button" className="btn-ghost" disabled={!!busy}
+                        onClick={() => setSelectedName(s.username)}>
+                        Manage in Accounts
+                      </button>
+                    )}
+                    <button type="button" className="btn-ghost" disabled={!!busy}
+                      onClick={() => run(
+                        s.beta_admitted ? 'Revoke beta admission' : 'Grant beta admission',
+                        () => founderAdminSetSignupAdmission(s.id, !s.beta_admitted, reason),
+                        s.beta_admitted
+                          ? `Revoke beta admission for ${signupTitle(s)}?` : null)}>
+                      {s.beta_admitted ? 'Revoke admission' : 'Grant admission'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {visibleSignups(signups.signups, { hideAnonymous }).length === 0
+              && <p className="muted">No sign-ups to show.</p>}
+          </div>
+          <p className="muted small">
+            Newest first. Grant admission works before a username is claimed.
+            Secured accounts with no username yet show by email so you
+            can spot and admit them.
+          </p>
+        </>
+      ) : <p className="muted">Recent sign-ups unavailable (migration 0053).</p>}
 
       <h3>Scanner learning</h3>
       {learning ? (

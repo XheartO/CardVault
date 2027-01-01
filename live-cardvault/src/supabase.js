@@ -1721,6 +1721,13 @@ export const founderExemplarSetStatus = (id, active) =>
   rpcJson('founder_exemplar_set_status', { p_id: id, p_active: active })
 export const founderAdminSearchUsers = (query = '') =>
   rpcJson('founder_admin_search_users', { p_query: query })
+// Recent sign-ups (0053; Founder-only server-side, read-only)
+export const founderAdminRecentSignups = (limit = 50) =>
+  rpcJson('founder_admin_recent_signups', { p_limit: limit })
+export const founderAdminSetSignupAdmission = (userId, admitted, reason) =>
+  rpcJson('founder_admin_set_signup_admission', {
+    p_user_id: userId, p_admitted: admitted, p_reason: reason,
+  })
 export const founderAdminSetBadge = (username, badge, enabled, reason) =>
   rpcJson('founder_admin_set_badge', {
     p_username: username, p_badge: badge, p_enabled: enabled, p_reason: reason,

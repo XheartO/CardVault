@@ -22,3 +22,29 @@ export function entitlementLabel(entitlement) {
 export function tierRank(tier) {
   return tier === 'dealer' ? 2 : tier === 'pro' ? 1 : 0
 }
+
+// Recent sign-ups (0053). Anonymous guest sessions are not sign-ups, so
+// the panel hides them by default; secured accounts without a username
+// yet (e.g. Trevor before claiming) stay visible — those are the ones
+// Travis needs to spot and admit.
+export function visibleSignups(signups, { hideAnonymous = true } = {}) {
+  const rows = Array.isArray(signups) ? signups : []
+  return hideAnonymous ? rows.filter((s) => !s?.is_anonymous) : rows
+}
+
+export function signupStatusLabel(signup) {
+  if (!signup) return ''
+  if (signup.is_anonymous) return 'Anonymous guest session'
+  const parts = []
+  parts.push(signup.email_confirmed ? 'Email confirmed' : 'Email unconfirmed')
+  parts.push(signup.username ? 'Username claimed' : 'No username yet')
+  parts.push(signup.beta_admitted ? 'Beta admitted' : 'Not admitted')
+  return parts.join(' · ')
+}
+
+export function signupTitle(signup) {
+  if (!signup) return 'Unknown'
+  if (signup.username) return `@${signup.username}`
+  if (signup.email) return signup.email
+  return signup.is_anonymous ? 'Anonymous guest' : 'Secured account'
+}
