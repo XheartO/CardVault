@@ -948,7 +948,7 @@ export default function App() {
           <div className="home home-scrolley">
             {/* Mockup brand header: leaf + IridesMint wordmark */}
             <div className="brand-head">
-              <img className="brand-leaf brand-main-logo" src="/icons/icon-512.png" alt="IridesMint logo" width="54" height="54" />
+              <img className="brand-leaf brand-main-logo" src="/brand/main-logo.jpg" alt="IridesMint logo" width="42" height="60" />
               <div className="brand-word"><span className="brand-irides">Irides</span><span className="brand-mint">Mint</span><span className="brand-tag">TRADE · SCAN · COLLECT</span></div>
               <div className="top-icons">
                 <button onClick={() => openMarketplace('browse')} aria-label="Marketplace" title="Marketplace"><Icon name="tag" /></button>

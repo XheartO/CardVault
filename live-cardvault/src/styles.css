@@ -1484,5 +1484,5 @@ h2{font-size:17px;margin:14px 0 8px}
 .member-blocked-popup p{font-size:1.15rem;font-weight:700;line-height:1.45}
 
 /* Home header uses main detailed leaf logo (Jan 1, 2027) */
-.brand-main-logo{width:54px;height:54px;border-radius:14px;object-fit:cover}
-@media (max-width:480px){.brand-main-logo{width:48px;height:48px;border-radius:12px}}
+.brand-main-logo{width:42px;height:60px;border-radius:0;object-fit:contain}
+@media (max-width:480px){.brand-main-logo{width:38px;height:54px}}
