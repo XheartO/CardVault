@@ -1471,3 +1471,7 @@ h2{font-size:17px;margin:14px 0 8px}
 
 /* Category 2x8 carousel layout lives in homeGrid.css (Dec 30). */
 .home .home-search-top{position:relative;top:auto;z-index:auto}
+
+.member-blocked-overlay{position:fixed;inset:0;background:rgba(0,0,0,.72);display:grid;place-items:center;z-index:999;padding:20px}
+.member-blocked-popup{background:#111;color:#fff;border:1px solid #a855f7;border-radius:18px;padding:24px;max-width:420px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.member-blocked-popup p{font-size:1.15rem;font-weight:700;line-height:1.45}

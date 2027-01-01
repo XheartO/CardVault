@@ -11,6 +11,7 @@ import {
   MEMBER_GATE_STATES, friendlyMemberAuthError, passwordProblem, validEmail, validGateUsername,
 } from './memberGate.js'
 import { friendlyInviteError, needsInvite, validInviteCode } from './inviteBeta.js'
+import { signupBlocklistMatch } from './signupBlocklist.js'
 import { HandleText, IridescentMentions } from './HandleText.jsx'
 
 function PasswordField({ id, label, value, onChange, autoComplete, show, onToggleShow }) {
@@ -54,6 +55,7 @@ export default function MemberGate({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState(initialMessage)
+  const [blockedMessage, setBlockedMessage] = useState('')
   const headingRef = useRef(null)
 
   useEffect(() => {
@@ -78,6 +80,12 @@ export default function MemberGate({
   function resetFeedback() {
     setError('')
     setMessage('')
+  }
+
+  function blockedSignup(extra = {}) {
+    const hit = signupBlocklistMatch({ email, username, name: profile?.display_name, displayName: profile?.display_name, ...extra })
+    if (hit) { setBlockedMessage(hit.message); return true }
+    return false
   }
 
   function switchMode(next) {
@@ -118,6 +126,7 @@ export default function MemberGate({
   async function submitCreate(event) {
     event.preventDefault()
     if (!validateEmailPassword({ confirm: true })) return
+    if (blockedSignup()) return
     const result = await run('create', () => signUpWithEmailPassword(email.trim(), password))
     if (!result) return
     setPassword('')
@@ -180,6 +189,7 @@ export default function MemberGate({
   async function submitSecureGuest(event) {
     event.preventDefault()
     if (!validateEmailPassword({ confirm: true })) return
+    if (blockedSignup()) return
     const result = await run('secure', () => secureGuestWithEmailPassword(email.trim(), password))
     if (!result) return
     setPassword('')
@@ -198,6 +208,7 @@ export default function MemberGate({
 
   async function submitUsername(event) {
     event.preventDefault()
+    if (blockedSignup({ email: user?.email || email })) return
     const clean = username.trim().toLowerCase()
     if (!validGateUsername(clean)) {
       setError('Use 3–20 lowercase letters, numbers, or underscores.')
@@ -453,6 +464,14 @@ export default function MemberGate({
           </button>
         )}
         <p className="member-fineprint">Season Zero beta — catalog and prices are still growing, so some cards, backs, and prices may be missing. Catalog, scanning, collection, and packs are available after sign-in and username setup.</p>
+        {blockedMessage && (
+          <div className="member-blocked-overlay" role="presentation">
+            <div className="member-blocked-popup" role="alertdialog" aria-modal="true" aria-label="Signup declined">
+              <p>{blockedMessage}</p>
+              <button className="btn-primary" type="button" onClick={() => setBlockedMessage('')}>Close</button>
+            </div>
+          </div>
+        )}
         <p className="member-fineprint member-legal-links"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/copyright">Copyright</a></p>
       </main>
     </div>
