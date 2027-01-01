@@ -2,7 +2,7 @@
    Strategy: navigations network-first (fresh bundle wins, cache is only
    the offline fallback), same-origin static assets stale-while-revalidate,
    everything cross-origin (Supabase/API/storage) untouched network-only. */
-const CACHE = 'iridesmint-pwa-v1'
+const CACHE = 'iridesmint-pwa-v2'
 const SHELL = [
   '/',
   '/index.html',
