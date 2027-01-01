@@ -60,6 +60,24 @@ export function variantLabel(variant) {
 /** Validate the sell form before any upload/RPC. Returns normalized
  * fields or throws a readable message. Exact variant + raw/grade are
  * never guessed: raw needs a condition, graded needs company+grade. */
+export const REPORT_REASONS = [
+  'wrong_card_or_variant', 'stolen_photos', 'counterfeit_suspected',
+  'scam_or_off_platform_payment', 'prohibited_item', 'other',
+]
+export function isOfferExpired(offer, now = Date.now()) {
+  return ['pending','countered'].includes(offer?.status)
+    && offer?.expires_at && new Date(offer.expires_at).getTime() <= now
+}
+/** Catalog fallback only when server proved rights tier allows beta
+ * display. Unknown/legacy payloads never render catalog art in a
+ * listing (seller photos are required anyway) — T4 cannot leak. */
+export function catalogPhotoAllowed(listing) {
+  const r = listing?.catalog_photo_rights
+  return Boolean(listing?.catalog_photo && r
+    && ['T0','T1','T2','T3'].includes(r.rights_tier)
+    && ['public','beta'].includes(r.display_scope))
+}
+
 export function validateListingForm(form) {
   if (!form?.cardId) throw new Error('Pick the exact card first.')
   const price = parseMoney(form.price, { label: 'Price' })
@@ -76,6 +94,9 @@ export function validateListingForm(form) {
     throw new Error('Description is too long (2000 characters max).')
   }
   if (!form.photoCount) throw new Error('Add at least one of your own photos of the exact card.')
+  if (form.source === 'manual' && form.photoCount < 2) {
+    throw new Error('Manual listings need at least 2 of your own photos — front and back of the exact card.')
+  }
   if (form.photoCount > 8) throw new Error('Up to 8 photos per listing.')
   return {
     price,
@@ -116,8 +137,8 @@ export function dealActions(tx, uid) {
   }
 }
 
-export function offerActions(offer, uid) {
-  if (!offer || !uid) return []
+export function offerActions(offer, uid, now = Date.now()) {
+  if (!offer || !uid || isOfferExpired(offer, now)) return []
   if (offer.status === 'pending' && offer.seller_id === uid) return ['accept', 'counter', 'decline']
   if (offer.status === 'pending' && offer.buyer_id === uid) return ['withdraw']
   if (offer.status === 'countered' && offer.buyer_id === uid) return ['accept_counter', 'decline_counter', 'withdraw']

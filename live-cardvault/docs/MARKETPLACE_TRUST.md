@@ -31,3 +31,14 @@ listing source recorded (`collection`/`scan`/`manual`) and now shown on detail
    commission Free 8% / Pro 6% / Dealer 4% — Travis ◆ + counsel (INFORM Act,
    1099-K, marketplace-facilitator sales tax, refunds/chargebacks) before any
    activation. No fees exist today; UI/legal copy must keep saying so.
+
+## Jan 1, 2027 safety slice (0052, Preview)
+Manual listings: front+back photos required, one live manual listing per
+seller/exact card-variant-grade-condition, distinct photo files, manual
+deals do not mint collection items (buyer scans on arrival — scan-only
+integrity), repeat same-pair reviews within 30d excluded from aggregates.
+Catalog-photo fallback is rights-tier gated server-side
+(`rights_display_allowed(..., 'beta')`, T4 never returned) and client-side
+(unknown legacy payloads never render). Blocked pairs cannot accept/counter
+offers. Offer expiry notifies both sides; expired offers show no actions.
+Reports require a category, 20/day cap. Still no fees/payment.

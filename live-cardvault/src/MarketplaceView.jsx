@@ -10,7 +10,8 @@ import {
 import {
   MARKETPLACE_BETA_NOTE, LISTING_STATUSES, OFFER_STATUSES, DEAL_STATUSES,
   parseMoney, listingTotal, gradeLabel, variantLabel, validateListingForm,
-  dealActions, offerActions, friendlyMarketplaceError,
+  dealActions, offerActions, friendlyMarketplaceError, isOfferExpired,
+  catalogPhotoAllowed, REPORT_REASONS,
 } from './marketplace.js'
 import FollowSocial from './FollowSocial.jsx'
 import UserRatings from './UserRatings.jsx'
@@ -22,7 +23,7 @@ const COMPANIES = ['PSA', 'BGS', 'CGC', 'SGC']
 function ListingPhoto({ listing, className }) {
   const own = listing?.photos?.[0]
   const src = own ? listingPhotoUrl(own)
-    : listing?.catalog_photo ? imageUrl(listing.catalog_photo) : null
+    : catalogPhotoAllowed(listing) ? imageUrl(listing.catalog_photo) : null
   const [broken, setBroken] = useState(false)
   if (!src || broken) return <span className={`thumb-missing ${className || ''}`}>No photo</span>
   return <img className={className} src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
@@ -67,7 +68,7 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
   const own = listing.seller_id === uid
   const photos = listing.photos?.length ? listing.photos : []
   const photoSrc = photos[photoIdx] ? listingPhotoUrl(photos[photoIdx])
-    : listing.catalog_photo ? imageUrl(listing.catalog_photo) : null
+    : catalogPhotoAllowed(listing) ? imageUrl(listing.catalog_photo) : null
 
   async function run(key, fn, done) {
     setBusy(key); setErr(''); setMsg('')
@@ -157,12 +158,20 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
           <div className="mkt-actions">
             <button type="button" className="btn-ghost" disabled={!!busy}
               onClick={() => {
-                const reason = window.prompt('Why are you reporting this listing? (wrong card/variant, stolen photos, counterfeit, scam, other)')
-                if (reason) run('report', () => reportMarketplaceListing(listing.id, reason), 'Reported. Thank you.')
+                const pick = window.prompt(`Why are you reporting this listing?\n${REPORT_REASONS.map((r, i) => `${i + 1}. ${r.replaceAll('_', ' ')}`).join('\n')}\nEnter a number, optionally followed by details.`)
+                if (pick) {
+                  const idx = Number.parseInt(pick, 10) - 1
+                  const category = REPORT_REASONS[idx] || 'other'
+                  const detail = pick.replace(/^\s*\d+[.)]?\s*/, '').trim()
+                  run('report', () => reportMarketplaceListing(listing.id, detail ? `${category}: ${detail}` : category), 'Reported. Thank you.')
+                }
               }}>Report listing</button>
             <button type="button" className="btn-ghost" disabled={!!busy}
-              onClick={() => run('block', () => setBlocked(listing.seller_id, true),
-                'Blocked. Their listings and messages are hidden from you.')}>Block seller</button>
+              onClick={() => {
+                if (!window.confirm('Block this seller? Their listings and messages will be hidden, and open offers between you cannot be accepted.')) return
+                run('block', async () => { await setBlocked(listing.seller_id, true); onBack?.() },
+                  'Blocked. Their listings and messages are hidden from you.')
+              }}>Block seller</button>
           </div>
         </section>
       )}
@@ -236,7 +245,7 @@ function SellForm({ collection, history, preset, onDone }) {
     e.preventDefault()
     setBusy(true); setErr('')
     try {
-      const clean = validateListingForm({ ...form, cardId: card?.id, photoCount: files.length })
+      const clean = validateListingForm({ ...form, cardId: card?.id, photoCount: files.length, source })
       const photoPaths = await uploadListingPhotos(files)
       const listing = await createMarketplaceListing({
         p_card_id: card.id,
@@ -357,7 +366,7 @@ function SellForm({ collection, history, preset, onDone }) {
         <input type="checkbox" checked={form.acceptsOffers} onChange={set('acceptsOffers')} />
         Accept offers
       </label>
-      <label>Your photos of the exact card (1–8, front + back recommended)
+      <label>{source === 'manual' ? 'Your photos of the exact card (2–8, front + back required for manual listings)' : 'Your photos of the exact card (1–8, front + back recommended)'}
         <input type="file" accept="image/*" multiple
           onChange={(e) => setFiles([...e.target.files].slice(0, 8))} />
       </label>
@@ -436,7 +445,7 @@ function Offers({ offers, uid, onChanged, onMessage }) {
               {incoming ? 'Offer from' : 'Your offer to'} <PersonName profile={other} /> ·
               {' '}{fmtPrice(o.amount)}
               {o.counter_amount ? ` · counter ${fmtPrice(o.counter_amount)}` : ''} ·
-              {' '}{OFFER_STATUSES[o.status] || o.status} · expires {fmtDate(o.expires_at)}
+              {' '}{isOfferExpired(o) ? 'Expired' : (OFFER_STATUSES[o.status] || o.status)} · expires {fmtDate(o.expires_at)}
             </p>
             {o.message && <p>“{o.message}”</p>}
             <div className="mkt-actions">
