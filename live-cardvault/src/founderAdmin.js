@@ -48,3 +48,32 @@ export function signupTitle(signup) {
   if (signup.email) return signup.email
   return signup.is_anonymous ? 'Anonymous guest' : 'Secured account'
 }
+
+// Card photos (0055). Founder uploads live under founder-uploads/<uid>/
+// and are the only storage objects the panel may delete; catalog
+// source objects are preserved when their row is removed/replaced.
+export function isFounderUploadPath(storagePath) {
+  return /^founder-uploads\/[0-9a-f-]{36}\/[A-Za-z0-9._-]+\.jpg$/i
+    .test(String(storagePath || ''))
+}
+
+export function groupCardPhotos(images) {
+  const rows = Array.isArray(images) ? images : []
+  return {
+    front: rows.filter((i) => i?.side === 'front'),
+    back: rows.filter((i) => i?.side === 'back'),
+  }
+}
+
+export function cardPhotoLabel(image, variants = []) {
+  if (!image) return ''
+  const variant = (variants || []).find((v) => v.id === image.variant_id)
+  const parts = [
+    variant ? (variant.variant_name || 'Variant') : 'Base / no variant',
+    image.rights_tier || 'T3',
+    image.display_scope || 'beta',
+    image.source_name || image.source || 'unknown source',
+    image.embedded ? 'embedded' : 'embedding pending',
+  ]
+  return parts.join(' · ')
+}

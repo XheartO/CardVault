@@ -1407,6 +1407,13 @@ h2{font-size:17px;margin:14px 0 8px}
 .founder-admin-actions button{min-height:44px}
 .founder-admin-check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
 .founder-admin-check input{width:22px;height:22px}
+.founder-card-photo-side{margin:16px 0 8px;text-transform:capitalize}
+.founder-card-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.founder-card-photo{margin:0;display:grid;gap:6px}
+.founder-card-photo img{width:100%;aspect-ratio:5/7;object-fit:cover;border-radius:12px;border:1px solid var(--border);background:rgba(255,255,255,.04)}
+.founder-card-photo figcaption{color:var(--muted);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.founder-photo-file{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;cursor:pointer}
+@media (min-width:640px){.founder-card-photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .mkt-featured{color:#fbbf24;border-color:rgba(251,191,36,.55)}
 @media (min-width:640px){.founder-admin-counts{grid-template-columns:repeat(4,minmax(0,1fr))}.founder-admin-row{grid-template-columns:1fr auto auto}}
 

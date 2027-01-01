@@ -1763,6 +1763,53 @@ export const founderAdminResolveReport = (reportId, status, endListing, reason) 
     p_end_listing: endListing, p_reason: reason,
   })
 
+// Founder card photos (0055; Founder-only server-side). Upload goes to
+// founder-uploads/<own uid>/ in card-images (storage policy enforces
+// Founder + own folder); the RPC then adds/replaces the catalog row
+// as T3/beta unverified and audit-logs it.
+export const founderAdminCardPhotos = (cardId) =>
+  rpcJson('founder_admin_card_photos', { p_card_id: cardId })
+export const founderAdminSetCardPhoto = (
+  cardId, variantId, side, storagePath, replaceImageId, reason) =>
+  rpcJson('founder_admin_set_card_photo', {
+    p_card_id: cardId, p_variant_id: variantId || null, p_side: side,
+    p_storage_path: storagePath, p_replace_image_id: replaceImageId || null,
+    p_reason: reason,
+  })
+export const founderAdminRemoveCardPhoto = (imageId, reason) =>
+  rpcJson('founder_admin_remove_card_photo', {
+    p_image_id: imageId, p_reason: reason,
+  })
+
+export async function uploadFounderCardPhoto(file) {
+  const s = await ensureAuth()
+  const blob = await downscaleImage(file)
+  const path = `founder-uploads/${s.user_id}/${Date.now()}-${
+    Math.random().toString(36).slice(2, 10)}.jpg`
+  const up = await fetchWithTimeout(`${BASE}/storage/v1/object/card-images/${path}`, {
+    method: 'POST',
+    headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}`,
+      'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+    body: blob,
+  }, 60000)
+  if (!up.ok) throw new Error(`Photo upload failed (${up.status})`)
+  return path
+}
+
+/** Best-effort cleanup of a founder-uploads object only. Catalog
+ * source objects are never deleted from the app. */
+export async function deleteFounderCardPhotoObject(storagePath) {
+  if (!/^founder-uploads\/[0-9a-f-]{36}\/[A-Za-z0-9._-]+\.jpg$/i
+    .test(String(storagePath || ''))) return false
+  const s = await ensureAuth()
+  const res = await fetchWithTimeout(
+    `${BASE}/storage/v1/object/card-images/${storagePath}`, {
+      method: 'DELETE',
+      headers: { apikey: ANON, Authorization: `Bearer ${s.access_token}` },
+    }, 30000)
+  return res.ok
+}
+
 // ---- Beta Explorer Challenge (0049; server-verified, anti-farm distinct) ----
 export const getBetaExplorerMission = () => rpcJson('get_beta_explorer_mission')
 export const startBetaExplorerMission = () => rpcJson('start_beta_explorer_mission')

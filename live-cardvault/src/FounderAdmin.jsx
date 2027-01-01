@@ -8,9 +8,13 @@ import {
   founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
   founderScanCalibrationRefresh, founderRiskShadowOverview,
   founderRightsOverview, founderRightsSetKillSwitch,
+  searchCards, imageUrl, founderAdminCardPhotos, founderAdminSetCardPhoto,
+  founderAdminRemoveCardPhoto, uploadFounderCardPhoto,
+  deleteFounderCardPhotoObject,
 } from './supabase.js'
 import {
   entitlementLabel, visibleSignups, signupStatusLabel, signupTitle,
+  groupCardPhotos, cardPhotoLabel, isFounderUploadPath,
 } from './founderAdmin.js'
 import { calibrationLabel, bucketLabel } from './scanCalibration.js'
 import { HandleText } from './HandleText.jsx'
@@ -35,6 +39,10 @@ export default function FounderAdmin() {
   const [rights, setRights] = useState(null)
   const [signups, setSignups] = useState(null)
   const [hideAnonymous, setHideAnonymous] = useState(true)
+  const [cardQuery, setCardQuery] = useState('')
+  const [cardResults, setCardResults] = useState([])
+  const [cardPhotos, setCardPhotos] = useState(null)
+  const [photoVariantId, setPhotoVariantId] = useState('')
 
   const load = useCallback(async (q = query) => {
     const [ov, found] = await Promise.all([
@@ -88,6 +96,84 @@ export default function FounderAdmin() {
       setUsers(found?.users || [])
     } catch (e) {
       setErr(`Search failed: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const searchCardPhotos = async () => {
+    setBusy('Card search'); setErr('')
+    try {
+      setCardResults(await searchCards(cardQuery, 12))
+    } catch (e) {
+      setErr(`Card search failed: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const openCardPhotos = async (cardId) => {
+    setBusy('Card photos'); setErr('')
+    try {
+      setCardPhotos(await founderAdminCardPhotos(cardId))
+      setPhotoVariantId('')
+    } catch (e) {
+      setErr(`Card photos unavailable: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // Add (replaceImage null) or replace one front/back photo. Upload
+  // first, then the audited RPC; a failed RPC cleans up the upload,
+  // and a replaced founder-upload object is deleted best-effort.
+  const setCardPhoto = async (side, file, replaceImage = null) => {
+    if (!file || !cardPhotos?.card?.id) return
+    if (reason.trim().length < 3) {
+      setErr('Enter an admin reason first — it goes in the audit log.')
+      return
+    }
+    const label = `${replaceImage ? 'Replace' : 'Add'} ${side} photo`
+    setBusy(label); setErr(''); setMsg('')
+    let uploaded = null
+    try {
+      uploaded = await uploadFounderCardPhoto(file)
+      await founderAdminSetCardPhoto(
+        cardPhotos.card.id,
+        replaceImage ? replaceImage.variant_id : (photoVariantId || null),
+        side, uploaded, replaceImage?.id || null, reason)
+      if (replaceImage && isFounderUploadPath(replaceImage.storage_path)) {
+        deleteFounderCardPhotoObject(replaceImage.storage_path).catch(() => {})
+      }
+      setCardPhotos(await founderAdminCardPhotos(cardPhotos.card.id))
+      await load()
+      setMsg(`${label} saved and audit-logged. Shows in beta now; scanner embedding pending.`)
+    } catch (e) {
+      if (uploaded) deleteFounderCardPhotoObject(uploaded).catch(() => {})
+      setErr(`${label} failed: ${e.message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const removeCardPhoto = async (image) => {
+    if (reason.trim().length < 3) {
+      setErr('Enter an admin reason first — it goes in the audit log.')
+      return
+    }
+    if (!window.confirm(
+      `Remove this ${image.side} photo from the catalog?`)) return
+    setBusy('Remove photo'); setErr(''); setMsg('')
+    try {
+      const result = await founderAdminRemoveCardPhoto(image.id, reason)
+      if (result?.delete_storage_object) {
+        deleteFounderCardPhotoObject(image.storage_path).catch(() => {})
+      }
+      setCardPhotos(await founderAdminCardPhotos(cardPhotos.card.id))
+      await load()
+      setMsg('Photo removed and audit-logged.')
+    } catch (e) {
+      setErr(`Remove photo failed: ${e.message}`)
     } finally {
       setBusy('')
     }
@@ -351,6 +437,108 @@ export default function FounderAdmin() {
           })}
         </>
       ) : <p className="muted">Rights overview unavailable (migration 0046).</p>}
+
+      <h3>Card photos</h3>
+      <p className="muted small">
+        Add, replace, or remove a card's front/back catalog photos.
+        Uploads enter as T3/beta, rights unverified — visible in the
+        beta app, never public/share until rights review. New photos
+        show immediately; scanner embedding catches up in the embed
+        lane. Uses the audit reason above.
+      </p>
+      <div className="founder-admin-row">
+        <input className="search-input" type="search" value={cardQuery}
+          placeholder="Search card, player, or number"
+          aria-label="Search cards for photo editing"
+          onChange={(e) => setCardQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') searchCardPhotos() }} />
+        <button type="button" className="btn-primary" disabled={!!busy}
+          onClick={searchCardPhotos}>
+          Search cards
+        </button>
+      </div>
+      <div className="founder-admin-users">
+        {cardResults.map((c) => (
+          <button key={c.id} type="button"
+            className={cardPhotos?.card?.id === c.id
+              ? 'founder-admin-user on' : 'founder-admin-user'}
+            disabled={!!busy}
+            onClick={() => openCardPhotos(c.id)}>
+            <b>{c.subject_name || c.name} #{c.card_number}</b>
+            <span>{[c.year, c.manufacturer, c.set_name, c.category]
+              .filter(Boolean).join(' · ')}</span>
+          </button>
+        ))}
+      </div>
+      {cardPhotos?.card && (
+        <section className="founder-admin-panel"
+          aria-label="Edit card photos">
+          <h3>{cardPhotos.card.subject_name || cardPhotos.card.name}
+            {' '}#{cardPhotos.card.card_number}</h3>
+          <p className="muted small">
+            {[cardPhotos.card.year, cardPhotos.card.manufacturer,
+              cardPhotos.card.set_name, cardPhotos.card.category]
+              .filter(Boolean).join(' · ')}
+          </p>
+          <label className="founder-admin-field">
+            New photos belong to
+            <select className="search-input" value={photoVariantId}
+              onChange={(e) => setPhotoVariantId(e.target.value)}>
+              <option value="">Base / no variant</option>
+              {(cardPhotos.variants || []).map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.variant_name || 'Variant'}{v.is_default ? ' (default)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {['front', 'back'].map((side) => (
+            <div key={side}>
+              <h4 className="founder-card-photo-side">
+                {side === 'front' ? 'Front' : 'Back'}
+              </h4>
+              <div className="founder-card-photo-grid">
+                {groupCardPhotos(cardPhotos.images)[side].map((image) => (
+                  <figure key={image.id} className="founder-card-photo">
+                    <img src={imageUrl(image.storage_path)}
+                      alt={`${side} of ${cardPhotos.card.name}`} />
+                    <figcaption>
+                      {cardPhotoLabel(image, cardPhotos.variants)}
+                    </figcaption>
+                    <div className="founder-admin-actions">
+                      <label className="btn-ghost founder-photo-file">
+                        Replace
+                        <input type="file" accept="image/*" hidden
+                          disabled={!!busy}
+                          onChange={(e) => {
+                            setCardPhoto(side, e.target.files?.[0], image)
+                            e.target.value = ''
+                          }} />
+                      </label>
+                      <button type="button" className="btn-ghost"
+                        disabled={!!busy}
+                        onClick={() => removeCardPhoto(image)}>
+                        Remove
+                      </button>
+                    </div>
+                  </figure>
+                ))}
+                {groupCardPhotos(cardPhotos.images)[side].length === 0
+                  && <p className="muted">No {side} photo yet.</p>}
+              </div>
+              <label className="btn-ghost founder-photo-file">
+                Add {side} photo
+                <input type="file" accept="image/*" hidden
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    setCardPhoto(side, e.target.files?.[0])
+                    e.target.value = ''
+                  }} />
+              </label>
+            </div>
+          ))}
+        </section>
+      )}
 
       <h3>Accounts</h3>
       <div className="founder-admin-row">
