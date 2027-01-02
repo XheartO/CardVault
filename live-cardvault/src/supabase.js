@@ -285,7 +285,9 @@ export async function getFrontImages(ids, surface = 'beta') {
       pathsByCard[r.card_id] = r.storage_path
     }
   }
-  const signed = await getSignedImageUrls(Object.values(pathsByCard))
+  let signed = {}
+  try { signed = await getSignedImageUrls(Object.values(pathsByCard)) }
+  catch { return {} }
   return Object.fromEntries(Object.entries(pathsByCard)
     .map(([cardId, path]) => [cardId, signed[path] || null])
     .filter(([, url]) => !!url))
@@ -392,9 +394,12 @@ export function getCategoryHeroImages(slugs) {
         }
       } catch { /* tile keeps its CSS background */ }
     }))
-    const signed = await getSignedImageUrls(
-      Object.values(out).map((hero) => hero.storage_path),
-    )
+    let signed = {}
+    try {
+      signed = await getSignedImageUrls(
+        Object.values(out).map((hero) => hero.storage_path),
+      )
+    } catch { return {} }
     return Object.fromEntries(Object.entries(out)
       .map(([slug, hero]) => [slug, { url: signed[hero.storage_path] || null, name: hero.name }])
       .filter(([, hero]) => !!hero.url))
