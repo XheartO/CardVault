@@ -4,7 +4,7 @@ import {
   updateMarketplaceListing, endMarketplaceListing, buyMarketplaceListing,
   makeMarketplaceOffer, respondMarketplaceOffer, advanceMarketplaceTransaction,
   reportMarketplaceListing, markMarketplaceNotificationsRead, uploadListingPhotos,
-  listingPhotoUrl, imageUrl, searchCards, getCardVariants, getCategories,
+  listingPhotoUrl, getSignedImageUrl, searchCards, getCardVariants, getCategories,
   submitUserReview, setBlocked, fmtPrice, fmtDate, CONDITION_OPTIONS, displayCondition,
 } from './supabase'
 import {
@@ -22,9 +22,19 @@ const COMPANIES = ['PSA', 'BGS', 'CGC', 'SGC']
 
 function ListingPhoto({ listing, className }) {
   const own = listing?.photos?.[0]
-  const src = own ? listingPhotoUrl(own)
-    : catalogPhotoAllowed(listing) ? imageUrl(listing.catalog_photo) : null
+  const [catalogSrc, setCatalogSrc] = useState(null)
   const [broken, setBroken] = useState(false)
+  useEffect(() => {
+    let live = true
+    setBroken(false)
+    if (!own && catalogPhotoAllowed(listing) && listing?.catalog_photo) {
+      getSignedImageUrl(listing.catalog_photo)
+        .then((url) => { if (live) setCatalogSrc(url) })
+        .catch(() => { if (live) setCatalogSrc(null) })
+    } else setCatalogSrc(null)
+    return () => { live = false }
+  }, [own, listing?.id, listing?.catalog_photo])
+  const src = own ? listingPhotoUrl(own) : catalogSrc
   if (!src || broken) return <span className={`thumb-missing ${className || ''}`}>No photo</span>
   return <img className={className} src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
 }
@@ -65,10 +75,19 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [photoIdx, setPhotoIdx] = useState(0)
+  const [catalogSrc, setCatalogSrc] = useState(null)
   const own = listing.seller_id === uid
   const photos = listing.photos?.length ? listing.photos : []
-  const photoSrc = photos[photoIdx] ? listingPhotoUrl(photos[photoIdx])
-    : catalogPhotoAllowed(listing) ? imageUrl(listing.catalog_photo) : null
+  useEffect(() => {
+    let live = true
+    if (!photos.length && catalogPhotoAllowed(listing) && listing.catalog_photo) {
+      getSignedImageUrl(listing.catalog_photo)
+        .then((url) => { if (live) setCatalogSrc(url) })
+        .catch(() => { if (live) setCatalogSrc(null) })
+    } else setCatalogSrc(null)
+    return () => { live = false }
+  }, [listing.id, listing.catalog_photo, photos.length])
+  const photoSrc = photos[photoIdx] ? listingPhotoUrl(photos[photoIdx]) : catalogSrc
 
   async function run(key, fn, done) {
     setBusy(key); setErr(''); setMsg('')
