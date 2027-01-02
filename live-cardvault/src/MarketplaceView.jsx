@@ -27,6 +27,7 @@ function ListingPhoto({ listing, className }) {
   useEffect(() => {
     let live = true
     setBroken(false)
+    setCatalogSrc(null)
     if (!own && catalogPhotoAllowed(listing) && listing?.catalog_photo) {
       getSignedImageUrl(listing.catalog_photo)
         .then((url) => { if (live) setCatalogSrc(url) })
@@ -80,6 +81,7 @@ function ListingDetail({ listing, uid, onBack, onChanged, onMessage, onOpenProfi
   const photos = listing.photos?.length ? listing.photos : []
   useEffect(() => {
     let live = true
+    setCatalogSrc(null)
     if (!photos.length && catalogPhotoAllowed(listing) && listing.catalog_photo) {
       getSignedImageUrl(listing.catalog_photo)
         .then((url) => { if (live) setCatalogSrc(url) })
