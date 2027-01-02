@@ -418,6 +418,11 @@ export default function FounderAdmin() {
               <span key={sc}><b>{rights.scopes?.[sc] ?? 0}</b>{sc}</span>
             ))}
           </div>
+          <p className="muted small">
+            {Number(rights.backfill_auto_classified || 0).toLocaleString()} automatically classified ·
+            {Number(rights.human_reviewed || 0).toLocaleString()} human-reviewed.
+            Automated classification is not legal or licensing approval.
+          </p>
           {(rights.by_category || []).map((row) => {
             const sw = (rights.kill_switches || []).find(
               (k) => k.scope_type === 'category' && k.scope_value === row.category)
