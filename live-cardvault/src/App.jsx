@@ -862,6 +862,7 @@ export default function App() {
           onItemChanged={(item) => setDetail((d) => d && { ...d, collectionItem: item })}
           onSell={() => openMarketplace('sell', { sellPreset: { card: detail.card, collectionItem: detail.collectionItem || null } })}
           onListings={() => openMarketplace('browse', { cardId: detail.card.id })}
+          founderProfile={myProfile}
         />
       </div>
     )
@@ -1214,7 +1215,7 @@ export default function App() {
 
         {!viewUser && tab === 'scan' && (
           <div className="scan-tab">
-            <ScanView userId={uid} onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
+            <ScanView userId={uid} founderProfile={myProfile} onSaved={() => { refreshCollection().catch(() => {}); syncProgress().catch(() => {}) }} />
           </div>
         )}
 

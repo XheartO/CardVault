@@ -1413,6 +1413,17 @@ h2{font-size:17px;margin:14px 0 8px}
 .founder-card-photo img{width:100%;aspect-ratio:5/7;object-fit:cover;border-radius:12px;border:1px solid var(--border);background:rgba(255,255,255,.04)}
 .founder-card-photo figcaption{color:var(--muted);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .founder-photo-file{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;cursor:pointer}
+
+/* Founder photos anywhere (Jan 1): entry button on card detail +
+   bottom sheet editor. Only rendered for Travis's Founder accounts. */
+.founder-photos-btn{position:absolute;right:12px;bottom:12px;z-index:3;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid rgba(103,232,249,.65);background:rgba(0,0,0,.68);color:#fff;font:inherit;font-weight:750;cursor:pointer;backdrop-filter:blur(6px)}
+.founder-photo-add-tile{width:100%;flex-direction:column;gap:8px;border:1px dashed rgba(103,232,249,.55);border-radius:16px;background:rgba(34,211,238,.06);font:inherit;cursor:pointer}
+.founder-photo-add-tile span{color:#a5f3fc;font-weight:750}
+.founder-sheet-backdrop{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.66);display:flex;align-items:flex-end;justify-content:center}
+.founder-sheet{width:min(680px,100%);max-height:92dvh;overflow:auto;box-sizing:border-box;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;border:1px solid var(--border);background:var(--bg,#0b0b10);color:var(--text)}
+.founder-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.founder-sheet-head h3{margin:0}
+@media (min-width:640px){.founder-sheet-backdrop{align-items:center}.founder-sheet{border-radius:22px}}
 @media (min-width:640px){.founder-card-photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .mkt-featured{color:#fbbf24;border-color:rgba(251,191,36,.55)}
 @media (min-width:640px){.founder-admin-counts{grid-template-columns:repeat(4,minmax(0,1fr))}.founder-admin-row{grid-template-columns:1fr auto auto}}

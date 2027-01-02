@@ -12,6 +12,8 @@ import PriceEstimate from './PriceEstimate.jsx'
 import { unlockIdentifySound } from './identifySound.js'
 import { canDisplayImage, rightsNotice, IMAGE_UNAVAILABLE_LABEL } from './rights.js'
 import { collectionPhotoPaths, detailPhoto, COLLECTION_USER_PHOTO_MARKER } from './collectionPhotos.js'
+import FounderCardPhotoSheet from './FounderCardPhotoSheet.jsx'
+import { isFounderAdminProfile } from './founderAdmin.js'
 
 // ---------------------------------------------------------------------------
 // Card detail — mirrors the CollX listing layout from Travis's screenshots,
@@ -64,7 +66,7 @@ function tagPills(card, item) {
   return [...new Set(pills)]
 }
 
-export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onScanSaved, onItemChanged, scanSessionId, scanPhotos, onSell, onListings }) {
+export default function CardDetail({ card, setRow, image, price, featured, match, collectionItem, onBack, onSaved, onScanSaved, onItemChanged, scanSessionId, scanPhotos, onSell, onListings, founderProfile }) {
   const [set, setSet] = useState(setRow || null)
   const [img, setImg] = useState(image || null)
   const [latest, setLatest] = useState(price !== undefined ? price : null)
@@ -87,6 +89,11 @@ export default function CardDetail({ card, setRow, image, price, featured, match
   // private paths; before saving, the just-scanned photo URLs passed in.
   const [userFront, setUserFront] = useState(scanPhotos?.front?.url || null)
   const [userBack, setUserBack] = useState(scanPhotos?.back?.url || null)
+  // Founder-only (Travis's accounts): edit this card's catalog photos
+  // in place, from any surface that opens CardDetail. Server RPCs
+  // re-check founder identity; this only shows the entry points.
+  const founderTools = isFounderAdminProfile(founderProfile)
+  const [founderSheetOpen, setFounderSheetOpen] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -112,6 +119,18 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     }
     return () => { live = false }
   }, [card.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After a founder photo change, re-read front/back so the new photo
+  // shows immediately without leaving the card.
+  function refreshCatalogPhotos() {
+    getCardImage(card.id, 'beta', card.category).then((r) => {
+      if (!r) { setImg(null); return }
+      setRights(r)
+      setImg(r.rights_gated ? null : imageUrl(r.storage_path))
+    }).catch(() => {})
+    getCardBackImage(card.id, 'beta', card.category)
+      .then((r) => setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
+  }
 
   const setName = set ? displaySetName(set) : (card.set_name || '')
   const pills = tagPills(card, collectionItem)
@@ -213,7 +232,18 @@ export default function CardDetail({ card, setRow, image, price, featured, match
           const shown = side === 'back'
             ? detailPhoto({ userUrl: userBack, catalogUrl: back })
             : detailPhoto({ userUrl: userFront, catalogUrl: img })
-          if (!shown.url) return <div className="detail-photo-missing">{rights?.rights_gated ? IMAGE_UNAVAILABLE_LABEL : 'No reference photo'}</div>
+          if (!shown.url) {
+            const label = rights?.rights_gated ? IMAGE_UNAVAILABLE_LABEL : 'No reference photo'
+            // Founder: tap the missing tile to add the photo right here.
+            if (founderTools) return (
+              <button type="button" className="detail-photo-missing founder-photo-add-tile"
+                onClick={() => setFounderSheetOpen(true)}
+                aria-label={`Add ${side} photo as Founder`}>
+                {label}<span>🍃 Tap to add the {side} photo</span>
+              </button>
+            )
+            return <div className="detail-photo-missing">{label}</div>
+          }
           return (<>
             <img src={shown.url} alt={`${side === 'back' ? 'Back of ' : ''}${card.subject_name || card.name || 'card'}`}
               onError={() => {
@@ -231,6 +261,11 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         )}
         <button className="detail-back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
         <button className="detail-share" onClick={share} aria-label="Share"><Icon name="share" /></button>
+        {founderTools && (
+          <button type="button" className="founder-photos-btn"
+            onClick={() => setFounderSheetOpen(true)}
+            aria-label="Edit card photos as Founder">🍃 Founder photos</button>
+        )}
       </div>
 
       <div className="detail-body">
@@ -338,6 +373,12 @@ export default function CardDetail({ card, setRow, image, price, featured, match
         </>)}
         {saveOpen && <div className="detail-save-sheet" ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = '1'; el.scrollIntoView({ block: 'start' }) } }}><ItemForm form={form} setForm={setForm} hideQuantity={!editing} /></div>}
       </div>
+
+      {founderTools && founderSheetOpen && (
+        <FounderCardPhotoSheet cardId={card.id}
+          onClose={() => setFounderSheetOpen(false)}
+          onChanged={refreshCatalogPhotos} />
+      )}
 
       {/* Sticky actions. Owned cards: edit / remove. Otherwise: save. */}
       <div className="detail-sticky">
