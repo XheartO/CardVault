@@ -279,13 +279,16 @@ export async function getFrontImages(ids, surface = 'beta') {
     api(`/card_images?select=card_id,storage_path,${RIGHTS_COLS},cards(category)&side=eq.front&card_id=in.(${ids.join(',')})&limit=${ids.length * 2}`),
     getRightsKillSwitches(),
   ])
-  const out = {}
+  const pathsByCard = {}
   for (const r of data || []) {
-    if (!out[r.card_id] && gatedRow(r, surface, killSwitches)) {
-      out[r.card_id] = imageUrl(r.storage_path)
+    if (!pathsByCard[r.card_id] && gatedRow(r, surface, killSwitches)) {
+      pathsByCard[r.card_id] = r.storage_path
     }
   }
-  return out
+  const signed = await getSignedImageUrls(Object.values(pathsByCard))
+  return Object.fromEntries(Object.entries(pathsByCard)
+    .map(([cardId, path]) => [cardId, signed[path] || null])
+    .filter(([, url]) => !!url))
 }
 
 /** First rights-cleared front image among a list of card ids. */
@@ -364,7 +367,7 @@ export function getCategoryHeroImages(slugs) {
                 (cards || []).find((c) => c.id === r.card_id)?.name?.toLowerCase().includes(pat.toLowerCase()))
               const hero = pickHero(own, LOAD_SEED, slug, killSwitches)
               if (hero) {
-                out[slug] = { url: imageUrl(hero.storage_path), name: (cards || []).find((c) => c.id === hero.card_id)?.name || pat }
+                out[slug] = { storage_path: hero.storage_path, name: (cards || []).find((c) => c.id === hero.card_id)?.name || pat }
                 break
               }
             }
@@ -381,7 +384,7 @@ export function getCategoryHeroImages(slugs) {
           const hero = pickHero(data, LOAD_SEED, slug, killSwitches)
           if (hero) {
             out[slug] = {
-              url: imageUrl(hero.storage_path),
+              storage_path: hero.storage_path,
               name: (cards || []).find((c) => c.id === hero.card_id)?.name || null,
             }
             break
@@ -389,18 +392,80 @@ export function getCategoryHeroImages(slugs) {
         }
       } catch { /* tile keeps its CSS background */ }
     }))
-    return out
+    const signed = await getSignedImageUrls(
+      Object.values(out).map((hero) => hero.storage_path),
+    )
+    return Object.fromEntries(Object.entries(out)
+      .map(([slug, hero]) => [slug, { url: signed[hero.storage_path] || null, name: hero.name }])
+      .filter(([, hero]) => !!hero.url))
   })()
   return categoryHeroCache
 }
 
+// Legacy public URL helper. Keep only for external/legacy references;
+// app image consumers should use getSignedImageUrl(s) for card-images objects.
 export function imageUrl(storagePath) {
   if (!storagePath) return null
-  // Some early rows stored the full public URL as storage_path; use those
-  // as-is instead of prepending IMG_BASE a second time (which broke the
-  // image, e.g. the 1986-87 Fleer MJ rookie).
   if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) return storagePath
   return `${IMG_BASE}/${storagePath}`
+}
+
+const signedImageUrlCache = new Map()
+const SIGNED_IMAGE_TTL_SECONDS = 3600
+const SIGNED_IMAGE_CACHE_MS = 50 * 60 * 1000
+
+/** Sign a batch of card-images paths for the current member.
+ * Cache is scoped by user id and refreshes before the one-hour URL expiry.
+ * External legacy URLs pass through unchanged. */
+export async function getSignedImageUrls(storagePaths = []) {
+  const paths = [...new Set((storagePaths || []).filter((p) => typeof p === 'string' && p))]
+  const result = {}
+  const pending = []
+  const external = paths.filter((p) => p.startsWith('http://') || p.startsWith('https://'))
+  for (const path of external) result[path] = path
+  const internal = paths.filter((p) => !p.startsWith('http://') && !p.startsWith('https://'))
+  if (!internal.length) return result
+
+  const session = await ensureAuth()
+  const now = Date.now()
+  for (const path of internal) {
+    const cached = signedImageUrlCache.get(`${session.user_id}:${path}`)
+    if (cached && cached.expiresAt > now) result[path] = cached.url
+    else pending.push(path)
+  }
+  if (!pending.length) return result
+
+  const response = await fetchWithTimeout(`${BASE}/storage/v1/object/sign/card-images`, {
+    method: 'POST',
+    headers: {
+      apikey: ANON,
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ expiresIn: SIGNED_IMAGE_TTL_SECONDS, paths: pending }),
+  }, 20000)
+  const payloadText = await response.text()
+  let payload = null
+  try { payload = payloadText ? JSON.parse(payloadText) : null } catch { payload = null }
+  if (!response.ok) {
+    throw new Error(`Image signing failed (${response.status}): ${String(payloadText).slice(0, 180)}`)
+  }
+  for (const item of payload || []) {
+    if (!item?.path || !item?.signedURL || item.error) continue
+    const url = encodeURI(`${BASE}/storage/v1${item.signedURL}`)
+    result[item.path] = url
+    signedImageUrlCache.set(`${session.user_id}:${item.path}`, {
+      url,
+      expiresAt: now + SIGNED_IMAGE_CACHE_MS,
+    })
+  }
+  return result
+}
+
+export async function getSignedImageUrl(storagePath) {
+  if (!storagePath) return null
+  const signed = await getSignedImageUrls([storagePath])
+  return signed[storagePath] || null
 }
 
 // Set display name: season + manufacturer + name, dropping a part whose
