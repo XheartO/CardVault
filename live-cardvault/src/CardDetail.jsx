@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, imageUrl, displaySetName,
+  getCardImage, getCardBackImage, getLatestPrice, getSales, getSetById, getSignedImageUrl, displaySetName,
   saveToCollection, updateCollectionItem, deleteCollectionItems, splitLegacyHolder, signScanPhotoPaths,
   fmtPrice, fmtDate, displayCondition,
 } from './supabase'
@@ -105,9 +105,12 @@ export default function CardDetail({ card, setRow, image, price, featured, match
       // placeholder tile, never a broken img. A list-passed image is
       // dropped too when the row says gated.
       if (r.rights_gated) setImg(null)
-      else if (!img) setImg(imageUrl(r.storage_path))
+      else if (!img) getSignedImageUrl(r.storage_path).then((url) => live && setImg(url)).catch(() => live && setImg(null))
     }).catch(() => {})
-    getCardBackImage(card.id, 'beta', card.category).then((r) => live && setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
+    getCardBackImage(card.id, 'beta', card.category).then(async (r) => {
+      const url = r ? await getSignedImageUrl(r.storage_path).catch(() => null) : null
+      if (live) setBack(url)
+    }).catch(() => {})
     if (!priceLoaded) getLatestPrice(card.id).then((p) => { if (live) { setLatest(p); setPriceLoaded(true) } })
     const paths = collectionPhotoPaths(collectionItem)
     if (paths.front || paths.back) {
@@ -126,10 +129,11 @@ export default function CardDetail({ card, setRow, image, price, featured, match
     getCardImage(card.id, 'beta', card.category).then((r) => {
       if (!r) { setImg(null); return }
       setRights(r)
-      setImg(r.rights_gated ? null : imageUrl(r.storage_path))
+      if (r.rights_gated) setImg(null)
+      else getSignedImageUrl(r.storage_path).then(setImg).catch(() => setImg(null))
     }).catch(() => {})
     getCardBackImage(card.id, 'beta', card.category)
-      .then((r) => setBack(r ? imageUrl(r.storage_path) : null)).catch(() => {})
+      .then(async (r) => setBack(r ? await getSignedImageUrl(r.storage_path).catch(() => null) : null)).catch(() => {})
   }
 
   const setName = set ? displaySetName(set) : (card.set_name || '')

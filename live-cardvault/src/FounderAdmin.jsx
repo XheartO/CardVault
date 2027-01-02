@@ -8,7 +8,7 @@ import {
   founderScannerLearningStats, founderExemplarList, founderExemplarSetStatus,
   founderScanCalibrationRefresh, founderRiskShadowOverview,
   founderRightsOverview, founderRightsSetKillSwitch,
-  searchCards, imageUrl, founderAdminCardPhotos, founderAdminSetCardPhoto,
+  searchCards, getSignedImageUrl, founderAdminCardPhotos, founderAdminSetCardPhoto,
   founderAdminRemoveCardPhoto, uploadFounderCardPhoto,
   deleteFounderCardPhotoObject,
 } from './supabase.js'
@@ -18,6 +18,21 @@ import {
 } from './founderAdmin.js'
 import { calibrationLabel, bucketLabel } from './scanCalibration.js'
 import { HandleText } from './HandleText.jsx'
+
+function FounderCardPhoto({ image, side, cardName }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    setSrc(null)
+    getSignedImageUrl(image.storage_path)
+      .then((url) => { if (live) setSrc(url) })
+      .catch(() => { if (live) setSrc(null) })
+    return () => { live = false }
+  }, [image.storage_path])
+  return src
+    ? <img src={src} alt={`${side} of ${cardName}`} />
+    : <span className="thumb-missing">Loading photo…</span>
+}
 
 // Founder-only admin (0038). This panel is only rendered for Travis's
 // Founder accounts, but that is convenience, not security: every RPC
@@ -403,6 +418,11 @@ export default function FounderAdmin() {
               <span key={sc}><b>{rights.scopes?.[sc] ?? 0}</b>{sc}</span>
             ))}
           </div>
+          <p className="muted small">
+            {Number(rights.backfill_auto_classified || 0).toLocaleString()} automatically classified ·
+            {Number(rights.human_reviewed || 0).toLocaleString()} human-reviewed.
+            Automated classification is not legal or licensing approval.
+          </p>
           {(rights.by_category || []).map((row) => {
             const sw = (rights.kill_switches || []).find(
               (k) => k.scope_type === 'category' && k.scope_value === row.category)
@@ -500,8 +520,7 @@ export default function FounderAdmin() {
               <div className="founder-card-photo-grid">
                 {groupCardPhotos(cardPhotos.images)[side].map((image) => (
                   <figure key={image.id} className="founder-card-photo">
-                    <img src={imageUrl(image.storage_path)}
-                      alt={`${side} of ${cardPhotos.card.name}`} />
+                    <FounderCardPhoto image={image} side={side} cardName={cardPhotos.card.name} />
                     <figcaption>
                       {cardPhotoLabel(image, cardPhotos.variants)}
                     </figcaption>

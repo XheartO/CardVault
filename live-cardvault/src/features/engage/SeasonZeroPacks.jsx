@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getSeasonZeroPacks, openSeasonZeroPack, IMG_BASE } from '../../supabase.js'
+import { getSeasonZeroPacks, openSeasonZeroPack, getSignedImageUrl } from '../../supabase.js'
 import {
   SEASON_ZERO_SET, SEASON_ZERO_BY_CODE, RARITY_ODDS, FIRST_PACK_GUARANTEE_ODDS,
   DUPLICATE_SHARDS, SHARD_PACK_COST, rarityRank, setCompletion, variantLabel,
@@ -7,11 +7,19 @@ import {
 import { KEYS, loadJSON, saveJSON, dayKey, recordCheckIn, computeStreak } from './engage.js'
 import './season-zero.css'
 
-export function seasonZeroArtUrl(code) { return `${IMG_BASE}/season-zero/${code}.jpg` }
+export function seasonZeroArtPath(code) { return `season-zero/${code}.jpg` }
 function CreatureArt({ card, silhouette = false }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    let live = true
+    getSignedImageUrl(seasonZeroArtPath(card.code))
+      .then((url) => { if (live) setSrc(url) })
+      .catch(() => { if (live) setSrc(null) })
+    return () => { live = false }
+  }, [card.code])
   return (
     <span className={`sz-art-wrap ${silhouette ? 'silhouette' : ''}`}>
-      <img className="sz-art" src={seasonZeroArtUrl(card.code)} alt={silhouette ? 'Undiscovered creature' : card.name} loading="lazy" decoding="async" />
+      {src && <img className="sz-art" src={src} alt={silhouette ? 'Undiscovered creature' : card.name} loading="lazy" decoding="async" />}
       {silhouette && <span className="sz-sil-q" aria-hidden="true">?</span>}
     </span>
   )

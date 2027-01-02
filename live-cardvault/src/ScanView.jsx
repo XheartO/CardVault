@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   downscaleImage, uploadScanPhoto, createScanSession, pollScanSession,
-  getCardById, identifyCard, getCardImage, imageUrl, getCardsByNumber, getPriceEstimateDataForCards, getPriceEstimateData,
+  getCardById, identifyCard, getCardImage, getSignedImageUrl, getCardsByNumber, getPriceEstimateDataForCards, getPriceEstimateData,
 } from './supabase'
 import CardDetail from './CardDetail'
 import Icon from './Icon'
@@ -749,7 +749,8 @@ function PickThumb({ cardId }) {
   const [src, setSrc] = useState(null)
   useEffect(() => {
     let live = true
-    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    getCardImage(cardId).then((r) => r ? getSignedImageUrl(r.storage_path) : null)
+      .then((url) => { if (live) setSrc(url) }).catch(() => { if (live) setSrc(null) })
     return () => { live = false }
   }, [cardId])
   return src ? <img src={src} alt="" /> : <span className="thumb-missing">—</span>

@@ -3,7 +3,7 @@ import { latestPriceLabel } from './priceBadge.js'
 import Icon from './Icon'
 import {
   restoreSession, signOut, getPriceEstimateDataForCards, getSets, countCardsInSet, countAllCards, getCardsForSet,
-  getCardImage, imageUrl, getLatestPrice, getLatestPrices, getCollection,
+  getCardImage, getSignedImageUrl, getLatestPrice, getLatestPrices, getCollection,
   getScanHistory, getCardById, getSetById, identifyCard, findCard, searchCards, fmtPrice, fmtDate,
   cardNumberSort, displaySetName,
   getMyProfile, getProfileByUsername, getPublicCollection, claimUsername,
@@ -93,7 +93,8 @@ function CardThumb({ cardId, className }) {
   useEffect(() => {
     let live = true
     setSrc(null)
-    getCardImage(cardId).then((r) => { if (live && r) setSrc(imageUrl(r.storage_path)) })
+    getCardImage(cardId).then((r) => r ? getSignedImageUrl(r.storage_path) : null)
+      .then((url) => { if (live) setSrc(url) }).catch(() => { if (live) setSrc(null) })
     return () => { live = false }
   }, [cardId])
   // onError: a front-image row can point at a missing storage object
